@@ -20,7 +20,7 @@ OBLIQUE="oblique:oblique_warm_auto:275:14_6_2+14_5_2+12_5_2+12_4_2+10_4_2+9_3_2+
 OCTANT_SETS="14_6_2+14_5_2+12_5_2+12_4_2+10_4_2+8_3_2+6_2_2"
 OCTANT_LEAD_SETS="15_6_2+15_5_2+13_5_2+12_4_2+11_4_2+9_3_2+6_2_2"   # the same fractions of the larger top set (17,6,2) of octantleadweighted
 OCTANTS="octantunweighted:octantunweighted_warm:350:$OCTANT_SETS octantsigmaweighted:octantsigmaweighted_warm:350:$OCTANT_SETS octantleadweighted:octantleadweighted_warm:350:$OCTANT_LEAD_SETS"
-VBPEPS="vbpeps:false_warm:100:28_5_2+22_5_2+17_5_2+20_4_2+16_4_2+12_4_2+8_3_2"
+VBPEPS="vbpeps:false_warm:100:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_3_2"   # about 1/2, 1/4, ... of the cost per call of the top set (24,5,2) (∝ χenv³χpeps⁴), χenv ≥ 0.64 χpeps²
 METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS"       # leave out a method to skip it
 # ------------------------------------------
 
