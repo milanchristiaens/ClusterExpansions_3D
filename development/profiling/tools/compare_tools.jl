@@ -4,6 +4,7 @@
 # Log lines that reach the job log at once: Julia buffers stderr and stdout when they are a file, so the log of a job that is killed would be lost.
 # This logger passes every message on to the logger we had and then flushes both streams (installed when this file is included).
 import Logging
+import FileWatching
 struct FlushingLogger <: Logging.AbstractLogger
     inner::Logging.AbstractLogger
 end
@@ -43,6 +44,48 @@ parse_betas(s) = sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
 # Warm start rule of the :warm cases (both compare scripts): warm from the previous β, except for a β closer than `window` to βc (`βc = nothing`:
 # always warm). Near βc a warm start stays in the (symmetric) state of the previous β, so there we start cold.
 warm_start_at(β, βc, window) = βc === nothing || abs(β - βc) >= window
+
+# Start rule of the vbPEPS (both vbPEPS compare scripts). After every optimization we recompute f with fresh environments (f_fresh); if it differs
+# more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again: a warm start fails over to the start of
+# 0 power steps (k0), k0 to the start of 1 step (k1). Within VBPEPS_BOTH_WINDOW of βc (cold starts only) we always run k0 and k1, each with half the
+# time, because there a run can also end in a worse minimum that passes the check. We keep the run with the lowest f_fresh among those that pass
+# the check; if none passes, the run with the smallest difference (the f_fresh of a failed run is not reliable either). A retry needs at least
+# VBPEPS_RETRY_MIN_S seconds of the time of the observation left.
+const VBPEPS_CHECK_TOL = env_override("CE_COMPARE_CHECK_TOL", s -> parse(Float64, s), 1.0e-5)
+const VBPEPS_BOTH_WINDOW = env_override("CE_COMPARE_BOTH_WINDOW", s -> parse(Float64, s), 0.006)
+const VBPEPS_RETRY_MIN_S = 120.0
+
+start_name(s) = s === :warm ? "warm" : "k$s"
+
+# run_start(s, seconds) runs one start s (:warm, 0 or 1 power steps) with at most `seconds` and returns (; res, state); res has cost, numfg,
+# timed_out, normgrad, m and f_fresh. Returns (; kept = the kept run, runs = all runs, note = a text for the check column).
+function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
+    both = !warm && βc !== nothing && abs(β - βc) <= VBPEPS_BOTH_WINDOW + 1.0e-12
+    todo = Any[warm ? :warm : 0]
+    both && push!(todo, 1)
+    runs = []
+    t0 = time()
+    while !isempty(todo)
+        s = popfirst!(todo)
+        left = allowed - (time() - t0)
+        isempty(runs) || left >= VBPEPS_RETRY_MIN_S || break
+        r = run_start(s, both && isempty(runs) ? allowed / 2 : left)
+        ok = isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
+        push!(runs, (; start = s, r.res, r.state, ok))
+        if !ok && !both
+            s === :warm && push!(todo, 0)
+            s === 0 && push!(todo, 1)
+        end
+    end
+    Δf(r) = isfinite(r.res.f_fresh) ? abs(r.res.f_fresh - r.res.cost) : Inf
+    good = filter(r -> r.ok, runs)
+    kept = isempty(good) ? runs[argmin(map(Δf, runs))] : good[argmin([r.res.f_fresh for r in good])]
+    Δfs(r) = string(round(Δf(r); sigdigits = 2))
+    note = "start $(start_name(kept.start))" * (length(runs) == 1 ? " (Δf $(Δfs(kept)))" :
+           " of " * join(["$(start_name(r.start)): f_fresh $(round(r.res.f_fresh; sigdigits = 8)) Δf $(Δfs(r))" for r in runs], " / ")) *
+           (isempty(good) ? "; fresh-f check failed" : "")
+    return (; kept, runs, note)
+end
 
 # ======================================================================================================================
 # Sanity check of the final cost f = −ln λ = −(1/N) ln Z:
@@ -142,11 +185,17 @@ const ISING_CSV_HEADER = "algorithm,run,case,setting,warm_start,beta,D_CE,chi_pe
 
 
 
+# Jobs that run at the same time append to the same results file: every append goes through a lock file next to it (path.lock), so rows cannot get
+# mixed; the holder refreshes the lock every 30 s, a lock that is not refreshed for 5 minutes (a job that died while writing) is taken over
+with_results_lock(f, path) = FileWatching.Pidfile.mkpidlock(f, path * ".lock"; stale_age = 60, poll_interval = 0.2)
+
 # The results file: created with the header if it is not there (or empty); an error if it has another header.
 # Several jobs can append to it at the same time: we never overwrite it, and a second header line that two jobs starting together might write is skipped by read_ising_results.
 function ising_results_file(path = ISING_RESULTS_PATH)
     mkpath(dirname(path))
-    (isfile(path) && filesize(path) > 0) || open(io -> println(io, ISING_CSV_HEADER), path, "a")
+    with_results_lock(path) do
+        (isfile(path) && filesize(path) > 0) || open(io -> println(io, ISING_CSV_HEADER), path, "a")
+    end
     h = readline(path)
     h == ISING_CSV_HEADER || error("$path has another header than ISING_CSV_HEADER: rename or delete it.\n file: $h\n expected: $ISING_CSV_HEADER")
     return path
@@ -160,8 +209,8 @@ function append_ising_row(path; algorithm, run, case, setting, warm, β, D_CE, c
     fld(x) = x === missing ? "" : (x isa AbstractFloat && isnan(x)) ? "" : x isa AbstractFloat ? string(round(x; sigdigits = 12)) : string(x)
     vals = (algorithm, run, case, setting, warm, β, D_CE, chipeps, chienv, dβ, real(m), imag(m), f, iters, converged, eps, timed_out,
             allowed_s, budget_s, time_s, t_ctmrg, t_contract, blas, replace(check, ',' => ' ', '\n' => ' ', '\r' => ' '))
-    open(path, "a") do io
-        println(io, join(map(fld, vals), ","))
+    with_results_lock(path) do
+        open(io -> println(io, join(map(fld, vals), ",")), path, "a")
     end
     return nothing
 end
@@ -172,9 +221,11 @@ const MODELS_RESULTS_PATH = normpath(joinpath(@__DIR__, "..", "..", "..", "data"
 const MODELS_CSV_HEADER = "model,algorithm,run,case,beta,D_CE,chi_peps,chi_env,obs1_name,obs1,obs2_name,obs2,iterations,converged,eps_last,timed_out,time_s,cores,check"
 function append_models_row(vals)
     mkpath(dirname(MODELS_RESULTS_PATH))
-    (isfile(MODELS_RESULTS_PATH) && filesize(MODELS_RESULTS_PATH) > 0) || open(io -> println(io, MODELS_CSV_HEADER), MODELS_RESULTS_PATH, "a")
     fld(x) = x isa AbstractFloat ? (isnan(x) ? "" : string(round(x; sigdigits = 12))) : replace(string(x), ',' => ' ')
-    open(io -> println(io, join(map(fld, vals), ",")), MODELS_RESULTS_PATH, "a")
+    with_results_lock(MODELS_RESULTS_PATH) do
+        (isfile(MODELS_RESULTS_PATH) && filesize(MODELS_RESULTS_PATH) > 0) || open(io -> println(io, MODELS_CSV_HEADER), MODELS_RESULTS_PATH, "a")
+        open(io -> println(io, join(map(fld, vals), ",")), MODELS_RESULTS_PATH, "a")
+    end
     return nothing
 end
 

@@ -14,9 +14,10 @@ BUDGET_VBPEPS_S=93867                          # 76 800 s (64 core hours on 3 co
 WALLTIME_CTMRG=20:00:00                        # budget + compilation + the overshoot of one iteration (only the time really used is charged)
 WALLTIME_VBPEPS=40:00:00                       # an observation may go over its share (MIN_OBS_FACTOR), so the case up to about 1.5 × the budget
 OCT_EIGENSOLVER=subspace                       # eigensolver of ρ_F of the octant jobs: subspace, block_lanczos, dense_block_lanczos or dense_eigen
-# job name:case:dims (chienv_chipeps_DCE; D_CE = 2 for the exact PEPO):cap (CTMRG3D: iterations, vbPEPS: LBFGS iterations)
-CTMRG_JOBS="svd:svd_warm_auto:18_6_2:200 oblique:oblique_warm_auto:17_6_2:275 octantunweighted:octantunweighted_warm:16_6_2:350 octantsigmaweighted:octantsigmaweighted_warm:16_6_2:350 octantleadweighted:octantleadweighted_warm:16_6_2:350"
-VBPEPS_JOB="vbpeps:false_warm:28_6_2:100"      # vbPEPS (BetterPEPSKit, fixed environment)
+# job name:case:dims (chienv_chipeps_DCE; D_CE = 2 for the exact PEPO):cap (CTMRG3D: iterations, vbPEPS: LBFGS iterations);
+# octantleadweighted converges in about half the time of the other octant variants, so it gets a larger χenv
+CTMRG_JOBS="svd:svd_warm_auto:18_6_2:200 oblique:oblique_warm_auto:17_6_2:275 octantunweighted:octantunweighted_warm:16_6_2:350 octantsigmaweighted:octantsigmaweighted_warm:16_6_2:350 octantleadweighted:octantleadweighted_warm:17_6_2:350"
+VBPEPS_JOB="vbpeps:false_warm:24_6_2:100"      # vbPEPS (BetterPEPSKit, fixed environment); χenv 24 (≥ 0.64 χpeps²) leaves time for the second start near βc
 # ------------------------------------------
 
 squeue -u "$USER" -h -o %j | grep -qx pepos && { echo "The pepos job is still queued or running: wait until it has finished (the PEPO files need the new β)."; exit 1; }

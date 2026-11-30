@@ -9,16 +9,16 @@ const MODEL_PEPO_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "pepos"))
 # (ρ = ⟨n⟩, ρs = |⟨b⟩|²). Its O is real but not cube symmetric (the two legs of a hopping bond carry b† and b), so CTMRG3DOctant cannot run it.
 # kind :xy: hard-core bosons at half filling (μ = 0) written as spins: b† = S⁺, so H = -2t Σ (SˣSˣ + SʸSʸ) + 2δ Σ Sˣ; we rotate the axes (x, y, z) -> (z, x, y),
 # which gives H = -2t Σ (SᶻSᶻ + SˣSˣ) + 2δ Σ Sᶻ (heisenberg_operators): real and cube symmetric. Observables Sᶻ = Re⟨b⟩ and Sˣ = -Im⟨b⟩ (ρs = ⟨Sᶻ⟩² + ⟨Sˣ⟩²; ρ = 1/2).
-# beta_c: our estimate of the true βc (the warm rule starts cold near it): for the Ising models a crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 8 and 16,
+# beta_c: our estimate of the true βc (the warm rule starts cold near it, vbPEPS runs both starts close to it): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24 and 32,
 # for bh_b the QMC value Tc = 2.0169 t (Carrasquilla and Rigol, PRA 86, 043629 (2012)), for bh_a that value for the effective hard-core bosons between
 # n = 1 and n = 2 (hopping 2t at μ = U, corrections of order t/U); betas: the β of the observations (multiples of dbeta), from just below the BP βc to above beta_c;
 # vbpeps: we also save the 2D tensors and start states of the vbPEPS (its C4v CTMRG needs a cube-symmetric O, so not for bh_a)
 const MODELS = Dict(
-    "tfim_g2"   => (; kind = :ising, J = 1.0, g = 2.0, D_CE = 3, dbeta = 0.005, beta_c = 0.234, vbpeps = true,
+    "tfim_g2"   => (; kind = :ising, J = 1.0, g = 2.0, D_CE = 3, dbeta = 0.005, beta_c = 0.2385, vbpeps = true,
                     betas = [0.205, 0.21, 0.215, 0.22, 0.225, 0.23, 0.235, 0.24, 0.25, 0.27]),
-    "tfim_g3.5" => (; kind = :ising, J = 1.0, g = 3.5, D_CE = 3, dbeta = 0.005, beta_c = 0.285, vbpeps = true,
+    "tfim_g3.5" => (; kind = :ising, J = 1.0, g = 3.5, D_CE = 3, dbeta = 0.005, beta_c = 0.2826, vbpeps = true,
                     betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33]),
-    "tfim_g4.5" => (; kind = :ising, J = 1.0, g = 4.5, D_CE = 3, dbeta = 0.005, beta_c = 0.378, vbpeps = true,
+    "tfim_g4.5" => (; kind = :ising, J = 1.0, g = 4.5, D_CE = 3, dbeta = 0.005, beta_c = 0.3845, vbpeps = true,
                     betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45]),
     "bh_a"      => (; kind = :bose_hubbard, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 4, dbeta = 0.005, beta_c = 0.248, vbpeps = false,
                     betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30]),
@@ -70,14 +70,14 @@ function load_model_pepos(name, β_obs)
     return [unpack_tensor(f["pepo3d"][idx(β)]) for β in β_obs]
 end
 
-# The 2D tensors of the vbPEPS at the β of β_obs, packed: [(; O, M = [M1, M2], psi0)] with the start state of this chipeps
-function load_model_bpeps_tensors(name, β_obs, chipeps; maxiter_init)
+# The 2D tensors of the vbPEPS at the β of β_obs, packed: [(; O, M = [M1, M2], starts)] with starts[j] the start state of this chipeps after START_STEPS[j] power steps
+function load_model_bpeps_tensors(name, β_obs, chipeps)
     path = model_pepo_file(name)
     f = isfile(path) ? JLD2.load(path) : error("No PEPO file $path: run development/initial_pepos/models_3D_CE_pepos.jl first (with CE_MODELS = $name)")
     haskey(f, "O") || error("$path has no vbPEPS tensors (vbpeps = false for $name, or the file is older than this script)")
     k = findfirst(==(chipeps), f["chipeps"])
     k === nothing && error("chipeps = $chipeps has no start states in $path (chipeps = $(f["chipeps"])): add it to CHIPEPS of models_3D_CE_pepos.jl and run it again")
-    f["maxiter_init"] == maxiter_init || error("the start states of $path have maxiter_init = $(f["maxiter_init"]), not $maxiter_init")
+    check_start_steps(f, path)
     idx(β) = (i = findfirst(b -> isapprox(b, β; atol = 1.0e-10), f["beta"]); i === nothing ? error("β = $β is not in $path ($(f["beta"]))") : i)
-    return [(; O = f["O"][i], M = f["M"][i], psi0 = f["psi0"][k][i]) for i in map(idx, β_obs)]
+    return [(; O = f["O"][i], M = f["M"][i], starts = [f["psi_start"][j][k][i] for j in eachindex(START_STEPS)]) for i in map(idx, β_obs)]
 end

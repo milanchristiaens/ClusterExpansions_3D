@@ -48,7 +48,6 @@ const TIMED_STEPS = 20                   # CTMRG steps in the timed leading_boun
 const J = 1.0
 const g = 0.0
 const Δβ_iter = 0.0025
-const MAXITER_INIT = 20                  # power-method steps of the start states in the PEPO file (MAXITER_INIT of ising_model_3D_CE_pepos.jl)
 const TRUNCATION_WINDOW = 4              # the gap cut of the vbPEPS compare (FAST_KWARGS there)
 const TRUNCATION_RTOL = 1.0e-3
 
@@ -200,14 +199,14 @@ function main()
     open(joinpath(outdir, "settings.txt"), "w") do io
         println(io, "PROFILE = $PROFILE, Julia $(VERSION), threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()), host = $(gethostname())")
         println(io, "CHIENVS = $CHIENVS, CHIPEPS = $CHIPEPS, D_CES = $D_CES, BETA = $BETA, WARM_STEPS = $WARM_STEPS, TIMED_STEPS = $TIMED_STEPS")
-        println(io, "J = $J, g = $g, Δβ_iter = $Δβ_iter, MAXITER_INIT = $MAXITER_INIT, TRUNCATION_WINDOW = $TRUNCATION_WINDOW, TRUNCATION_RTOL = $TRUNCATION_RTOL")
+        println(io, "J = $J, g = $g, Δβ_iter = $Δβ_iter, start steps = $(START_STEPS[1]), TRUNCATION_WINDOW = $TRUNCATION_WINDOW, TRUNCATION_RTOL = $TRUNCATION_RTOL")
     end
     @info "Output directory: $outdir"
 
     # The two networks of the vbPEPS for (χpeps, D_CE): ψ = the start state of the PEPO file (symmetrized and normalized as in FastBpeps.bpeps_optimize)
     function networks(chipeps, D_CE)
-        inp = only(load_bpeps_tensors([BETA], Δβ_iter, D_CE, J, g, chipeps; maxiter_init = MAXITER_INIT))
-        ψ = BetterPEPSKit.peps_normalize(symmetrize!(InfinitePEPS(unpack_tensor(inp.psi0)), RotateReflect()))
+        inp = only(load_bpeps_tensors([BETA], Δβ_iter, D_CE, J, g, chipeps))
+        ψ = BetterPEPSKit.peps_normalize(symmetrize!(InfinitePEPS(unpack_tensor(inp.starts[1])), RotateReflect()))
         T = InfinitePEPO(unpack_tensor(inp.O))
         return [InfiniteSquareNetwork(ψ), InfiniteSquareNetwork(ψ, T)], [chipeps^2, chipeps^2 * D_CE]
     end

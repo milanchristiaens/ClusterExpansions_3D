@@ -61,8 +61,10 @@ function main()
             o1 = ising ? abs.(x1) : kind == "Sz" ? x1 .^ 2 .+ x2 .^ 2 : abs2.(x2)
             o2 = ising ? x2 : kind == "Sz" ? abs.(x1) : x1
             style = case == "bp" ? (; linestyle = :dash, marker = :none) : (; marker = :circle, markersize = 3)
-            plot!(p1, β, o1; color = get(COLORS, case, :black), label = case, style...)
-            plot!(p2, β, o2; color = get(COLORS, case, :black), label = case, style...)
+            # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend
+            dims = case == "bp" ? "" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
+            plot!(p1, β, o1; color = get(COLORS, case, :black), label = case * dims, style...)
+            plot!(p2, β, o2; color = get(COLORS, case, :black), label = case * dims, style...)
             bad = findall(r -> r[:check] != "ok" && !startswith(r[:check], "ok"), c)
             isempty(bad) || scatter!(p1, β[bad], o1[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
         end

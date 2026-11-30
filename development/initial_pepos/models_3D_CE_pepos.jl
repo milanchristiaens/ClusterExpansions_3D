@@ -19,7 +19,6 @@ include(joinpath(@__DIR__, "model_pepos.jl"))
 # ======================================================================================================================
 const RUN_MODELS = split(get(ENV, "CE_MODELS", "tfim_g2+tfim_g3.5+tfim_g4.5+bh_a+bh_b"), '+')
 const CHIPEPS = [3, 4, 5]          # χpeps of the vbPEPS start states
-const MAXITER_INIT = 20            # power-method steps of the start states (maxiter_init of models_3D_CE_vbpeps_compare.jl)
 # ======================================================================================================================
 
 # the largest relative change of O under the cube permutations of its six legs
@@ -30,19 +29,15 @@ function cube_asymmetry(PEPO)
     return maximum(norm(permutedims(o, p) - o) / norm(o) for p in perms)
 end
 
-# the 2D tensors of the vbPEPS: O, M (a list of the two observables) and the start states psi0[k][i] for CHIPEPS[k] at β i
+# the 2D tensors of the vbPEPS: O, M (a list of the two observables) and the start states psi_start[j][k][i] after START_STEPS[j] power steps
+# for CHIPEPS[k] at β i
 function bpeps_tensors(m, Os)
     obss = model_observables(m)
     O2 = [pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O)) for O in Os]
     M2 = [[pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O, obs)) for obs in obss] for O in Os]
-    psi0 = map(CHIPEPS) do χ
-        map(zip(m.betas, Os)) do (β, O)
-            O2d = ClusterExpansions.bpeps_pepo_tensor(O)
-            Random.seed!(psi0_seed(β, m.dbeta))
-            pack_tensor(ClusterExpansions.bpeps_initial_state(O2d, InfinitePEPO(O2d), ℂ^χ; maxiter_init = MAXITER_INIT)[1, 1])
-        end
-    end
-    return (; O = O2, M = M2, psi0, chipeps = collect(Int, CHIPEPS), maxiter_init = MAXITER_INIT)
+    starts = [bpeps_start_states(ClusterExpansions.bpeps_pepo_tensor(O), CHIPEPS, psi0_seed(β, m.dbeta)) for (β, O) in zip(m.betas, Os)]
+    psi_start = [[[starts[i][j][k] for i in eachindex(Os)] for k in eachindex(CHIPEPS)] for j in eachindex(START_STEPS)]
+    return (; O = O2, M = M2, psi_start, chipeps = collect(Int, CHIPEPS), start_steps = START_STEPS)
 end
 
 function main()

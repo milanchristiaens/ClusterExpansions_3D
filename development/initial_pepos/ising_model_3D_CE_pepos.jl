@@ -24,7 +24,6 @@ const CHIPEPS = [2, 3, 4, 5, 6, 7, 8]                   # χpeps of the start st
 const Δβ_iter = 0.0025
 const J = 1.0
 const g = 0.0
-const MAXITER_INIT = 20                                 # power-method steps of the start states (base_kwargs.maxiter_init of the vbPEPS compare)
 
 const T = Float64
 const spin_symmetry = Trivial
@@ -55,8 +54,8 @@ end
 # One file: the 3D PEPOs Os (at BETAS), the 2D tensors O and M of the vbPEPS and its start states
 function save_pepo_file(path, Os, D_CE, obs)
     pepo3d, O2, M2 = Any[], Any[], Any[]
-    # psi0 is a list of lists, one per χpeps: psi0[k][i] is the start state for CHIPEPS[k] at BETAS[i]
-    psi0 = [Any[] for _ in CHIPEPS]
+    # psi_start[j][k][i] is the start state after START_STEPS[j] power steps (pepo_files.jl) for CHIPEPS[k] at BETAS[i]
+    psi_start = [[Any[] for _ in CHIPEPS] for _ in START_STEPS]
     for (i, β) in enumerate(BETAS)
         PEPO = Os[i]
         # traces the two physical legs and reorders the legs to O[D, U; N, E, S, W]
@@ -66,17 +65,17 @@ function save_pepo_file(path, Os, D_CE, obs)
         push!(O2, pack_tensor(O))
         push!(M2, pack_tensor(ClusterExpansions.bpeps_pepo_tensor(PEPO, obs)))
         
-        # Now start states for vbpeps after some power iteration steps
-        for (k, χ) in enumerate(CHIPEPS)
-            Random.seed!(psi0_seed(β, Δβ_iter))
-            push!(psi0[k], pack_tensor(ClusterExpansions.bpeps_initial_state(O, InfinitePEPO(O), ℂ^χ; maxiter_init = MAXITER_INIT)[1, 1]))
+        # the start states of the vbPEPS
+        starts = bpeps_start_states(O, CHIPEPS, psi0_seed(β, Δβ_iter))
+        for j in eachindex(START_STEPS), k in eachindex(CHIPEPS)
+            push!(psi_start[j][k], starts[j][k])
         end
     end
 
     # We first write a temporary file and then rename it, so a job that reads the file never sees half of one
     tmp = replace(path, r"\.jld2$" => "_tmp.jld2")
-    jldsave(tmp; beta = collect(Float64, BETAS), D_CE, dbeta = Δβ_iter, J, g, maxiter_init = MAXITER_INIT, psi0_seed_base = PSI0_SEED_BASE,
-            chipeps = collect(Int, CHIPEPS), pepo3d, O = O2, M = M2, psi0)
+    jldsave(tmp; beta = collect(Float64, BETAS), D_CE, dbeta = Δβ_iter, J, g, start_steps = START_STEPS, psi0_seed_base = PSI0_SEED_BASE,
+            chipeps = collect(Int, CHIPEPS), pepo3d, O = O2, M = M2, psi_start)
     mv(tmp, path; force = true)
     return nothing
 end

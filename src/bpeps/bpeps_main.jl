@@ -103,6 +103,21 @@ function bpeps_optimize(
     return (; psi, env2, env3, cost, numfg, normgradhistory, timed_out)
 end
 
+# The cost -log|λ3/λ2| of psi with new environments (bpeps_initial_environment, then the CTMRG of bpeps_optimize to convergence) instead of the
+# environments that the optimization carried along; a different value means that the optimization sat on another fixed point of the CTMRG
+function bpeps_fresh_cost(PEPO::AbstractTensorMap{A,S,2,6}, psi, envspace; boundary_alg_type = SimultaneousCTMRG, boundary_tol = 1.0e-8,
+                          boundary_maxiter = 400, kwargs...) where {A,S}
+    T = InfinitePEPO(bpeps_pepo_tensor(PEPO))
+    alg = boundary_alg_type(; tol = boundary_tol, maxiter = boundary_maxiter, verbosity = 0)
+    n2 = InfiniteSquareNetwork(psi)
+    n3 = InfiniteSquareNetwork(psi, T)
+    @timeit to "bPEPS: fresh cost (check)" begin
+        env2, = leading_boundary(bpeps_initial_environment(alg, n2, envspace), n2, alg)
+        env3, = leading_boundary(bpeps_initial_environment(alg, n3, envspace), n3, alg)
+        -log(abs(network_value(n3, env3) / network_value(n2, env2)))
+    end
+end
+
 # This measures ⟨obs⟩ = ⟨ψ|M|ψ⟩ / ⟨ψ|O|ψ⟩ on the converged state, where M is the obs and O is the original CE PEPO O tensor
 function bpeps_observables(PEPO::AbstractTensorMap{A,S,2,6}, obss, result) where {A,S}
     # Firstly, rebuild the ⟨ψ|O|ψ⟩ network

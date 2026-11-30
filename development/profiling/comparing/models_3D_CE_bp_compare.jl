@@ -20,7 +20,7 @@ include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
 
 # ======================================================================================================================
-# Settings (a Hortense job passes CE_MODEL, CE_COMPARE_DIMS, CE_COMPARE_CASES, CE_COMPARE_RUN, CE_COMPARE_BETAS, CE_COMPARE_MAXITER, CE_COMPARE_BUDGET_S, CE_COMPARE_CORES, CE_COMPARE_RAM)
+# Settings (a Hortense job passes CE_MODEL, CE_COMPARE_DIMS, CE_COMPARE_CASES, CE_COMPARE_RUN, CE_COMPARE_BETAS, CE_COMPARE_MAXITER, CE_COMPARE_BUDGET_S, CE_COMPARE_CORES, CE_COMPARE_RAM, CE_COMPARE_INIT_SEED)
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_MODEL", "tfim_g2")
 const M = model_settings(MODEL)
@@ -36,7 +36,7 @@ const MAXITER = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 300)
 const MINITER = 3
 const TOL = 1e-7
 const INIT = :random
-const INIT_SEED = 1
+const INIT_SEED = env_override("CE_COMPARE_INIT_SEED", s -> parse(Int, s), 1)   # seed of the random cold start (CTMRG3D and BP)
 const WARM_START = false          # false: cold start at every β (a warm start from a symmetric state stays symmetric between the BP βc and the true βc)
 const WARM_WINDOW = 0.02          # with WARM_START: cold start when |β - beta_c of the model| < WARM_WINDOW
 const STAGNATION_WINDOW = 20      # stagnation stop of the :svd P = 0 cases (they may not converge)

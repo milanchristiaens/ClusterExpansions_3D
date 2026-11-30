@@ -28,7 +28,6 @@ const BLAS_THREADS = 1                   # as the vbPEPS compare: one Julia thre
 const J = 1.0
 const g = 0.0
 const Δβ_iter = 0.0025
-const MAXITER_INIT = 20                  # power-method steps of the start states in the PEPO file
 
 # The settings of the vbPEPS compare (FAST_KWARGS and base_kwargs there)
 const FAST_KWARGS = (; boundary_c4v = true, symmetric = true, sparse = true, truncation_window = 4, truncation_rtol = 1.0e-3, gradient_maxiter = 20,
@@ -49,9 +48,9 @@ function main()
     @info "Results: $path (threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()))"
 
     # Warm-up (compilation, not stored): the first set and β, both values, one LBFGS iteration
-    let (chienv, chipeps, D_CE) = DIMS[1], inp = only(load_bpeps_tensors(BETAS[1:1], Δβ_iter, D_CE, J, g, chipeps; maxiter_init = MAXITER_INIT)), t0 = time()
+    let (chienv, chipeps, D_CE) = DIMS[1], inp = only(load_bpeps_tensors(BETAS[1:1], Δβ_iter, D_CE, J, g, chipeps)), t0 = time()
         for diff in DIFFS
-            FastBpeps.run_observation("warmup", inp.O, inp.M, inp.psi0, chipeps, chienv; warm = false, seed = SEED,
+            FastBpeps.run_observation("warmup", inp.O, inp.M, inp.starts[1], chipeps, chienv; warm = false, seed = SEED,
                                       FAST_KWARGS..., differentiate_environment = diff, optimizer_maxiter = 1, max_seconds = MAX_SECONDS)
         end
         @info "Warm-up took $(round(time() - t0; digits = 1)) s"
@@ -59,12 +58,12 @@ function main()
 
     rows = NamedTuple[]
     for (chienv, chipeps, D_CE) in DIMS
-        inputs = load_bpeps_tensors(BETAS, Δβ_iter, D_CE, J, g, chipeps; maxiter_init = MAXITER_INIT)
+        inputs = load_bpeps_tensors(BETAS, Δβ_iter, D_CE, J, g, chipeps)
         for (i, β) in enumerate(BETAS), diff in DIFFS
             FastBpeps.reset_timer()
             t0 = time()
             r = try
-                res = FastBpeps.run_observation("check", inputs[i].O, inputs[i].M, inputs[i].psi0, chipeps, chienv; warm = false, seed = SEED,
+                res = FastBpeps.run_observation("check", inputs[i].O, inputs[i].M, inputs[i].starts[1], chipeps, chienv; warm = false, seed = SEED,
                                                 FAST_KWARGS..., differentiate_environment = diff, max_seconds = MAX_SECONDS)
                 (; f = res.cost, m = real(res.m), calls = res.numfg, timed_out = res.timed_out, time_s = time() - t0, check = "ok")
             catch err

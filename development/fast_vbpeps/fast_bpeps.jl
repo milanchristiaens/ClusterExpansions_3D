@@ -139,6 +139,16 @@ end
 # ----------------------------------------------------------------------------------------------------------------------
 struct BpepsTimeLimit <: Exception end
 
+# the CTMRG with the gap cut and (sparse = true) block-Krylov decompositions; with block-Krylov the last Ritz value of every sector is not trusted
+# for the cut (margin = 1)
+function bpeps_boundary_alg(χenv::Int; boundary_c4v::Bool = true, sparse::Bool = true, truncation_window::Int = 4, truncation_rtol = 1.0e-3,
+                            boundary_tol = 1.0e-8, boundary_maxiter = 400, boundary_verbosity = 0)
+    trunc = truncgap(χenv; window = truncation_window, margin = sparse ? 1 : 0, rtol = truncation_rtol)
+    decomposition = sparse ? (; decomposition_alg = (; alg = :BlockKrylov)) : (;)
+    boundary_alg_type = boundary_c4v ? C4vCTMRG : SimultaneousCTMRG
+    return boundary_alg_type(; tol = boundary_tol, maxiter = boundary_maxiter, verbosity = boundary_verbosity, trunc, decomposition...)
+end
+
 function bpeps_optimize(
         O, psi0, χpeps::Int, χenv::Int;
         boundary_c4v::Bool = true, symmetric::Bool = true, sparse::Bool = true, truncation_window::Int = 4, truncation_rtol = 1.0e-3,
@@ -151,12 +161,7 @@ function bpeps_optimize(
     T = InfinitePEPO(O)
     symmetrization = symmetric ? RotateReflect() : nothing
 
-    # the CTMRG with the gap cut and (sparse = true) block-Krylov decompositions; with block-Krylov the last Ritz value of every sector is not trusted
-    # for the cut (margin = 1)
-    trunc = truncgap(χenv; window = truncation_window, margin = sparse ? 1 : 0, rtol = truncation_rtol)
-    decomposition = sparse ? (; decomposition_alg = (; alg = :BlockKrylov)) : (;)
-    boundary_alg_type = boundary_c4v ? C4vCTMRG : SimultaneousCTMRG
-    boundary_alg = boundary_alg_type(; tol = boundary_tol, maxiter = boundary_maxiter, verbosity = boundary_verbosity, trunc, decomposition...)
+    boundary_alg = bpeps_boundary_alg(χenv; boundary_c4v, sparse, truncation_window, truncation_rtol, boundary_tol, boundary_maxiter, boundary_verbosity)
     gradient_alg = ImplicitGradient(; tol = gradient_tol, solver_alg = (; alg = :GMRES, krylovdim = gradient_krylovdim, maxiter = gradient_maxiter))
     optimizer_alg = LBFGS(optimizer_memory; gradtol = optimizer_tol, maxiter = optimizer_maxiter, verbosity = optimizer_verbosity)
 
@@ -221,28 +226,47 @@ function bpeps_observables(O, Ms, result)
     return [(@timeit to "bPEPS: observable numerator (M)" PEPSKit.contract_local_tensor((1, 1, 1), M, n3, result.env3)) / den for M in Ms]
 end
 
+# The cost -log|λ3/λ2| of psi with new environments: grown from the start environment and converged with the CTMRG of the optimization, instead of
+# starting from the environments that the optimization carried along. If the two differ, the optimization sat on another fixed point of the CTMRG.
+function bpeps_fresh_cost(O, psi, χenv::Int; boundary_c4v::Bool = true, sparse::Bool = true, truncation_window::Int = 4, truncation_rtol = 1.0e-3,
+                          boundary_tol = 1.0e-8, boundary_maxiter = 400, kwargs...)
+    alg = bpeps_boundary_alg(χenv; boundary_c4v, sparse, truncation_window, truncation_rtol, boundary_tol, boundary_maxiter)
+    n2 = InfiniteSquareNetwork(psi)
+    n3 = InfiniteSquareNetwork(psi, InfinitePEPO(O))
+    @timeit to "bPEPS: fresh cost (check)" begin
+        env2, = leading_boundary(bpeps_initial_environment(alg, n2, χenv; window = truncation_window), n2, deepcopy(alg))
+        env3, = leading_boundary(bpeps_initial_environment(alg, n3, χenv; window = truncation_window), n3, deepcopy(alg))
+        -log(abs(network_value(n3, env3) / network_value(n2, env2)))
+    end
+end
+
 # ----------------------------------------------------------------------------------------------------------------------
 # The interface for the scripts (the tensors come packed from the PEPO file)
 # ----------------------------------------------------------------------------------------------------------------------
 const STATES = Dict{String, Any}()     # (psi, env2, env3) of the last observation of every case, for the warm start
 
-# One observation: optimize (warm start from STATES[key] if warm, otherwise from psi0p, the packed start tensor) and measure M.
-# Mp is one packed tensor or a vector of them; m is then one value or the vector of values.
-# Returns (; cost, numfg, timed_out, normgrad, m).
-function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; warm::Bool, seed::Int, kwargs...)
+# One observation: optimize (warm start from STATES[warm_from] if warm, otherwise from psi0p, the packed start tensor) and measure M; the state is kept
+# in STATES[key]. Mp is one packed tensor or a vector of them; m is then one value or the vector of values. fresh_check = true also gives f_fresh,
+# the cost of the final psi with new environments (bpeps_fresh_cost; NaN otherwise).
+# Returns (; cost, numfg, timed_out, normgrad, m, f_fresh).
+function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; warm::Bool, seed::Int, warm_from::String = key, fresh_check::Bool = false, kwargs...)
     Random.seed!(seed)
     O = unpack_tensor(Op)
     Ms = Mp isa AbstractVector ? map(unpack_tensor, Mp) : [unpack_tensor(Mp)]
     psi0 = psi0p === nothing ? nothing : InfinitePEPS(unpack_tensor(psi0p))
-    state0 = warm ? STATES[key] : nothing
+    state0 = warm ? deepcopy(STATES[warm_from]) : nothing
     result = @timeit to "expectation_value (vbPEPS and observable)" begin
         r = bpeps_optimize(O, psi0, χpeps, χenv; state0, kwargs...)
         (; r, ms = ComplexF64.(bpeps_observables(O, Ms, r)))
     end
     STATES[key] = (result.r.psi, result.r.env2, result.r.env3)
+    f_fresh = fresh_check ? bpeps_fresh_cost(O, result.r.psi, χenv; kwargs...) : NaN
     return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, normgrad = result.r.normgrad,
-            m = Mp isa AbstractVector ? result.ms : only(result.ms))
+            m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh)
 end
+
+# The state of the kept start becomes the warm start of the next observation
+copy_state!(key::String, from::String) = (STATES[key] = STATES[from]; nothing)
 
 # The timer as a plain Dict (TimerOutputs.todict); and a reset (at the start of every case)
 timer_dict() = TimerOutputs.todict(to)

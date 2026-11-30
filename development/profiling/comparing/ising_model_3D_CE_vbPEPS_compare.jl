@@ -129,7 +129,6 @@ const base_kwargs = (;
     gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20,
     optimizer_memory = 64, optimizer_tol = 1.0e-5,
     optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 100),   # 100 is super high, but the time limit stops it before that
-    maxiter_init = 20,            # must be MAXITER_INIT of ising_model_3D_CE_pepos.jl (the start states of the PEPO file)
     optimizer_verbosity = 2,
 )
 
@@ -161,7 +160,7 @@ const CASE_COLORS = Dict("false_cold" => :steelblue, "false_warm" => :lightskybl
 # One case
 # ======================================================================================================================
 function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, outdir, run)
-    # Os[i] = the input of observation i: the 3D PEPO (:pepskit) or the packed tensors (; O, M, psi0) of the PEPO file (:betterpepskit)
+    # Os[i] = the input of observation i: the 3D PEPO (:pepskit) or the packed tensors (; O, M, starts) of the PEPO file (:betterpepskit)
     # name = e.g. "true_warm"
 
     @info "===== Case $name: warm_start = $warm, differentiate_environment = $diff, budget = $(RUN_BUDGET_S) s ====="
@@ -189,12 +188,17 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
         try
             # The actual optimisation (may be with warm start) and ⟨σᶻ⟩ on the converged state, with the implementation VBPEPS_IMPL
             # warm case: warm from the previous β, but cold near βc (warm_start_at in ../tools/compare_tools.jl)
-            use_warm = warm && warm_start_at(β, BETA_C, WARM_WINDOW)
-            res, state = observe(name, i, Os[i], pepsspace, envspace, obs, use_warm, state, allowed, kwargs)
+            use_warm = warm && warm_start_at(β, BETA_C, WARM_WINDOW) && state !== nothing
+            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near βc
+            run_start(start, seconds) = ((r, st) = observe(name, i, Os[i], pepsspace, envspace, obs, start, state, seconds, kwargs); (; res = r, state = st))
+            sel = vbpeps_starts(run_start, β, BETA_C, allowed; warm = use_warm)
+            res = sel.kept.res
+            state = sel.kept.state
+            IN_FAST_ENV && FastBpeps.copy_state!(name, state)
             # Total time of this observation (optimisation + observation)
             dt = time() - t_obs
             # See if f is realistic
-            check = check_cost(β, res.cost) * (warm && !use_warm ? "; cold start near βc" : "") * check_m(β, real(res.m))   # check_m: m below βc
+            check = check_cost(β, res.cost) * (warm && !use_warm ? "; cold start near βc" : "") * check_m(β, real(res.m)) * "; " * sel.note   # check_m: m below βc
             GC.gc()             # the garbage of the optimization (see memory_note in ../tools/compare_tools.jl); after dt, so not in the timings
 
             # Print/save result
@@ -234,12 +238,13 @@ end
 function warmup(diff, Os, pepsspace, envspace, obs)
     @info "Warm-up (compilation) for differentiate_environment = $diff ($VBPEPS_IMPL): not measured"
     t0 = time()
-    tiny = (; base_kwargs..., differentiate_environment = diff, optimizer_maxiter = 1, maxiter_init = 2, boundary_maxiter = 100)
+    tiny = (; base_kwargs..., differentiate_environment = diff, optimizer_maxiter = 1, boundary_maxiter = 100)
     Random.seed!(SEED_BASE)
     # first call with a cold start, second call with a warm start, so that the warm-start path is compiled as well
     # (Os[min(2, end)]: also with a single β, as in the pilot)
-    _, state = observe("warmup", 1, Os[1], pepsspace, envspace, obs, false, nothing, Inf, tiny)
-    observe("warmup", min(2, length(Os)), Os[min(2, end)], pepsspace, envspace, obs, true, state, Inf, tiny)
+    _, state = observe("warmup", 1, Os[1], pepsspace, envspace, obs, 0, nothing, Inf, tiny)
+    IN_FAST_ENV && FastBpeps.copy_state!("warmup", state)
+    observe("warmup", min(2, length(Os)), Os[min(2, end)], pepsspace, envspace, obs, :warm, state, Inf, tiny)
     @info "Warm-up for differentiate_environment = $diff took $(round(time() - t0; digits = 1)) s"
     GC.gc()
     @info "After the warm-up: " * memory_note()
@@ -247,34 +252,40 @@ function warmup(diff, Os, pepsspace, envspace, obs)
 end
 
 # ======================================================================================================================
-# One observation with the implementation VBPEPS_IMPL: returns ((; cost, numfg, timed_out, normgrad, m), state for the next warm start)
+# One start of one observation with the implementation VBPEPS_IMPL: start = :warm (from state) or the number of power steps of a cold start
+# (START_STEPS of pepo_files.jl). Returns ((; cost, numfg, timed_out, normgrad, m, f_fresh), state for the next warm start).
 # input = Os[i] (see run_case), β = β_obs[i]
 # ======================================================================================================================
-function observe(name, i, input, pepsspace, envspace, obs, warm, state, allowed, kwargs)
+function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed, kwargs)
     β = β_obs[i]
-    cold = !warm || state === nothing
+    cold = start !== :warm
     if VBPEPS_IMPL === :pepskit
-        # cold: the seed of the start state of the PEPO file, so bpeps_optimize makes the same start state as the one :betterpepskit gets
+        # cold: the seed and power steps of the start states of the PEPO file, so bpeps_optimize makes the same start state as the one :betterpepskit gets
         cold && Random.seed!(psi0_seed(β, Δβ_iter))
         res = TimerOutputs.@timeit to "expectation_value (vbPEPS and observable)" begin
-            result = ClusterExpansions.bpeps_optimize(input, pepsspace, envspace; state0 = cold ? nothing : state, max_seconds = allowed, kwargs...)
+            result = ClusterExpansions.bpeps_optimize(input, pepsspace, envspace; state0 = cold ? nothing : deepcopy(state), maxiter_init = cold ? start : 0,
+                                                      max_seconds = allowed, kwargs...)
             (; result, m = ClusterExpansions.bpeps_observables(input, [obs], result)[1])
         end
         r = res.result
+        f_fresh = ClusterExpansions.bpeps_fresh_cost(input, r.psi, envspace; kwargs...)
         # (psi, env2, env3) for the warm start of the next observation (also after a timeout)
-        return (; cost = r.cost, numfg = r.numfg, timed_out = r.timed_out, normgrad = r.normgradhistory === nothing ? NaN : last(r.normgradhistory), m = res.m), (r.psi, r.env2, r.env3)
+        return (; cost = r.cost, numfg = r.numfg, timed_out = r.timed_out, normgrad = r.normgradhistory === nothing ? NaN : last(r.normgradhistory), m = res.m,
+                f_fresh), (r.psi, r.env2, r.env3)
     end
 
-    # :betterpepskit: the 2D tensors O and M and (cold start) the start state come from the PEPO file; FastBpeps keeps the state of the warm start
-    # itself (state = true once there is one)
+    # :betterpepskit: the 2D tensors O and M and (cold start) the start state come from the PEPO file; FastBpeps keeps the states itself:
+    # every start under its own key name#start, the kept one is copied to name (the warm start of the next β)
     fast_kw = (; boundary_c4v = kwargs.boundary_alg_type === C4vCTMRG, symmetric = kwargs.symmetrization !== nothing,
                boundary_tol = kwargs.boundary_tol, boundary_maxiter = kwargs.boundary_maxiter, boundary_verbosity = kwargs.boundary_verbosity,
                gradient_tol = kwargs.gradient_tol, optimizer_memory = kwargs.optimizer_memory, optimizer_tol = kwargs.optimizer_tol,
                optimizer_maxiter = kwargs.optimizer_maxiter, optimizer_verbosity = get(kwargs, :optimizer_verbosity, 0),
                differentiate_environment = kwargs.differentiate_environment, max_seconds = Float64(allowed), FAST_KWARGS...)
-    res = FastBpeps.run_observation(name, input.O, input.M, cold ? input.psi0 : nothing, dim(pepsspace), dim(envspace);
-                                    warm = !cold, seed = rand(1:typemax(Int32)), fast_kw...)
-    return res, true
+    key = "$name#$(start_name(start))"
+    psi0 = cold ? input.starts[findfirst(==(start), START_STEPS)] : nothing
+    res = FastBpeps.run_observation(key, input.O, input.M, psi0, dim(pepsspace), dim(envspace);
+                                    warm = !cold, warm_from = name, seed = rand(1:typemax(Int32)), fresh_check = true, fast_kw...)
+    return res, key
 end
 
 # ======================================================================================================================
@@ -424,6 +435,7 @@ function main()
         println(io, "PEPO = $PEPO_KIND", PEPO_KIND === :exact ? " (the exact file of stage 1, bond dimension 2)" : " (CE, PEPO file)")
         println(io, "SEED_BASE = $SEED_BASE, RUN_BUDGET_S = $RUN_BUDGET_S, MAX_SECONDS_OBS = $MAX_SECONDS_OBS (MAX_OBS_FACTOR = $MAX_OBS_FACTOR), MIN_SECONDS_OBS = $MIN_SECONDS_OBS")
         println(io, "VBPEPS_IMPL = $VBPEPS_IMPL", VBPEPS_IMPL === :betterpepskit ? ", FAST_KWARGS = $FAST_KWARGS" : "")
+        println(io, "START_STEPS = $START_STEPS, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, VBPEPS_BOTH_WINDOW = $VBPEPS_BOTH_WINDOW (βc = $BETA_C)")
         println(io, "base_kwargs = $base_kwargs")
         println(io, "cases = $CASES")
     end
@@ -437,7 +449,7 @@ function main()
     obs = IN_FAST_ENV ? nothing : SpinOperators.σᶻ(T, spin_symmetry)
 
     # The PEPOs of stage 1 (ising_model_3D_CE_pepos.jl): the 3D PEPOs (:pepskit) or the packed 2D tensors and start states (:betterpepskit)
-    Os = IN_FAST_ENV ? load_bpeps_tensors(β_obs, Δβ_iter, D_CE, J, g, chipeps; maxiter_init = base_kwargs.maxiter_init, kind = PEPO_KIND) :
+    Os = IN_FAST_ENV ? load_bpeps_tensors(β_obs, Δβ_iter, D_CE, J, g, chipeps; kind = PEPO_KIND) :
                        load_pepos(β_obs, Δβ_iter, D_CE, J, g; kind = PEPO_KIND)
     @info "$(PEPO_KIND === :exact ? "EXACT" : "CE") PEPOs read from $(pepo_file(D_CE, Δβ_iter, J, g; kind = PEPO_KIND))"
 
