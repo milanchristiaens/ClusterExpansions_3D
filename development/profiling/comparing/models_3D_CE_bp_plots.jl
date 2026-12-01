@@ -1,5 +1,6 @@
 # Plots of the BP comparison (models_3D_CE_bp_compare.jl): per model the order parameter (|⟨σᶻ⟩| or ρs = |⟨b⟩|²) and the second observable (⟨σˣ⟩ or ρ = ⟨n⟩)
-# against β, one curve per case (the newest row per case and β; CTMRG3D, vbPEPS), BP dashed, and the QMC points of the transverse-field Ising model (largest L) if there are any.
+# against β, one curve per case (CTMRG3D, vbPEPS; the newest run of a case gives its dims, and per β we take the newest row with those dims), BP dashed,
+# and the QMC points of the transverse-field Ising model (per β the largest L) if there are any.
 
 ENV["GKSwstype"] = "nul"
 
@@ -15,6 +16,7 @@ const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling
 const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson, "svdclass_P0" => :darkorange,
                     "octantunweighted" => :olive, "octantsigmaweighted" => :teal, "octantleadweighted" => :purple,
                     "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown)
+const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
 # ======================================================================================================================
 
 function read_csv(path)
@@ -25,28 +27,40 @@ function read_csv(path)
 end
 num(s) = isempty(s) ? NaN : parse(Float64, s)
 
-# the newest row per (case, β)
+# per case: the dims of its newest run, and per β the newest row with those dims (so an older run at other dims never fills a gap in the curve)
 function newest(rows)
+    dims(r) = (r[:chi_env], r[:chi_peps])
+    last_run = Dict{String, Any}()
+    for r in rows
+        (!haskey(last_run, r[:case]) || r[:run] > last_run[r[:case]][:run]) && (last_run[r[:case]] = r)
+    end
     best = Dict{Tuple{String, Float64}, Any}()
     for r in rows
+        dims(r) == dims(last_run[r[:case]]) || continue
         k = (r[:case], num(r[:beta]))
         (!haskey(best, k) || r[:run] > best[k][:run]) && (best[k] = r)
     end
     return collect(values(best))
 end
 
+# per β the largest L; of several rows with the same L and β the last one in the file (the newest run)
 function qmc_points(g)
     isfile(QMC_FILE) || return nothing
     rows = filter(r -> isapprox(num(r[:g]), g), read_csv(QMC_FILE))
     isempty(rows) && return nothing
-    Lmax = maximum(parse(Int, r[:L]) for r in rows)
-    rows = sort(filter(r -> parse(Int, r[:L]) == Lmax, rows); by = r -> num(r[:beta]))
-    return (; L = Lmax, β = num.(getindex.(rows, :beta)), m = num.(getindex.(rows, :m_abs)), dm = num.(getindex.(rows, :dm_abs)),
+    best = Dict{Float64, Any}()
+    for r in rows
+        β, L = num(r[:beta]), parse(Int, r[:L])
+        (!haskey(best, β) || L >= parse(Int, best[β][:L])) && (best[β] = r)
+    end
+    rows = sort(collect(values(best)); by = r -> num(r[:beta]))
+    Ls = sort(unique(parse(Int, r[:L]) for r in rows))
+    return (; Ls, β = num.(getindex.(rows, :beta)), m = num.(getindex.(rows, :m_abs)), dm = num.(getindex.(rows, :dm_abs)),
             sx = num.(getindex.(rows, :sx)))
 end
 
 function main()
-    rows = read_csv(RESULTS_FILE)
+    rows = filter(r -> !(r[:case] in HIDE_CASES), read_csv(RESULTS_FILE))
     mkpath(OUT_DIR)
     for model in sort(unique(r[:model] for r in rows))
         rs = newest(filter(r -> r[:model] == model && isfinite(num(r[:obs1])), rows))
@@ -71,7 +85,7 @@ function main()
         if ising
             q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")))
             if q !== nothing
-                scatter!(p1, q.β, q.m; yerror = q.dm, color = :black, marker = :diamond, markersize = 3, label = "QMC L = $(q.L)")
+                scatter!(p1, q.β, q.m; yerror = q.dm, color = :black, marker = :diamond, markersize = 3, label = "QMC L = $(join(q.Ls, "/")) (largest per β)")
                 scatter!(p2, q.β, q.sx; color = :black, marker = :diamond, markersize = 3, label = "")
             end
         end

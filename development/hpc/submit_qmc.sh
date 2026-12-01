@@ -1,14 +1,15 @@
 #!/bin/bash
-# Submits the QMC reference of the transverse-field Ising model (tfim_3d_qmc.jl): one job per g, the β of the models of model_pepos.jl, several L.
+# Submits the QMC reference of the transverse-field Ising model (tfim_3d_qmc.jl): one job per g, several L.
+# The β lie close to the QMC βc (0.2385, 0.2826, 0.3845): the β of the models there and denser points for the Binder crossings and the L dependence of |m|.
 set -euo pipefail
 
 # ---------------- settings ----------------
-LS="8_12_16_24_32"
-SWEEPS=20000
-THERM=2000
+LS="16_24_32_48"
+SWEEPS=40000
+THERM=4000
 CORES=8
 # g:β list
-JOBS="2.0:0.205_0.21_0.215_0.22_0.225_0.23_0.235_0.24_0.25_0.27 3.5:0.24_0.25_0.26_0.27_0.275_0.28_0.285_0.29_0.30_0.33 4.5:0.30_0.31_0.32_0.34_0.36_0.37_0.38_0.39_0.41_0.45"
+JOBS="2.0:0.235_0.237_0.2385_0.24_0.242_0.245_0.25 3.5:0.278_0.28_0.2815_0.283_0.285_0.29_0.30 4.5:0.38_0.382_0.384_0.386_0.39_0.40_0.41"
 # ------------------------------------------
 
 for j in $JOBS; do

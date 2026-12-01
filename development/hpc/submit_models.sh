@@ -12,17 +12,17 @@ CORES=4                                        # an octant case that runs out of
 WALLTIME=18:00:00                              # 64 core hours on 4 cores = 16 h, plus compilation
 MAXITER=300
 MODELS="tfim_g2 tfim_g3.5 tfim_g4.5 bh_b"
-# svdclass_P0 (P = 0 with class projectors) next to every svd_P0: svd_P0 did not converge (no progress in ϵ)
-SVD_CASES=${SVD_CASES:-"svd_P05+svd_P0+svdclass_P0"}
+# svd_P0 never converged (no progress in ϵ); of the P = 0 cases we only keep svdclass_P0 (P = 0 with class projectors)
+SVD_CASES=${SVD_CASES:-"svd_P05+svdclass_P0"}
 SVD_DIMS=16_6_3                                # χenv/χpeps between 2 and 3; about 2 × the cost of (16,5,3) per β
 OCTANT_CASES="octantunweighted+octantsigmaweighted"
 OCTANT_DIMS=16_5_3                             # these two variants already used 70–95 % of the budget at (16,5,3)
-OCTANT_LEAD_DIMS=17_5_3                        # octantleadweighted converges in about half the time of the other two: a larger χenv
-# bh_a: D_CE = 4 makes the tensors of a CTMRG step large, so memory and not time limits the dims: (12,4,4) used about 2 of its 64 core hours.
-# More cores give more memory (1.86 GiB each) for the same 64 core hours: 6 cores (11.2 GiB, 10.7 h). All three can be given on the command line.
-BH_A=${BH_A:-"bh_a:16_6_4:svd_P05+svd_P0+svdclass_P0"}
-BH_A_CORES=${BH_A_CORES:-6}
-BH_A_WALLTIME=${BH_A_WALLTIME:-12:00:00}
+OCTANT_LEAD_DIMS=16_6_3                        # octantleadweighted converges in about half the time of the other two: a larger χpeps (the dims of svd)
+# bh_a: D_CE = 4 makes a CTMRG step expensive; (15,5,4) used about 25 of its 64 core hours and 5.2 GiB, (16,6,4) was far too slow.
+# (16,5,4) has χenv/χpeps 3.2, just above our rule; if 4 cores (7.4 GiB) are not enough memory, 5 cores. All three can be given on the command line.
+BH_A=${BH_A:-"bh_a:16_5_4:svd_P05+svdclass_P0"}
+BH_A_CORES=${BH_A_CORES:-4}
+BH_A_WALLTIME=${BH_A_WALLTIME:-18:00:00}
 # vbPEPS (BetterPEPSKit, fixed environment, start rule of compare_tools.jl): the same 10 β as the other cases, so also 64 core hours;
 # walltime 1.5 × the budget of 16 h (every β gets at least half its fair share) plus compilation
 VBPEPS_DIMS=20_5_3                             # χenv ≥ 0.64 χpeps²; about 2 × the cost of (16,5,3) per call

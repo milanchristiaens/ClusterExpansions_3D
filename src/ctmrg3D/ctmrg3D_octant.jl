@@ -45,7 +45,7 @@ end
 function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]), Vbp = oneunit(space(O)[1]), trunc_env = nothing, trunc_bpeps = nothing,
                        miniter::Int = 5, maxiter::Int = 150, tol::Float64 = 1e-8, verbosity::Int = 0, env0 = nothing, init::Symbol = :random,
                        init_seed::Int = 1, max_seconds::Real = Inf, subspace_tol::Real = min(1e-6, 10 * tol), subspace_maxiter::Int = 30, oversample::Int = 8,
-                       trunc_window::Int = 4, trunc_rtol::Real = 1e-3, face_projector::Symbol = :lead_weighted, eigensolver::Symbol = :subspace, stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
+                       trunc_window::Int = 4, trunc_rtol::Real = 1e-3, face_projector::Symbol = :lead_weighted, eigensolver::Symbol = :block_lanczos, stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
     T <: Real || throw(ArgumentError("CTMRG3DOctant: O must be real (Float64), got $T"))
     sectortype(O) == Trivial || throw(ArgumentError("CTMRG3DOctant: O must have no symmetry sectors"))
     init in (:ones, :random, :nishino_okunishi) || throw(ArgumentError("init must be :ones, :random or :nishino_okunishi, got :$init"))

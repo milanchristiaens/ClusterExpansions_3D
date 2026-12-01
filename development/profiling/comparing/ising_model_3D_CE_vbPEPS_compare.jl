@@ -78,7 +78,7 @@ PEPO_KIND in (:ce, :exact) || error("CE_COMPARE_PEPO = $PEPO_KIND: use ce or exa
 # Optional changes of the profile for one job, as in the CTMRG3D compare (Hortense: qsub -v CE_COMPARE_...=...):
 #   CE_COMPARE_BETAS      the β of the observations, separated by _ (for example 0.21_0.225)
 #   CE_COMPARE_BUDGET_S   seconds for the case, and also the most one observation may use
-#   CE_COMPARE_MAXITER    the most LBFGS iterations per observation (optimizer_maxiter of base_kwargs; default 100)
+#   CE_COMPARE_MAXITER    the most LBFGS iterations per observation (optimizer_maxiter of base_kwargs; default 200)
 const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_BUDGET_S", "CE_COMPARE_MAXITER", "CE_COMPARE_PEPO") if haskey(ENV, n)]
 BLAS.set_num_threads(P.blas_threads)
 Threads.nthreads() == P.julia_threads || @warn "Profile :$PROFILE expects julia -t $(P.julia_threads), but Threads.nthreads() = $(Threads.nthreads())"
@@ -128,7 +128,7 @@ const base_kwargs = (;
     boundary_tol = 1.0e-8, boundary_maxiter = 300, boundary_verbosity = 1,   # the CTMRG error often stays at 1e-8 – 1e-6 (gap cut); a lower tol only runs to maxiter
     gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20,
     optimizer_memory = 64, optimizer_tol = 1.0e-5,
-    optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 100),   # 100 is super high, but the time limit stops it before that
+    optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 200),   # the time limit stops it before that if needed
     optimizer_verbosity = 2,
 )
 

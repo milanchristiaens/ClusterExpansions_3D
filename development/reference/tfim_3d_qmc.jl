@@ -151,18 +151,16 @@ end
 function main()
     mkpath(dirname(OUT_CSV))
     isfile(OUT_CSV) || open(io -> println(io, "g,L,beta,sweeps,therm,seed,m_abs,dm_abs,m_rms,binder,sx,dsx,time_s"), OUT_CSV, "w")
-    points = [(L, β) for L in LS for β in BETAS]
-    results = Vector{Any}(undef, length(points))
+    # the largest L first, so that the long points do not start last; every point is written as soon as it is done
+    points = [(L, β) for L in sort(LS; rev = true) for β in BETAS]
+    lk = ReentrantLock()
     Threads.@threads :dynamic for k in eachindex(points)
         L, β = points[k]
         t = @elapsed r = run_point(L, β, SEED + 1000 * k)
-        results[k] = (; L, β, r..., t)
         @printf("g %.3f L %3d β %.4f: |m| %.6f ± %.6f  m_rms %.6f  U %.4f  σx %.6f  (%.0f s)\n", G, L, β, r.mabs, r.dmabs, r.mrms, r.binder, r.sx, t)
         flush(stdout)
-    end
-    open(OUT_CSV, "a") do io
-        for r in results
-            println(io, join((G, r.L, r.β, SWEEPS, THERM, SEED, r.mabs, r.dmabs, r.mrms, r.binder, r.sx, r.dsx, round(r.t; digits = 1)), ","))
+        lock(lk) do
+            open(io -> println(io, join((G, L, β, SWEEPS, THERM, SEED, r.mabs, r.dmabs, r.mrms, r.binder, r.sx, r.dsx, round(t; digits = 1)), ",")), OUT_CSV, "a")
         end
     end
     return nothing

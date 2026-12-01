@@ -77,7 +77,7 @@ const P = PROFILES[PROFILE]
 #   CE_COMPARE_BUDGET_S   seconds for the case, and also the most one observation may use
 #   CE_COMPARE_VERBOSITY  verbosity of CTMRG3D / CTMRG3DOctant: 1 = ϵ of every iteration in the log (0 = nothing, the default)
 #   CE_COMPARE_OCTANT_STAGNATION  stagnation window of the octant cases (0 = off, the default), for example 100
-#   CE_COMPARE_OCTANT_EIGENSOLVER eigensolver of ρ_F in the octant cases: subspace (default), block_lanczos, dense_block_lanczos or dense_eigen
+#   CE_COMPARE_OCTANT_EIGENSOLVER eigensolver of ρ_F in the octant cases: block_lanczos (default), subspace, dense_block_lanczos or dense_eigen
 #   CE_COMPARE_PEPO       ce (default: the CE PEPOs of the PEPO file) or exact (bond dimension 2, so D_CE of the dims must be 2; the setting column of the results file then ends in _exactpepo)
 const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_MAXITER", "CE_COMPARE_BUDGET_S", "CE_COMPARE_VERBOSITY", "CE_COMPARE_PEPO", "CE_COMPARE_OCTANT_STAGNATION",
                                 "CE_COMPARE_OCTANT_EIGENSOLVER") if haskey(ENV, n)]
@@ -106,7 +106,7 @@ const ctm_tol = 1e-7
 const STAGNATION_WINDOW = env_override("CE_COMPARE_STAGNATION", s -> parse(Int, s), 20)
 # The same stop for the octant cases (0 = off): they converge slowly near βc, so a window that is too short stops them too early
 const OCTANT_STAGNATION_WINDOW = env_override("CE_COMPARE_OCTANT_STAGNATION", s -> parse(Int, s), 0)
-const OCTANT_EIGENSOLVER = env_override("CE_COMPARE_OCTANT_EIGENSOLVER", Symbol, :subspace)   # eigensolver of ρ_F of the octant cases
+const OCTANT_EIGENSOLVER = env_override("CE_COMPARE_OCTANT_EIGENSOLVER", Symbol, :block_lanczos)   # eigensolver of ρ_F of the octant cases
 const STAGNATION_FACTOR = 0.5
 # nothing = contract_onesite (unsliced); a number = contract_onesite_auto with this RAM budget in GiB. On Hortense (4 cores) 5 GiB with TREE_CURRENT and the
 # fewest cuts (plan_file = false); CE_COMPARE_RAM changes it for one job

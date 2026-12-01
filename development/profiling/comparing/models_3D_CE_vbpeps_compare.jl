@@ -54,7 +54,7 @@ const base_kwargs = (;
     boundary_tol = 1.0e-8, boundary_maxiter = 300, boundary_verbosity = 1,
     gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20,
     optimizer_memory = 64, optimizer_tol = 1.0e-5,
-    optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 100),
+    optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 200),
     optimizer_verbosity = 2,
     differentiate_environment = false,
 )

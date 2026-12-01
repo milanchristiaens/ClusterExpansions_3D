@@ -49,10 +49,11 @@ warm_start_at(β, βc, window) = βc === nothing || abs(β - βc) >= window
 # more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again: a warm start fails over to the start of
 # 0 power steps (k0), k0 to the start of 1 step (k1). Within VBPEPS_BOTH_WINDOW of βc (cold starts only) we always run k0 and k1, each with half the
 # time, because there a run can also end in a worse minimum that passes the check. We keep the run with the lowest f_fresh among those that pass
-# the check; if none passes, the run with the smallest difference (the f_fresh of a failed run is not reliable either). A retry needs at least
-# VBPEPS_RETRY_MIN_S seconds of the time of the observation left.
+# the check; if none passes, the run with the smallest difference (the f_fresh of a failed run is not reliable either). Outside that window the first
+# start gets at most VBPEPS_FIRST_FRACTION of the time, so that a retry always keeps the rest; a retry needs at least VBPEPS_RETRY_MIN_S seconds left.
 const VBPEPS_CHECK_TOL = env_override("CE_COMPARE_CHECK_TOL", s -> parse(Float64, s), 1.0e-5)
 const VBPEPS_BOTH_WINDOW = env_override("CE_COMPARE_BOTH_WINDOW", s -> parse(Float64, s), 0.006)
+const VBPEPS_FIRST_FRACTION = 2 / 3
 const VBPEPS_RETRY_MIN_S = 120.0
 
 start_name(s) = s === :warm ? "warm" : "k$s"
@@ -69,7 +70,7 @@ function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
         s = popfirst!(todo)
         left = allowed - (time() - t0)
         isempty(runs) || left >= VBPEPS_RETRY_MIN_S || break
-        r = run_start(s, both && isempty(runs) ? allowed / 2 : left)
+        r = run_start(s, isempty(runs) ? (both ? allowed / 2 : VBPEPS_FIRST_FRACTION * allowed) : left)
         ok = isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
         push!(runs, (; start = s, r.res, r.state, ok))
         if !ok && !both
