@@ -37,7 +37,7 @@ MS.vbpeps || error("$MODEL has vbpeps = false in model_pepos.jl (its O is not cu
 # dims = (chienv, chipeps, D_CE); chienv ≥ 0.64 chipeps² as in the Ising runs
 const chienv, chipeps, D_CE = compare_dims((16, 5, MS.D_CE))
 D_CE == MS.D_CE || error("D_CE = $D_CE of the dims is not the D_CE $(MS.D_CE) of the model $MODEL")
-const β_obs = env_override("CE_COMPARE_BETAS", parse_betas, MS.betas)
+const β_obs = env_override("CE_COMPARE_BETAS", s -> s == "high" ? MS.betas_high : parse_betas(s), MS.betas)   # "high": the betas_high of the model
 const CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "4"))
 const RUN_BUDGET_S = env_override("CE_COMPARE_BUDGET_S", s -> parse(Float64, s), 64 * 3600.0 / CORES)   # 64 core hours per case
 const MAX_OBS_FACTOR = 1.2

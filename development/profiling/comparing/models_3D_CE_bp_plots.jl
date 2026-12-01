@@ -16,7 +16,8 @@ const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling
 const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson, "svdclass_P0" => :darkorange,
                     "octantunweighted" => :olive, "octantsigmaweighted" => :teal, "octantleadweighted" => :purple,
                     "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown)
-const HIDE_CASES = ["svd_P0", "svdclass_P0"]
+const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
+const CASE_DIMS = Dict("octantleadweighted" => ("17", "5"))   # (χenv, χpeps) we plot for these cases instead of the dims of their newest run
 # ======================================================================================================================
 
 function read_csv(path)
@@ -27,7 +28,7 @@ function read_csv(path)
 end
 num(s) = isempty(s) ? NaN : parse(Float64, s)
 
-# per case: the dims of its newest run, and per β the newest row with those dims (so an older run at other dims never fills a gap in the curve)
+# per case: the dims of its newest run (or of CASE_DIMS), and per β the newest row with those dims (so a run at other dims never fills a gap in the curve)
 function newest(rows)
     dims(r) = (r[:chi_env], r[:chi_peps])
     last_run = Dict{String, Any}()
@@ -36,7 +37,7 @@ function newest(rows)
     end
     best = Dict{Tuple{String, Float64}, Any}()
     for r in rows
-        dims(r) == dims(last_run[r[:case]]) || continue
+        dims(r) == get(CASE_DIMS, r[:case], dims(last_run[r[:case]])) || continue
         k = (r[:case], num(r[:beta]))
         (!haskey(best, k) || r[:run] > best[k][:run]) && (best[k] = r)
     end

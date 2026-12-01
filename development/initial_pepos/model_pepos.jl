@@ -12,18 +12,19 @@ const MODEL_PEPO_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "pepos"))
 # beta_c: our estimate of the true βc (the warm rule starts cold near it, vbPEPS runs both starts close to it): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24 and 32,
 # for bh_b the QMC value Tc = 2.0169 t (Carrasquilla and Rigol, PRA 86, 043629 (2012)), for bh_a that value for the effective hard-core bosons between
 # n = 1 and n = 2 (hopping 2t at μ = U, corrections of order t/U); betas: the β of the observations (multiples of dbeta), from just below the BP βc to above beta_c;
+# betas_high: two β deep in the ordered phase (about 1.5 and 2 times beta_c), to see whether BP and the other methods meet again at low temperature;
 # vbpeps: we also save the 2D tensors and start states of the vbPEPS (its C4v CTMRG needs a cube-symmetric O, so not for bh_a)
 const MODELS = Dict(
     "tfim_g2"   => (; kind = :ising, J = 1.0, g = 2.0, D_CE = 3, dbeta = 0.005, beta_c = 0.2385, vbpeps = true,
-                    betas = [0.205, 0.21, 0.215, 0.22, 0.225, 0.23, 0.235, 0.24, 0.25, 0.27]),
+                    betas = [0.205, 0.21, 0.215, 0.22, 0.225, 0.23, 0.235, 0.24, 0.25, 0.27], betas_high = [0.35, 0.45]),
     "tfim_g3.5" => (; kind = :ising, J = 1.0, g = 3.5, D_CE = 3, dbeta = 0.005, beta_c = 0.2826, vbpeps = true,
-                    betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33]),
+                    betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33], betas_high = [0.42, 0.55]),
     "tfim_g4.5" => (; kind = :ising, J = 1.0, g = 4.5, D_CE = 3, dbeta = 0.005, beta_c = 0.3845, vbpeps = true,
-                    betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45]),
+                    betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75]),
     "bh_a"      => (; kind = :bose_hubbard, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 4, dbeta = 0.005, beta_c = 0.248, vbpeps = false,
-                    betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30]),
+                    betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30], betas_high = [0.40, 0.50]),
     "bh_b"      => (; kind = :xy, t = 1.0, δ = 0.002, D_CE = 3, dbeta = 0.005, beta_c = 0.496, vbpeps = true,
-                    betas = [0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.53]),
+                    betas = [0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.53], betas_high = [0.70, 0.90]),
 )
 
 model_settings(name) = haskey(MODELS, name) ? MODELS[name] : error("unknown model $name: the models are $(sort(collect(keys(MODELS))))")
@@ -42,14 +43,17 @@ model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind === :xy ? 
 
 model_pepo_file(name) = (m = model_settings(name); joinpath(MODEL_PEPO_DIR, "model_3D_$(name)_D$(m.D_CE)_dbeta$(m.dbeta).jld2"))
 
-# The CE PEPOs of the model at all its β, as build_pepos (rot_invariance = true: exactly cube symmetric)
+# all β of the PEPO file: the observations and the high β
+pepo_betas(m) = sort(vcat(m.betas, m.betas_high))
+
+# The CE PEPOs of the model at all β of pepo_betas, as build_pepos (rot_invariance = true: exactly cube symmetric)
 function build_model_pepos(m)
     trunc_alg = NoEnvTruncation(truncrank(m.D_CE))
     ce_alg = model_ce(m)
     ΔO = ClusterExpansions.evolution_operator_cubic(ce_alg, m.dbeta; T_conv = Float64)
     O = ClusterExpansions.evolution_operator_cubic(ce_alg, 0.0; T_conv = Float64)
     Os, β_now = Any[], 0.0
-    for β in m.betas
+    for β in pepo_betas(m)
         nsteps = round(Int, (β - β_now) / m.dbeta)
         @assert abs(nsteps - (β - β_now) / m.dbeta) < 1.0e-8 "β = $β is not a multiple of dbeta = $(m.dbeta)"
         for _ in 1:nsteps

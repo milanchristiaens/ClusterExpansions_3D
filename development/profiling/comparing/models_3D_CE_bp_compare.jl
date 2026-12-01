@@ -26,7 +26,7 @@ const MODEL = get(ENV, "CE_MODEL", "tfim_g2")
 const M = model_settings(MODEL)
 const chienv, chipeps, D_CE = compare_dims((8, 4, M.D_CE))
 D_CE == M.D_CE || error("D_CE = $D_CE of the dims is not the D_CE $(M.D_CE) of the model $MODEL")
-const β_obs = env_override("CE_COMPARE_BETAS", parse_betas, M.betas)
+const β_obs = env_override("CE_COMPARE_BETAS", s -> s == "high" ? M.betas_high : parse_betas(s), M.betas)   # "high": the betas_high of the model
 const CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "4"))
 const RUN_BUDGET_S = env_override("CE_COMPARE_BUDGET_S", s -> parse(Float64, s), 64 * 3600.0 / CORES)   # 64 core hours per case
 const MAX_OBS_FACTOR = 1.2

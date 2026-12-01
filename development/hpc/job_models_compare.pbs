@@ -17,6 +17,7 @@ export CE_COMPARE_CORES=$JULIA_THREADS
 [ -n "${RUN:-}" ] && export CE_COMPARE_RUN=$RUN
 [ -n "${BETAS:-}" ] && export CE_COMPARE_BETAS=$BETAS
 [ -n "${SEED:-}" ] && export CE_COMPARE_INIT_SEED=$SEED
+[ -n "${BUDGET_S:-}" ] && export CE_COMPARE_BUDGET_S=$BUDGET_S
 # Julia's garbage collector aims at HEAP_FRACTION of the job memory (0.75: the contraction with the 5 GiB plans keeps about 4 GiB alive)
 HEAP_FRACTION=${HEAP_FRACTION:-0.75}
 HEAP_HINT_MIB=$(awk -v c=$JULIA_THREADS -v f=$HEAP_FRACTION 'BEGIN { printf "%d", c * 1.86 * 1024 * f }')

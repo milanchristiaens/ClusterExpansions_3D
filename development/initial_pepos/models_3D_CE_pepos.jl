@@ -35,7 +35,7 @@ function bpeps_tensors(m, Os)
     obss = model_observables(m)
     O2 = [pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O)) for O in Os]
     M2 = [[pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O, obs)) for obs in obss] for O in Os]
-    starts = [bpeps_start_states(ClusterExpansions.bpeps_pepo_tensor(O), CHIPEPS, psi0_seed(β, m.dbeta)) for (β, O) in zip(m.betas, Os)]
+    starts = [bpeps_start_states(ClusterExpansions.bpeps_pepo_tensor(O), CHIPEPS, psi0_seed(β, m.dbeta)) for (β, O) in zip(pepo_betas(m), Os)]
     psi_start = [[[starts[i][j][k] for i in eachindex(Os)] for k in eachindex(CHIPEPS)] for j in eachindex(START_STEPS)]
     return (; O = O2, M = M2, psi_start, chipeps = collect(Int, CHIPEPS), start_steps = START_STEPS)
 end
@@ -50,7 +50,7 @@ function main()
         eltypes = unique(string(scalartype(O)) for O in Os)
         path = model_pepo_file(name)
         tmp = replace(path, r"\.jld2$" => "_tmp.jld2")
-        data = (; model = name, beta = collect(Float64, m.betas), D_CE = m.D_CE, dbeta = m.dbeta, pepo3d = [pack_tensor(O) for O in Os])
+        data = (; model = name, beta = collect(Float64, pepo_betas(m)), D_CE = m.D_CE, dbeta = m.dbeta, pepo3d = [pack_tensor(O) for O in Os])
         m.vbpeps && (data = (; data..., bpeps_tensors(m, Os)...))
         jldsave(tmp; data...)
         mv(tmp, path; force = true)
