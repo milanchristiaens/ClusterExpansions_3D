@@ -16,7 +16,7 @@ const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling
 const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson, "svdclass_P0" => :darkorange,
                     "octantunweighted" => :olive, "octantsigmaweighted" => :teal, "octantleadweighted" => :purple,
                     "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown)
-const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
+const HIDE_CASES = ["svd_P0", "svdclass_P0"]
 # ======================================================================================================================
 
 function read_csv(path)
