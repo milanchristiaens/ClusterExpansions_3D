@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs check_pepo_fidelity.jl: the per-site fidelity of approximate PEPOs (D_CE, Δβ, doubling, truncated once) with a reference, for every β.
+#PBS -A starting_2026_079
+#PBS -N pepo_fidelity
+#PBS -l nodes=1:ppn=6
+#PBS -l walltime=12:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+[ -n "${GS:-}" ] && export CE_FID_GS=$GS
+cd "$REPO"
+julia -t 6 --project=. development/checks/pepo_fidelity/check_pepo_fidelity.jl
