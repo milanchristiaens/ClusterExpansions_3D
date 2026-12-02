@@ -23,10 +23,14 @@ OCTANT_LEAD_DIMS=17_5_3                        # octantleadweighted converges in
 BH_A=${BH_A:-"bh_a:16_5_4:svd_P05+svdclass_P0"}
 BH_A_CORES=${BH_A_CORES:-4}
 BH_A_WALLTIME=${BH_A_WALLTIME:-18:00:00}
-# vbPEPS (BetterPEPSKit, fixed environment, start rule of compare_tools.jl): the same 10 β as the other cases, so also 64 core hours;
-# walltime 1.5 × the budget of 16 h (every β gets at least half its fair share) plus compilation
-VBPEPS_DIMS=20_5_3                             # χenv ≥ 0.64 χpeps²; about 2 × the cost of (16,5,3) per call
-WALLTIME_VBPEPS=26:00:00
+# vbPEPS (BetterPEPSKit, fixed environment, start rule of compare_tools.jl); walltime 1.5 × the budget (every β gets at least half its fair share)
+VBPEPS_DIMS=18_5_3                             # χenv ≥ 0.64 χpeps²; about 0.73 × the cost per call of (20,5,3)
+# octant, lead and vbpeps run the β "octvb" of model_pepos.jl (betas_octvb or betas, and the two betas_high): 12 β with the budget per β of
+# the main runs (64 core hours / 10 β); the octant cases stop at ϵ < 1e-6 or OCTANT_MAXITER iterations
+OCTVB_EXTRA=",BETAS=octvb,BUDGET_S=$(( 12 * 64 * 3600 / 10 / CORES ))"
+OCTANT_MAXITER=1000
+OCTVB_WALLTIME=24:00:00
+WALLTIME_VBPEPS=30:00:00
 # high: the betas_high of every model (model_pepos.jl) for all cases at the dims of their main runs, with the same budget per β (64 core hours / 10 β)
 SVDCLASS_DIMS=16_5_3                           # svdclass_P0 of these models ran at (16,5,3)
 HIGH_WALLTIME=06:00:00
@@ -35,24 +39,31 @@ AFTER=${AFTER:-}                               # job ids (separated by :) these 
 
 RUN=${RUN:-$(date +%Y%m%d_%H%M)}
 DEP=${AFTER:+-W depend=afterok:$AFTER}
-EXTRA=""; SUFFIX=""                            # set by the high part: extra job variables and a name suffix
+EXTRA=""; SUFFIX=""; ITER=""                  # set by some parts: extra job variables, a name suffix and an iteration cap
 submit_ctmrg() {   # model dims cases [cores walltime]
     local cores=${4:-$CORES} walltime=${5:-$WALLTIME}
     for c in ${3//+/ }; do
         qsub $DEP -N "m_${1}_$c$SUFFIX" -l nodes=1:ppn=$cores -l walltime=$walltime \
-            -v "MODEL=$1,DIMS=$2,CASE=$c,CORES=$cores,RUN=${RUN}_$1,CE_COMPARE_MAXITER=$MAXITER$EXTRA" development/hpc/job_models_compare.pbs
+            -v "MODEL=$1,DIMS=$2,CASE=$c,CORES=$cores,RUN=${RUN}_$1,CE_COMPARE_MAXITER=${ITER:-$MAXITER}$EXTRA" development/hpc/job_models_compare.pbs
     done
 }
 high_extra() { EXTRA=",BETAS=high,BUDGET_S=$(( 2 * 64 * 3600 / 10 / $1 ))"; SUFFIX="_high"; }   # 2 β with the budget per β of the main runs
 for part in $PARTS; do
     case $part in
         svd)    for m in $MODELS; do submit_ctmrg "$m" "$SVD_DIMS" "$SVD_CASES"; done ;;
-        octant) for m in $MODELS; do submit_ctmrg "$m" "$OCTANT_DIMS" "$OCTANT_CASES"; submit_ctmrg "$m" "$OCTANT_LEAD_DIMS" octantleadweighted; done ;;
-        lead)   for m in $MODELS; do submit_ctmrg "$m" "$OCTANT_LEAD_DIMS" octantleadweighted; done ;;
+        octant) EXTRA=$OCTVB_EXTRA; ITER=$OCTANT_MAXITER
+                for m in $MODELS; do
+                    submit_ctmrg "$m" "$OCTANT_DIMS" "$OCTANT_CASES" "$CORES" "$OCTVB_WALLTIME"
+                    submit_ctmrg "$m" "$OCTANT_LEAD_DIMS" octantleadweighted "$CORES" "$OCTVB_WALLTIME"
+                done
+                EXTRA=""; ITER="" ;;
+        lead)   EXTRA=$OCTVB_EXTRA; ITER=$OCTANT_MAXITER
+                for m in $MODELS; do submit_ctmrg "$m" "$OCTANT_LEAD_DIMS" octantleadweighted "$CORES" "$OCTVB_WALLTIME"; done
+                EXTRA=""; ITER="" ;;
         bh_a)   IFS=: read -r m dims cases <<< "$BH_A"; submit_ctmrg "$m" "$dims" "$cases" "$BH_A_CORES" "$BH_A_WALLTIME" ;;
         vbpeps) for m in $MODELS; do
                     qsub $DEP -N "v_$m" -l nodes=1:ppn=$CORES -l walltime=$WALLTIME_VBPEPS \
-                        -v "MODEL=$m,DIMS=$VBPEPS_DIMS,CASE=vbpeps_cold,CORES=$CORES,RUN=${RUN}_$m" development/hpc/job_models_vbpeps.pbs
+                        -v "MODEL=$m,DIMS=$VBPEPS_DIMS,CASE=vbpeps_cold,CORES=$CORES,RUN=${RUN}_$m$OCTVB_EXTRA" development/hpc/job_models_vbpeps.pbs
                 done ;;
         high)   high_extra $CORES
                 for m in $MODELS; do

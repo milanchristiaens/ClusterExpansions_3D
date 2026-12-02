@@ -101,6 +101,7 @@ const ctm_miniter = 3
 const ctm_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), P.maxiter)   # from the profile
 const ctm_verbosity = env_override("CE_COMPARE_VERBOSITY", s -> parse(Int, s), 0)
 const ctm_tol = 1e-7
+const octant_tol = 1e-6       # the octant cases level off at ϵ ≈ 1e-7 – 1e-6, where m has settled
 # Stagnation stop for the :oblique cases: stop when ϵ did not improve by STAGNATION_FACTOR over STAGNATION_WINDOW iterations (0 = off).
 # :oblique has the same m after few iterations while ϵ stays large; not used for :svd (converges); for the octant see OCTANT_STAGNATION_WINDOW.
 const STAGNATION_WINDOW = env_override("CE_COMPARE_STAGNATION", s -> parse(Int, s), 20)
@@ -199,7 +200,8 @@ const OCTANT_KINDS = Tuple(keys(FACE_PROJECTOR))
 # (the pilot slices the current tree itself: plans = nothing)
 # projectors of a case: :svd, :oblique, :svdclass, :obliqueclass (class_projectors = true), or an octant kind (ctm_alg = CTMRG3DOctant):
 # :octantunweighted, :octantsigmaweighted or :octantleadweighted (face_projector = :unweighted, :sigma_weighted or :lead_weighted)
-ctm_kwargs(projectors, west_updates) = (; miniter = ctm_miniter, maxiter = ctm_maxiter, tol = ctm_tol, verbosity = ctm_verbosity, west_updates,
+case_tol(projectors) = projectors in OCTANT_KINDS ? octant_tol : ctm_tol
+ctm_kwargs(projectors, west_updates) = (; miniter = ctm_miniter, maxiter = ctm_maxiter, tol = case_tol(projectors), verbosity = ctm_verbosity, west_updates,
                            projectors = projectors in (:oblique, :obliqueclass) ? :oblique : :svd, class_projectors = projectors in (:svdclass, :obliqueclass),
                            ctm_alg = projectors in OCTANT_KINDS ? CTMRG3DOctant : CTMRG3D,
                            face_projector = get(FACE_PROJECTOR, projectors, :lead_weighted), eigensolver = OCTANT_EIGENSOLVER,
@@ -232,7 +234,7 @@ function run_case(name, projectors, warm, west_updates, Os, pepsspace, envspace,
             dt = time() - t_obs
             t_ctm, t_con = section_s(to, SEC_OBS, SEC_CTMRG) - tc0, contract_s(to) - tk0
             m = expvals[1]
-            conv = ϵs[end] < ctm_tol
+            conv = ϵs[end] < case_tol(projectors)
             check = (conv ? "ok" : timed_out ? "timed out" : length(ϵs) < ctm_maxiter ? "stopped (no progress)" : "not converged") * (warm && !use_warm ? "; cold start near βc" : "") * check_m(β, real(m))   # check_m: m below βc
             GC.gc()             # the garbage of the contraction (see memory_note in ../tools/compare_tools.jl); after dt, so not in the timings
 
@@ -424,7 +426,7 @@ function main()
         println(io, "J = $J, g = $g, D_CE = $D_CE, chipeps = $chipeps, chienv = $chienv, Δβ_iter = $Δβ_iter, β_obs = $β_obs")
         isempty(OVERRIDES) || println(io, "changed for this job: ", join(["$n = $(ENV[n])" for n in OVERRIDES], ", "))
         println(io, "OCTANT_EIGENSOLVER = $OCTANT_EIGENSOLVER, OCTANT_STAGNATION_WINDOW = $OCTANT_STAGNATION_WINDOW")
-        println(io, "ctm_miniter = $ctm_miniter, ctm_maxiter = $ctm_maxiter, ctm_verbosity = $ctm_verbosity, ctm_tol = $ctm_tol, BETA_C = $BETA_C, WARM_WINDOW = $WARM_WINDOW, RAM_GIB = $RAM_GIB, MACHINE = $MACHINE, INIT = $INIT, INIT_SEED = $INIT_SEED")
+        println(io, "ctm_miniter = $ctm_miniter, ctm_maxiter = $ctm_maxiter, ctm_verbosity = $ctm_verbosity, ctm_tol = $ctm_tol, octant_tol = $octant_tol, BETA_C = $BETA_C, WARM_WINDOW = $WARM_WINDOW, RAM_GIB = $RAM_GIB, MACHINE = $MACHINE, INIT = $INIT, INIT_SEED = $INIT_SEED")
         println(io, "RUN_BUDGET_S = $RUN_BUDGET_S, MAX_SECONDS_OBS = $MAX_SECONDS_OBS (MAX_OBS_FACTOR = $MAX_OBS_FACTOR), MIN_SECONDS_OBS = $MIN_SECONDS_OBS")
         println(io, "cases = $CASES")
     end

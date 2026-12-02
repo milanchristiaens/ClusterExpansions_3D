@@ -46,13 +46,13 @@ parse_betas(s) = sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
 warm_start_at(β, βc, window) = βc === nothing || abs(β - βc) >= window
 
 # Start rule of the vbPEPS (both vbPEPS compare scripts). After every optimization we recompute f with fresh environments (f_fresh); if it differs
-# more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again: a warm start fails over to the start of
-# 0 power steps (k0), k0 to the start of 1 step (k1). Within VBPEPS_BOTH_WINDOW of βc (cold starts only) we always run k0 and k1, each with half the
-# time, because there a run can also end in a worse minimum that passes the check. We keep the run with the lowest f_fresh among those that pass
-# the check; if none passes, the run with the smallest difference (the f_fresh of a failed run is not reliable either). Outside that window the first
-# start gets at most VBPEPS_FIRST_FRACTION of the time, so that a retry always keeps the rest; a retry needs at least VBPEPS_RETRY_MIN_S seconds left.
+# more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again with the next start. The order: a warm
+# start, then the start of 0 power steps (k0), then the start of 1 step (k1); within VBPEPS_K1_WINDOW of βc (cold starts only) k1 first and k0 as the
+# retry, because close above βc k0 often ends on a wrong environment. We keep the first run that passes the check; if none passes, the run with the
+# smallest difference (the f_fresh of a failed run is not reliable either). The first start gets at most VBPEPS_FIRST_FRACTION of the time, so that
+# a retry always keeps the rest; a retry needs at least VBPEPS_RETRY_MIN_S seconds left.
 const VBPEPS_CHECK_TOL = env_override("CE_COMPARE_CHECK_TOL", s -> parse(Float64, s), 1.0e-5)
-const VBPEPS_BOTH_WINDOW = env_override("CE_COMPARE_BOTH_WINDOW", s -> parse(Float64, s), 0.006)
+const VBPEPS_K1_WINDOW = env_override("CE_COMPARE_K1_WINDOW", s -> parse(Float64, s), 0.006)
 const VBPEPS_FIRST_FRACTION = 2 / 3
 const VBPEPS_RETRY_MIN_S = 120.0
 
@@ -61,26 +61,22 @@ start_name(s) = s === :warm ? "warm" : "k$s"
 # run_start(s, seconds) runs one start s (:warm, 0 or 1 power steps) with at most `seconds` and returns (; res, state); res has cost, numfg,
 # timed_out, normgrad, m and f_fresh. Returns (; kept = the kept run, runs = all runs, note = a text for the check column).
 function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
-    both = !warm && βc !== nothing && abs(β - βc) <= VBPEPS_BOTH_WINDOW + 1.0e-12
-    todo = Any[warm ? :warm : 0]
-    both && push!(todo, 1)
+    near = !warm && βc !== nothing && abs(β - βc) <= VBPEPS_K1_WINDOW + 1.0e-12
+    todo = Any[(warm ? [:warm, 0, 1] : near ? [1, 0] : [0, 1])...]
     runs = []
     t0 = time()
     while !isempty(todo)
         s = popfirst!(todo)
         left = allowed - (time() - t0)
         isempty(runs) || left >= VBPEPS_RETRY_MIN_S || break
-        r = run_start(s, isempty(runs) ? (both ? allowed / 2 : VBPEPS_FIRST_FRACTION * allowed) : left)
+        r = run_start(s, isempty(runs) ? VBPEPS_FIRST_FRACTION * allowed : left)
         ok = isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
         push!(runs, (; start = s, r.res, r.state, ok))
-        if !ok && !both
-            s === :warm && push!(todo, 0)
-            s === 0 && push!(todo, 1)
-        end
+        ok && break
     end
     Δf(r) = isfinite(r.res.f_fresh) ? abs(r.res.f_fresh - r.res.cost) : Inf
     good = filter(r -> r.ok, runs)
-    kept = isempty(good) ? runs[argmin(map(Δf, runs))] : good[argmin([r.res.f_fresh for r in good])]
+    kept = isempty(good) ? runs[argmin(map(Δf, runs))] : only(good)
     Δfs(r) = string(round(Δf(r); sigdigits = 2))
     note = "start $(start_name(kept.start))" * (length(runs) == 1 ? " (Δf $(Δfs(kept)))" :
            " of " * join(["$(start_name(r.start)): f_fresh $(round(r.res.f_fresh; sigdigits = 8)) Δf $(Δfs(r))" for r in runs], " / ")) *

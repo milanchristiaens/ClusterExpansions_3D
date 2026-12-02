@@ -57,6 +57,8 @@ const DIFF_YLIMS = (-0.6, 0.7)
 const DOT_SIZE = 3
 const CROSS_SIZE = 5
 const CROSS_STROKE = 1
+const CROSS_EPS_CTMRG = 1.0e-5
+const CROSS_GRAD_VBPEPS = 1.0e-4
 
 # The legend sits in the difference panel, in its empty lower right; the colours are the same in the magnetization panel
 const LEGEND_POSITION = :bottomright
@@ -67,9 +69,11 @@ const LEGEND_POSITION = :bottomright
 latest_run(rows, suffix) = (runs = unique(r.run for r in rows if endswith(r.run, suffix)); isempty(runs) ? nothing : maximum(runs))
 
 magnetization(r) = hypot(r.m_re, r.m_im)
-flagged(r) = r.algorithm == "vbPEPS" && !(r.check in ("ok", ""))     # unphysical f (check_cost)
+flagged(r) = occursin("unphysical", r.check) || occursin("check failed", r.check) || occursin("stopped (no progress)", r.check)   # unphysical f, failed fresh-f check, no progress
 log_not_converged(r) = any(endswith(r.run, k) && any(b -> isapprox(b, r.β), v) for (k, v) in LOG_NOT_CONVERGED)
-not_converged(r) = r.converged === false || r.timed_out || flagged(r) || log_not_converged(r)      # CTMRG3D: ϵ not below the tolerance; vbPEPS: timed out, unphysical f or LBFGS not converged
+# a cross: flagged, or not converged with ϵ (CTMRG3D) or the gradient (vbPEPS) above CROSS_EPS_CTMRG / CROSS_GRAD_VBPEPS (or not known)
+not_converged(r) = flagged(r) || log_not_converged(r) ||
+                   (r.converged !== true && !(r.eps <= (r.algorithm == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG)))
 
 # The rows of every curve inside BETA_RANGE, sorted by β, with the dimensions (and the CE PEPO, if it is not the exact one) in the label
 function load_series(rows_all)

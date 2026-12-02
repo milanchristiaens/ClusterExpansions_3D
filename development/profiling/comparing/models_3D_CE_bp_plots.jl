@@ -1,11 +1,13 @@
-# Plots of the BP comparison (models_3D_CE_bp_compare.jl): per model the order parameter (|⟨σᶻ⟩| or ρs = |⟨b⟩|²) and the second observable (⟨σˣ⟩ or ρ = ⟨n⟩)
-# against β, one curve per case (CTMRG3D, vbPEPS; the newest run of a case gives its dims, and per β we take the newest row with those dims), BP dashed,
-# and the QMC points of the transverse-field Ising model (per β the largest L) if there are any.
+# Plots of the BP comparison (models_3D_CE_bp_compare.jl): per model the order parameter (|⟨σᶻ⟩| or ρs = |⟨b⟩|²) and a second panel (⟨σˣ⟩, ρ = ⟨n⟩, or
+# for bh_b the direction of ⟨b⟩) against β, one curve per case (CTMRG3D, vbPEPS; the newest run of a case gives its dims, and per β we take the newest
+# row with those dims), BP dashed, the estimate of βc, and for the transverse-field Ising model the QMC reference (0 below βc, L → ∞ above it).
 
 ENV["GKSwstype"] = "nul"
 
 using Plots
 using Printf
+
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))   # beta_c of the models
 
 # ======================================================================================================================
 # Settings
@@ -18,6 +20,15 @@ const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson
                     "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown)
 const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
 const CASE_DIMS = Dict("octantleadweighted" => ("17", "5"))   # (χenv, χpeps) we plot for these cases instead of the dims of their newest run
+# runs from this run name on replace the older runs of these cases completely (other β); a case without such a run keeps its older rows
+const FROM_RUN = Dict(c => "20261202_1500" for c in ("octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_cold"))
+# a cross: a failed check, "stopped (no progress)", or not converged with ϵ (CTMRG3D) or the gradient (vbPEPS) above these
+const CROSS_EPS_CTMRG = 1.0e-5
+const CROSS_GRAD_VBPEPS = 1.0e-4
+# QMC reference: m∞ from ⟨m²⟩_L = m∞² + c / L³ (L ≥ QMC_L_MIN, at least 3 L), only further than QMC_MARGIN above βc; 0 below βc
+const QMC_L_MIN = 16
+const QMC_MARGIN = 0.005
+const ANGLE_MIN_B = 0.02               # bh_b: no direction where |⟨b⟩| is smaller than this
 # ======================================================================================================================
 
 function read_csv(path)
@@ -28,9 +39,19 @@ function read_csv(path)
 end
 num(s) = isempty(s) ? NaN : parse(Float64, s)
 
-# per case: the dims of its newest run (or of CASE_DIMS), and per β the newest row with those dims (so a run at other dims never fills a gap in the curve)
+function crossed(r)
+    c = r[:check]
+    (occursin("check failed", c) || occursin("unphysical", c) || occursin("stopped (no progress)", c)) && return true
+    (r[:algorithm] == "BP" || r[:converged] == "true") && return false
+    ϵ = num(r[:eps_last])
+    return !(ϵ <= (r[:algorithm] == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG))
+end
+
+# per case: the rows from FROM_RUN on (if there are any), the dims of its newest run (or of CASE_DIMS), and per β the newest row with those dims
 function newest(rows)
     dims(r) = (r[:chi_env], r[:chi_peps])
+    recent = Set(r[:case] for r in rows if haskey(FROM_RUN, r[:case]) && r[:run] >= FROM_RUN[r[:case]])
+    rows = filter(r -> !(r[:case] in recent) || r[:run] >= FROM_RUN[r[:case]], rows)
     last_run = Dict{String, Any}()
     for r in rows
         (!haskey(last_run, r[:case]) || r[:run] > last_run[r[:case]][:run]) && (last_run[r[:case]] = r)
@@ -44,20 +65,35 @@ function newest(rows)
     return collect(values(best))
 end
 
-# per β the largest L; of several rows with the same L and β the last one in the file (the newest run)
-function qmc_points(g)
+# QMC rows of g: of several rows with the same L and β the last one in the file (the newest run)
+function qmc_rows(g)
     isfile(QMC_FILE) || return nothing
-    rows = filter(r -> isapprox(num(r[:g]), g), read_csv(QMC_FILE))
-    isempty(rows) && return nothing
-    best = Dict{Float64, Any}()
-    for r in rows
-        β, L = num(r[:beta]), parse(Int, r[:L])
-        (!haskey(best, β) || L >= parse(Int, best[β][:L])) && (best[β] = r)
+    best = Dict{Tuple{Int, Float64}, Any}()
+    for r in read_csv(QMC_FILE)
+        isapprox(num(r[:g]), g) && (best[(parse(Int, r[:L]), num(r[:beta]))] = r)
     end
-    rows = sort(collect(values(best)); by = r -> num(r[:beta]))
-    Ls = sort(unique(parse(Int, r[:L]) for r in rows))
-    return (; Ls, β = num.(getindex.(rows, :beta)), m = num.(getindex.(rows, :m_abs)), dm = num.(getindex.(rows, :dm_abs)),
-            sx = num.(getindex.(rows, :sx)))
+    return isempty(best) ? nothing : best
+end
+
+# per β the largest L (raw points), and the reference: 0 below βc, m∞ of the fit above βc + QMC_MARGIN
+function qmc_points(g, βc)
+    best = qmc_rows(g)
+    best === nothing && return nothing
+    βs = sort(unique(k[2] for k in keys(best)))
+    raw = [(β, best[(maximum(k[1] for k in keys(best) if k[2] == β), β)]) for β in βs]
+    ref_β, ref_m = Float64[], Float64[]
+    for β in βs
+        β < βc && (push!(ref_β, β); push!(ref_m, 0.0); continue)
+        β < βc + QMC_MARGIN && continue
+        Ls = sort([k[1] for k in keys(best) if k[2] == β && k[1] >= QMC_L_MIN])
+        length(Ls) >= 3 || continue
+        x = [1 / L^3 for L in Ls]
+        y = [num(best[(L, β)][:m_rms])^2 for L in Ls]
+        a = ([ones(length(x)) x] \ y)[1]
+        push!(ref_β, β); push!(ref_m, sqrt(max(a, 0.0)))
+    end
+    return (; β = first.(raw), m = [num(r[:m_abs]) for (_, r) in raw], sx = [num(r[:sx]) for (_, r) in raw],
+            Ls = sort(unique(maximum(k[1] for k in keys(best) if k[2] == β) for β in βs)), ref_β, ref_m)
 end
 
 function main()
@@ -68,25 +104,35 @@ function main()
         kind = rs[1][:obs1_name]           # sz (Ising), Sz (hard-core bosons as spins), n (Bose-Hubbard)
         ising = kind == "sz"
         p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :topleft)
-        p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "|Re⟨b⟩|" : "ρ = ⟨n⟩", title = model, legend = false)
+        p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
+                  title = model, legend = false)
         for case in sort(unique(r[:case] for r in rs))
             c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
             β = num.(getindex.(c, :beta))
             x1, x2 = num.(getindex.(c, :obs1)), num.(getindex.(c, :obs2))
             o1 = ising ? abs.(x1) : kind == "Sz" ? x1 .^ 2 .+ x2 .^ 2 : abs2.(x2)
-            o2 = ising ? x2 : kind == "Sz" ? abs.(x1) : x1
+            o2 = ising ? x2 : kind == "Sz" ? [hypot(a, b) < ANGLE_MIN_B ? NaN : atand(abs(b), abs(a)) for (a, b) in zip(x1, x2)] : x1
             style = case == "bp" ? (; linestyle = :dash, marker = :none) : (; marker = :circle, markersize = 3)
             # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend
             dims = case == "bp" ? "" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
             plot!(p1, β, o1; color = get(COLORS, case, :black), label = case * dims, style...)
             plot!(p2, β, o2; color = get(COLORS, case, :black), label = case * dims, style...)
-            bad = findall(r -> r[:check] != "ok" && !startswith(r[:check], "ok"), c)
+            bad = findall(crossed, c)
             isempty(bad) || scatter!(p1, β[bad], o1[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
         end
-        if ising
-            q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")))
+        βc = haskey(MODELS, model) ? model_settings(model).beta_c : nothing
+        if βc !== nothing
+            what = ising ? "QMC" : model == "bh_b" ? "literature" : "estimate"
+            vline!(p1, [βc]; color = :black, linestyle = :dot, label = "βc ($what)")
+            vline!(p2, [βc]; color = :black, linestyle = :dot, label = "")
+        end
+        if ising && βc !== nothing
+            q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")), βc)
             if q !== nothing
-                scatter!(p1, q.β, q.m; yerror = q.dm, color = :black, marker = :diamond, markersize = 3, label = "QMC L = $(join(q.Ls, "/")) (largest per β)")
+                scatter!(p1, q.β, q.m; color = :black, marker = :diamond, markersize = 2, alpha = 0.35, label = "QMC L = $(join(q.Ls, "/")) (largest per β)")
+                lo, hi = q.ref_β .< βc, q.ref_β .> βc
+                any(lo) && plot!(p1, [minimum(q.ref_β[lo]), βc], [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference (0 below βc, L → ∞ above)")
+                any(hi) && plot!(p1, q.ref_β[hi], q.ref_m[hi]; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = any(lo) ? "" : "QMC reference (L → ∞)")
                 scatter!(p2, q.β, q.sx; color = :black, marker = :diamond, markersize = 3, label = "")
             end
         end

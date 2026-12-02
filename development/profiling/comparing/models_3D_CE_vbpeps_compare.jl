@@ -37,7 +37,7 @@ MS.vbpeps || error("$MODEL has vbpeps = false in model_pepos.jl (its O is not cu
 # dims = (chienv, chipeps, D_CE); chienv ≥ 0.64 chipeps² as in the Ising runs
 const chienv, chipeps, D_CE = compare_dims((16, 5, MS.D_CE))
 D_CE == MS.D_CE || error("D_CE = $D_CE of the dims is not the D_CE $(MS.D_CE) of the model $MODEL")
-const β_obs = env_override("CE_COMPARE_BETAS", s -> s == "high" ? MS.betas_high : parse_betas(s), MS.betas)   # "high": the betas_high of the model
+const β_obs = env_override("CE_COMPARE_BETAS", s -> job_betas(MS, s), MS.betas)   # "high", "octvb" or a list (job_betas in model_pepos.jl)
 const CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "4"))
 const RUN_BUDGET_S = env_override("CE_COMPARE_BUDGET_S", s -> parse(Float64, s), 64 * 3600.0 / CORES)   # 64 core hours per case
 const MAX_OBS_FACTOR = 1.2
@@ -51,10 +51,11 @@ const VBPEPS_IMPL = Symbol(get(ENV, "CE_COMPARE_IMPL", IN_FAST_ENV ? "betterpeps
 const FAST_KWARGS = (; sparse = true, truncation_window = 4, truncation_rtol = 1.0e-3, gradient_maxiter = 20, gradient_krylovdim = 30)
 const base_kwargs = (;
     boundary_alg_type = C4vCTMRG, symmetrization = RotateReflect(),
-    boundary_tol = 1.0e-8, boundary_maxiter = 300, boundary_verbosity = 1,
+    boundary_tol = 1.0e-8, boundary_maxiter = env_override("CE_COMPARE_BOUNDARY_MAXITER", s -> parse(Int, s), 300),
+    boundary_verbosity = env_override("CE_COMPARE_BOUNDARY_VERBOSITY", s -> parse(Int, s), 1),   # 3: the error of every boundary CTMRG iteration
     gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20,
     optimizer_memory = 64, optimizer_tol = 1.0e-5,
-    optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 200),
+    optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 500),
     optimizer_verbosity = 2,
     differentiate_environment = false,
 )
@@ -131,7 +132,7 @@ function main()
     open(joinpath(outdir, "settings.txt"), "a") do io
         println(io, "MODEL = $MODEL ($MS), vbPEPS $VBPEPS_IMPL, dims = ($chienv, $chipeps, $D_CE), β = $β_obs, cases = $(first.(CASES)), budget $RUN_BUDGET_S s ",
                 "on $CORES cores, threads = $(Threads.nthreads()), WARM_WINDOW = $WARM_WINDOW, START_STEPS = $START_STEPS, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, ",
-                "VBPEPS_BOTH_WINDOW = $VBPEPS_BOTH_WINDOW, base_kwargs = $base_kwargs, ",
+                "VBPEPS_K1_WINDOW = $VBPEPS_K1_WINDOW, base_kwargs = $base_kwargs, ",
                 IN_FAST_ENV ? "FAST_KWARGS = $FAST_KWARGS, " : "", "Julia $(VERSION), host $(gethostname())")
     end
     names = model_observable_names(MS)

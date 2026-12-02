@@ -79,7 +79,9 @@ PEPO_KIND in (:ce, :exact) || error("CE_COMPARE_PEPO = $PEPO_KIND: use ce or exa
 #   CE_COMPARE_BETAS      the β of the observations, separated by _ (for example 0.21_0.225)
 #   CE_COMPARE_BUDGET_S   seconds for the case, and also the most one observation may use
 #   CE_COMPARE_MAXITER    the most LBFGS iterations per observation (optimizer_maxiter of base_kwargs; default 200)
-const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_BUDGET_S", "CE_COMPARE_MAXITER", "CE_COMPARE_PEPO") if haskey(ENV, n)]
+#   CE_COMPARE_BOUNDARY_MAXITER, CE_COMPARE_BOUNDARY_VERBOSITY   boundary_maxiter (default 300) and boundary_verbosity (default 1) of base_kwargs
+const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_BUDGET_S", "CE_COMPARE_MAXITER", "CE_COMPARE_PEPO", "CE_COMPARE_BOUNDARY_MAXITER",
+                               "CE_COMPARE_BOUNDARY_VERBOSITY") if haskey(ENV, n)]
 BLAS.set_num_threads(P.blas_threads)
 Threads.nthreads() == P.julia_threads || @warn "Profile :$PROFILE expects julia -t $(P.julia_threads), but Threads.nthreads() = $(Threads.nthreads())"
 
@@ -125,7 +127,8 @@ const FAST_KWARGS = (; sparse = true, truncation_window = 4, truncation_rtol = 1
 # keeps the boundary PEPS symmetric. Everything is Float64 (the element type of the PEPOs).
 const base_kwargs = (;
     boundary_alg_type = C4vCTMRG, symmetrization = RotateReflect(),
-    boundary_tol = 1.0e-8, boundary_maxiter = 300, boundary_verbosity = 1,   # the CTMRG error often stays at 1e-8 – 1e-6 (gap cut); a lower tol only runs to maxiter
+    boundary_tol = 1.0e-8, boundary_maxiter = env_override("CE_COMPARE_BOUNDARY_MAXITER", s -> parse(Int, s), 300),   # the CTMRG error often stays at 1e-8 – 1e-6 (gap cut); a lower tol only runs to maxiter
+    boundary_verbosity = env_override("CE_COMPARE_BOUNDARY_VERBOSITY", s -> parse(Int, s), 1),   # 3: the error of every boundary CTMRG iteration
     gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20,
     optimizer_memory = 64, optimizer_tol = 1.0e-5,
     optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 200),   # the time limit stops it before that if needed
@@ -435,7 +438,7 @@ function main()
         println(io, "PEPO = $PEPO_KIND", PEPO_KIND === :exact ? " (the exact file of stage 1, bond dimension 2)" : " (CE, PEPO file)")
         println(io, "SEED_BASE = $SEED_BASE, RUN_BUDGET_S = $RUN_BUDGET_S, MAX_SECONDS_OBS = $MAX_SECONDS_OBS (MAX_OBS_FACTOR = $MAX_OBS_FACTOR), MIN_SECONDS_OBS = $MIN_SECONDS_OBS")
         println(io, "VBPEPS_IMPL = $VBPEPS_IMPL", VBPEPS_IMPL === :betterpepskit ? ", FAST_KWARGS = $FAST_KWARGS" : "")
-        println(io, "START_STEPS = $START_STEPS, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, VBPEPS_BOTH_WINDOW = $VBPEPS_BOTH_WINDOW (βc = $BETA_C)")
+        println(io, "START_STEPS = $START_STEPS, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, VBPEPS_K1_WINDOW = $VBPEPS_K1_WINDOW (βc = $BETA_C)")
         println(io, "base_kwargs = $base_kwargs")
         println(io, "cases = $CASES")
     end

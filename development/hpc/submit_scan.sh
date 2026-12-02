@@ -6,11 +6,11 @@ set -euo pipefail
 
 # ---------------- settings ----------------
 BETAS="0.195_0.20_0.205_0.21_0.215_0.22_0.225_0.23_0.24_0.25"
-VBPEPS_BETAS="0.195_0.20_0.205_0.21_0.215_0.22_0.225_0.2275_0.23_0.24_0.25"
+VBPEPS_BETAS="0.195_0.215_0.2175_0.22_0.2225_0.225_0.2275_0.23_0.24_0.25"
 CORES_CTMRG=4
 CORES_VBPEPS=3
-BUDGET_CTMRG_S=64000                           # the budgets of the top sets: the scan jobs need much less, they are only charged for what they use
-BUDGET_VBPEPS_S=93867
+BUDGET_CTMRG_S=57600                           # the budgets of the top sets: the scan jobs need much less, they are only charged for what they use
+BUDGET_VBPEPS_S=76800
 WALLTIME_CTMRG=20:00:00
 WALLTIME_VBPEPS=40:00:00
 OCT_EIGENSOLVER=block_lanczos
@@ -19,8 +19,8 @@ SVD="svd:svd_warm_auto:200:16_6_2+14_6_2+15_5_2+14_5_2+12_5_2+12_4_2+8_3_2"
 OBLIQUE="oblique:oblique_warm_auto:275:14_6_2+14_5_2+12_5_2+12_4_2+10_4_2+9_3_2+6_2_2"
 OCTANT_SETS="14_6_2+14_5_2+12_5_2+12_4_2+10_4_2+8_3_2+6_2_2"
 OCTANT_LEAD_SETS="15_6_2+15_5_2+13_5_2+12_4_2+11_4_2+9_3_2+6_2_2"   # the same fractions of the larger top set (17,6,2) of octantleadweighted
-OCTANTS="octantunweighted:octantunweighted_warm:350:$OCTANT_SETS octantsigmaweighted:octantsigmaweighted_warm:350:$OCTANT_SETS octantleadweighted:octantleadweighted_warm:350:$OCTANT_LEAD_SETS"
-VBPEPS="vbpeps:false_warm:200:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_3_2"   # about 1/2, 1/4, ... of the cost per call of the top set (24,5,2) (∝ χenv³χpeps⁴), χenv ≥ 0.64 χpeps²
+OCTANTS="octantunweighted:octantunweighted_cold:1000:$OCTANT_SETS octantsigmaweighted:octantsigmaweighted_cold:1000:$OCTANT_SETS octantleadweighted:octantleadweighted_cold:1000:$OCTANT_LEAD_SETS"
+VBPEPS="vbpeps:false_warm:1000:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_3_2"   # about 1/2, 1/4, ... of the cost per call of the top set (24,5,2) (∝ χenv³χpeps⁴), χenv ≥ 0.64 χpeps²
 METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS"       # leave out a method to skip it
 # ------------------------------------------
 
