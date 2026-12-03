@@ -1,7 +1,8 @@
 # Plots of the BP comparison (models_3D_CE_bp_compare.jl): per model the order parameter (|⟨σᶻ⟩| or ρs = |⟨b⟩|²) and a second panel (⟨σˣ⟩, ρ = ⟨n⟩, or
 # for bh_b the direction of ⟨b⟩) against β, one curve per case (CTMRG3D, vbPEPS; the newest run of a case gives its dims, and per β we take the newest
 # row with those dims), BP dashed, the estimate of βc, and for the transverse-field Ising model the QMC reference (0 below βc, L → ∞ above it).
-# BP at larger D_CE (models_3D_CE_bp_dce.jl): a band over BAND_CASES and a line for the last of them.
+# BP at larger D_CE (models_3D_CE_bp_dce.jl): a band over BAND_CASES and a line for the largest D_CE present.
+# The x axis is compressed above the observation β of a model (marked with //): the betas_high get XBREAK_SHARE of its width.
 
 ENV["GKSwstype"] = "nul"
 
@@ -30,7 +31,8 @@ const CROSS_GRAD_VBPEPS = 1.0e-4
 const QMC_L_MIN = 16
 const QMC_MARGIN = 0.005
 const ANGLE_MIN_B = 0.02               # bh_b: no direction where |⟨b⟩| is smaller than this
-const BAND_CASES = ["bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]   # BP at larger D_CE: the spread over these as a band, the last one as a line
+const BAND_CASES = ["bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]   # BP at larger D_CE: the spread over these as a band, the largest D_CE present as a line
+const XBREAK_SHARE = 0.2               # share of the x axis for the betas_high (beyond the break)
 # ======================================================================================================================
 
 function read_csv(path)
@@ -102,6 +104,33 @@ function qmc_points(g, βc)
             Ls = sort(unique(maximum(k[1] for k in keys(best) if k[2] == β) for β in βs)), ref_β, ref_m)
 end
 
+# Compressed x axis: β up to the largest observation β of the model (betas, betas_octvb) as they are, the betas_high squeezed into XBREAK_SHARE of
+# the width. Returns the map, the ticks (positions, labels) and the position of the break (nothing: no break).
+function x_axis(model)
+    haskey(MODELS, model) || return (; f = identity, ticks = :auto, xbreak = nothing, lims = :auto)
+    m = model_settings(model)
+    obs = vcat(m.betas, get(m, :betas_octvb, Float64[]))
+    lo, b = minimum(obs), maximum(obs)
+    high = m.betas_high
+    (isempty(high) || maximum(high) <= b) && return (; f = identity, ticks = :auto, xbreak = nothing, lims = :auto)
+    s = XBREAK_SHARE / (1 - XBREAK_SHARE) * (b - lo) / (maximum(high) - b)
+    f(x) = x <= b ? x : b + (x - b) * s
+    steps = [0.005, 0.01, 0.02, 0.05, 0.1]
+    step = steps[something(findfirst(>=((b - lo) / 6), steps), length(steps))]   # about 6 ticks before the break
+    lows = collect(ceil(lo / step) * step:step:b + 1.0e-9)
+    ticks = (vcat(lows, f.(high)), vcat([@sprintf("%g", round(x; digits = 3)) for x in lows], [@sprintf("%g", x) for x in high]))
+    pad = 0.03 * (f(maximum(high)) - lo)
+    return (; f, ticks, xbreak = (b + f(minimum(high))) / 2, lims = (lo - pad, f(maximum(high)) + pad))
+end
+
+# a line does not cross the break: NaN between the last point before and the first point after it
+function cut_at(xb, x, y)
+    (xb === nothing || isempty(x)) && return x, y
+    i = findfirst(>(xb), x)
+    (i === nothing || i == 1) && return x, y
+    return vcat(x[1:(i - 1)], NaN, x[i:end]), vcat(y[1:(i - 1)], NaN, y[i:end])
+end
+
 function main()
     rows = filter(r -> !(r[:case] in HIDE_CASES), read_csv(RESULTS_FILE))
     mkpath(OUT_DIR)
@@ -109,6 +138,7 @@ function main()
         rs = newest(filter(r -> r[:model] == model && isfinite(num(r[:obs1])), rows))
         kind = rs[1][:obs1_name]           # sz (Ising), Sz (hard-core bosons as spins), n (Bose-Hubbard)
         ising = kind == "sz"
+        X = x_axis(model)
         p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :bottomright)
         p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
                   title = model, legend = false)
@@ -122,29 +152,36 @@ function main()
         band = filter(r -> r[:case] in BAND_CASES && r[:check] == "ok", rs)   # only converged BP
         if !isempty(band)
             βs = sort(unique(num.(getindex.(band, :beta))))
+            dces = sort(unique(parse.(Int, getindex.(band, :D_CE))))            # the D_CE this model has
             for (k, p) in enumerate((p1, p2))
                 vals = [quantities(filter(r -> num(r[:beta]) == β, band))[k] for β in βs]
                 ok = [filter(!isnan, v) for v in vals]
                 lo, hi = [isempty(v) ? NaN : minimum(v) for v in ok], [isempty(v) ? NaN : maximum(v) for v in ok]
-                plot!(p, βs, hi; fillrange = lo, fillalpha = 0.25, linealpha = 0, color = :gray, label = "BP, D_CE $(BAND_CASES[1][7:end])–$(BAND_CASES[end][7:end]) (spread)")
+                # one band on each side of the break
+                parts = X.xbreak === nothing ? [trues(length(βs))] : [X.f.(βs) .< X.xbreak, X.f.(βs) .> X.xbreak]
+                for (j, sel) in enumerate(parts)
+                    any(sel) || continue
+                    plot!(p, X.f.(βs[sel]), hi[sel]; fillrange = lo[sel], fillalpha = 0.25, linealpha = 0, color = :gray,
+                          label = j == 1 ? "BP, D_CE $(first(dces))–$(last(dces)) (spread)" : "")
+                end
             end
-            c = sort(filter(r -> r[:case] == BAND_CASES[end], band); by = r -> num(r[:beta]))
+            c = sort(filter(r -> r[:case] == "bp_DCE$(last(dces))", band); by = r -> num(r[:beta]))
             if !isempty(c)
                 o1, o2 = quantities(c)
-                plot!(p1, num.(getindex.(c, :beta)), o1; color = :black, linestyle = :dashdot, label = "BP, D_CE $(c[1][:D_CE])")
-                plot!(p2, num.(getindex.(c, :beta)), o2; color = :black, linestyle = :dashdot, label = "")
+                plot!(p1, cut_at(X.xbreak, X.f.(num.(getindex.(c, :beta))), o1)...; color = :black, linestyle = :dashdot, label = "BP, D_CE $(c[1][:D_CE])")
+                plot!(p2, cut_at(X.xbreak, X.f.(num.(getindex.(c, :beta))), o2)...; color = :black, linestyle = :dashdot, label = "")
             end
         end
         for case in sort(unique(r[:case] for r in rs))
             case in BAND_CASES && continue
             c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
-            β = num.(getindex.(c, :beta))
+            β = X.f.(num.(getindex.(c, :beta)))
             o1, o2 = quantities(c)
             style = case == "bp" ? (; linestyle = :dash, marker = :none) : (; marker = :circle, markersize = 3)
             # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend; BP its D_CE
             dims = case == "bp" ? " (D_CE $(c[1][:D_CE]))" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
-            plot!(p1, β, o1; color = get(COLORS, case, :black), label = case * dims, style...)
-            plot!(p2, β, o2; color = get(COLORS, case, :black), label = case * dims, style...)
+            plot!(p1, cut_at(X.xbreak, β, o1)...; color = get(COLORS, case, :black), label = case * dims, style...)
+            plot!(p2, cut_at(X.xbreak, β, o2)...; color = get(COLORS, case, :black), label = case * dims, style...)
             bad = findall(crossed, c)
             isempty(bad) || scatter!(p1, β[bad], o1[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
             open = findall(open_marker, c)
@@ -154,17 +191,24 @@ function main()
         βc = haskey(MODELS, model) ? model_settings(model).beta_c : nothing
         if βc !== nothing
             what = ising ? "QMC" : model == "bh_b" ? "literature" : "estimate"
-            vline!(p1, [βc]; color = :black, linestyle = :dot, label = "βc ($what)")
-            vline!(p2, [βc]; color = :black, linestyle = :dot, label = "")
+            vline!(p1, [X.f(βc)]; color = :black, linestyle = :dot, label = "βc ($what)")
+            vline!(p2, [X.f(βc)]; color = :black, linestyle = :dot, label = "")
         end
         if ising && βc !== nothing
             q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")), βc)
             if q !== nothing
                 lo, hi = q.ref_β .< βc, q.ref_β .> βc
-                any(lo) && plot!(p1, [minimum(q.ref_β[lo]), βc], [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference (0 below βc, L → ∞ above)")
-                any(hi) && plot!(p1, q.ref_β[hi], q.ref_m[hi]; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = any(lo) ? "" : "QMC reference (L → ∞)")
+                any(lo) && plot!(p1, X.f.([minimum(q.ref_β[lo]), βc]), [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference (0 below βc, L → ∞ above)")
+                any(hi) && plot!(p1, cut_at(X.xbreak, X.f.(q.ref_β[hi]), q.ref_m[hi])...; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = any(lo) ? "" : "QMC reference (L → ∞)")
                 # σˣ hardly depends on L: the value of the largest L is our L → ∞ reference
-                plot!(p2, q.β, q.sx; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = "QMC reference (largest L)")
+                plot!(p2, cut_at(X.xbreak, X.f.(q.β), q.sx)...; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = "QMC reference (largest L)")
+            end
+        end
+        if X.xbreak !== nothing
+            for p in (p1, p2)
+                plot!(p; xticks = X.ticks, xlims = X.lims)
+                vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
+                annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
             end
         end
         plt = plot(p1, p2; layout = (1, 2), size = (1400, 520), margin = 5Plots.mm)

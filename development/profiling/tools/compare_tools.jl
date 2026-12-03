@@ -80,20 +80,23 @@ function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
         isempty(runs) || left >= VBPEPS_RETRY_MIN_S || break
         # Run the vbpeps with given start and given time budget
         r = run_start(s, isempty(runs) ? VBPEPS_FIRST_FRACTION * allowed : left)
+        # A run that the guard stopped before any check passed returns its start state: we count it as failed
+        stuck = get(r.res, :guard_stopped, false) && get(r.res, :guard_good_iter, -1) == 0
         # Check the fresh f with obtained f
-        ok = isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
-        push!(runs, (; start = s, r.res, r.state, ok))
+        ok = !stuck && isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
+        push!(runs, (; start = s, r.res, r.state, ok, stuck))
         # Stop at first good run
         ok && break
     end
 
     # Choose the best fitting result
-    Δf(r) = isfinite(r.res.f_fresh) ? abs(r.res.f_fresh - r.res.cost) : Inf
+    Δf(r) = !r.stuck && isfinite(r.res.f_fresh) ? abs(r.res.f_fresh - r.res.cost) : Inf
     good = filter(r -> r.ok, runs)
     kept = isempty(good) ? runs[argmin(map(Δf, runs))] : only(good)
     Δfs(r) = string(round(Δf(r); sigdigits = 2))
-    note = "start $(start_name(kept.start))" * (length(runs) == 1 ? " (Δf $(Δfs(kept)))" :
-           " of " * join(["$(start_name(r.start)): f_fresh $(round(r.res.f_fresh; sigdigits = 8)) Δf $(Δfs(r))" for r in runs], " / ")) *
+    run_note(r) = r.stuck ? "guard stop at the start" : "f_fresh $(round(r.res.f_fresh; sigdigits = 8)) Δf $(Δfs(r))"
+    note = "start $(start_name(kept.start))" * (length(runs) == 1 ? (kept.stuck ? " (guard stop at the start)" : " (Δf $(Δfs(kept)))") :
+           " of " * join(["$(start_name(r.start)): $(run_note(r))" for r in runs], " / ")) *
            (isempty(good) ? "; fresh-f check failed" : "")
     return (; kept, runs, note)
 end

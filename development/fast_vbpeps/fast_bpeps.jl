@@ -194,6 +194,7 @@ function bpeps_optimize(
     last_good = Ref{Any}(nothing)
     guard_checks = Ref(0)
     guard_stopped = Ref(false)
+    guard_good_iter = Ref(0)            # iteration of the last good state (0 = the start state)
     ng_min = Ref(Inf)
     function fresh_environments(psi)
         n2, n3 = InfiniteSquareNetwork(psi), InfiniteSquareNetwork(psi, T)
@@ -239,6 +240,7 @@ function bpeps_optimize(
                     ng = sqrt(PEPSKit.real_inner(x, g, g))
                 end
                 last_good[] = (x, f, ng)
+                guard_good_iter[] = numiter
             end
         end
         # Check if time is finished after a full LBFGS step
@@ -271,7 +273,8 @@ function bpeps_optimize(
         end
     end
     normgrad = normgradhistory === nothing ? NaN : last(normgradhistory)
-    return (; psi, env2, env3, cost, numfg, normgrad, timed_out, guard_checks = guard_checks[], guard_stopped = guard_stopped[])
+    return (; psi, env2, env3, cost, numfg, normgrad, timed_out, guard_checks = guard_checks[], guard_stopped = guard_stopped[],
+             guard_good_iter = guard_good_iter[])
 end
 
 # ⟨M⟩ = ⟨ψ|M|ψ⟩ / ⟨ψ|O|ψ⟩ on the converged state (M = the 2D tensor of the observable, bpeps_pepo_tensor(PEPO, obs) of ClusterExpansions)
@@ -317,7 +320,8 @@ function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; wa
     STATES[key] = (result.r.psi, result.r.env2, result.r.env3)
     f_fresh = fresh_check ? bpeps_fresh_cost(O, result.r.psi, χenv; kwargs...) : NaN
     return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, normgrad = result.r.normgrad,
-            m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh, guard_checks = result.r.guard_checks, guard_stopped = result.r.guard_stopped)
+            m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh, guard_checks = result.r.guard_checks, guard_stopped = result.r.guard_stopped,
+            guard_good_iter = result.r.guard_good_iter)
 end
 
 # The state of the kept start becomes the warm start of the next observation

@@ -27,7 +27,7 @@ const MODELS = Dict(
                     betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30], betas_high = [0.40, 0.50]),
     "bh_b"      => (; kind = :xy, t = 1.0, δ = 0.002, D_CE = 3, dbeta = 0.005, beta_c = 0.496, vbpeps = true,
                     betas = [0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.53], betas_high = [0.70, 0.90],
-                    betas_octvb = [0.42, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.525, 0.53]),
+                    betas_octvb = [0.42, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.515, 0.525, 0.53]),
 )
 
 model_settings(name) = haskey(MODELS, name) ? MODELS[name] : error("unknown model $name: the models are $(sort(collect(keys(MODELS))))")
