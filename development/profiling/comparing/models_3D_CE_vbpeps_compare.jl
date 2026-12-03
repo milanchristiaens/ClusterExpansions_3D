@@ -59,8 +59,9 @@ const base_kwargs = (;
     optimizer_verbosity = 2,
     differentiate_environment = false,
 )
-# (name, warm)
-const CASES_ALL = [("vbpeps_warm", true), ("vbpeps_cold", false)]
+const GUARD_EVERY = env_override("CE_COMPARE_GUARD_EVERY", s -> parse(Int, s), 50)   # case vbpeps_guard: a fresh check every GUARD_EVERY iterations
+# (name, warm); vbpeps_guard = vbpeps_cold with the guard of FastBpeps.bpeps_optimize
+const CASES_ALL = [("vbpeps_warm", true), ("vbpeps_cold", false), ("vbpeps_guard", false)]
 const CASES = filter(c -> c[1] in compare_cases(["vbpeps_cold"], first.(CASES_ALL)), CASES_ALL)
 # ======================================================================================================================
 
@@ -81,7 +82,8 @@ function observe(name, β, input, obss, start, state, allowed, kwargs)
     fast_kw = (; boundary_c4v = true, symmetric = true, boundary_tol = kwargs.boundary_tol, boundary_maxiter = kwargs.boundary_maxiter,
                boundary_verbosity = kwargs.boundary_verbosity, gradient_tol = kwargs.gradient_tol, optimizer_memory = kwargs.optimizer_memory,
                optimizer_tol = kwargs.optimizer_tol, optimizer_maxiter = kwargs.optimizer_maxiter, optimizer_verbosity = kwargs.optimizer_verbosity,
-               differentiate_environment = false, max_seconds = Float64(allowed), FAST_KWARGS...)
+               differentiate_environment = false, max_seconds = Float64(allowed), guard_every = name == "vbpeps_guard" ? GUARD_EVERY : 0,
+               FAST_KWARGS...)
     # every start keeps its own state (key name#start); the kept one is copied to name, the warm start of the next β
     key = "$name#$(start_name(start))"
     psi0 = cold ? input.starts[findfirst(==(start), START_STEPS)] : nothing
@@ -109,7 +111,8 @@ function run_case(name, warm, inputs, obss, names, run)
             IN_FAST_ENV && FastBpeps.copy_state!(name, state)
             dt = time() - t0
             conv = !res.timed_out && res.normgrad <= base_kwargs.optimizer_tol
-            check = (conv ? "ok" : res.timed_out ? "timed out" : "not converged") * (warm && cold ? "; cold start" : "") * "; " * sel.note
+            check = (conv ? "ok" : res.timed_out ? "timed out" : "not converged") * (warm && cold ? "; cold start" : "") * "; " * sel.note *
+                    (get(res, :guard_checks, 0) > 0 ? "; guard: $(res.guard_checks) checks" * (res.guard_stopped ? ", stopped" : "") : "")
             println("OBS $name β = $β: $(names[1]) = $(real(res.m[1])), $(names[2]) = $(real(res.m[2])), f = $(res.cost), calls = $(res.numfg), ",
                     "$(round(dt; digits = 1)) s, $check; ", memory_note())
             append_models_row((MODEL, "vbPEPS", run, name, β, D_CE, chipeps, chienv, names[1], real(res.m[1]), names[2], real(res.m[2]), res.numfg, conv,

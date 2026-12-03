@@ -138,6 +138,7 @@ end
 # truncation_window and truncation_rtol (the gap cut of truncgap), gradient_tol, gradient_maxiter and gradient_krylovdim (the GMRES solver of ImplicitGradient)
 # ----------------------------------------------------------------------------------------------------------------------
 struct BpepsTimeLimit <: Exception end
+struct BpepsGuardStop <: Exception end
 
 # the CTMRG with the gap cut and (sparse = true) block-Krylov decompositions; with block-Krylov the last Ritz value of every sector is not trusted
 # for the cut (margin = 1)
@@ -156,6 +157,7 @@ function bpeps_optimize(
         gradient_tol = 1.0e-6, gradient_maxiter = 20, gradient_krylovdim = 30,
         optimizer_memory = 64, optimizer_tol = 1.0e-5, optimizer_maxiter = 75, optimizer_verbosity = 0,
         state0 = nothing, differentiate_environment::Bool = false, max_seconds = Inf,
+        guard_every::Int = 0, guard_tol = 1.0e-5, guard_jump = 100.0, guard_reset::Bool = true,
     )
     t_start = time()
     T = InfinitePEPO(O)
@@ -183,6 +185,21 @@ function bpeps_optimize(
     ncalls = Ref(0)
     iters_done = Ref(0)
     last_state = Ref{Any}(nothing)
+
+    # Guard (guard_every > 0): every guard_every iterations, or when the gradient norm jumps above guard_jump times its lowest value so far,
+    # we compute the cost of the current psi with fresh environments. If it differs more than guard_tol from the cost of the optimization,
+    # the environments carried along no longer fit psi: we stop and keep the last state that passed. Otherwise this state is the new last good
+    # state and (guard_reset) the optimization continues with the fresh environments.
+    last_good = Ref{Any}(nothing)
+    guard_checks = Ref(0)
+    guard_stopped = Ref(false)
+    ng_min = Ref(Inf)
+    function fresh_environments(psi)
+        n2, n3 = InfiniteSquareNetwork(psi), InfiniteSquareNetwork(psi, T)
+        env2, = leading_boundary(bpeps_initial_environment(boundary_alg, n2, χenv; window = truncation_window), n2, deepcopy(boundary_alg))
+        env3, = leading_boundary(bpeps_initial_environment(boundary_alg, n3, χenv; window = truncation_window), n3, deepcopy(boundary_alg))
+        return -log(abs(network_value(n3, env3) / network_value(n2, env2))), env2, env3
+    end
     function counted_costfun(x)
         # Check if time is finished after a single cost evaluation/call inside a LBFGS step
         iters_done[] > 0 && time() - t_start > max_seconds && throw(BpepsTimeLimit())
@@ -196,6 +213,24 @@ function bpeps_optimize(
         x, f, g = finalize!(x, f, g, numiter)
         last_state[] = (x, f)
         iters_done[] = numiter
+        if guard_every > 0
+            ng = sqrt(PEPSKit.real_inner(x, g, g))
+            ng_min[] = min(ng_min[], ng)
+            if numiter % guard_every == 0 || (guard_jump > 0 && ng > guard_jump * ng_min[])
+                f_fresh, env2f, env3f = @timeit to "bPEPS: guard (fresh cost)" fresh_environments(x[1])
+                guard_checks[] += 1
+                optimizer_verbosity >= 2 && @info "bPEPS guard at iteration $numiter: f $f, f_fresh $f_fresh, gradient $ng"
+                if !(abs(f_fresh - f) <= guard_tol)
+                    guard_stopped[] = true
+                    throw(BpepsGuardStop())
+                end
+                if guard_reset
+                    x, f, g = finalize!((x[1], env2f, env3f), counted_costfun((x[1], env2f, env3f))..., numiter)
+                    ng = sqrt(PEPSKit.real_inner(x, g, g))
+                end
+                last_good[] = (x, f, ng)
+            end
+        end
         # Check if time is finished after a full LBFGS step
         numiter > 0 && time() - t_start > max_seconds && throw(BpepsTimeLimit())
         return x, f, g
@@ -209,14 +244,19 @@ function bpeps_optimize(
             inner = PEPSKit.real_inner, retract, (transport!) = bpeps_transport!, (finalize!) = finalize_limited!,
         )
     catch err
-        err isa BpepsTimeLimit || rethrow()
-        (psi, env2, env3), cost = last_state[]
+        (err isa BpepsTimeLimit || err isa BpepsGuardStop) || rethrow()
         numfg = ncalls[]
         normgradhistory = nothing
-        timed_out = true
+        if err isa BpepsGuardStop && last_good[] !== nothing
+            (psi, env2, env3), cost, ng_good = last_good[]
+            normgradhistory = [ng_good]
+        else
+            (psi, env2, env3), cost = last_state[]
+            timed_out = err isa BpepsTimeLimit
+        end
     end
     normgrad = normgradhistory === nothing ? NaN : last(normgradhistory)
-    return (; psi, env2, env3, cost, numfg, normgrad, timed_out)
+    return (; psi, env2, env3, cost, numfg, normgrad, timed_out, guard_checks = guard_checks[], guard_stopped = guard_stopped[])
 end
 
 # ⟨M⟩ = ⟨ψ|M|ψ⟩ / ⟨ψ|O|ψ⟩ on the converged state (M = the 2D tensor of the observable, bpeps_pepo_tensor(PEPO, obs) of ClusterExpansions)
@@ -262,7 +302,7 @@ function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; wa
     STATES[key] = (result.r.psi, result.r.env2, result.r.env3)
     f_fresh = fresh_check ? bpeps_fresh_cost(O, result.r.psi, χenv; kwargs...) : NaN
     return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, normgrad = result.r.normgrad,
-            m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh)
+            m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh, guard_checks = result.r.guard_checks, guard_stopped = result.r.guard_stopped)
 end
 
 # The state of the kept start becomes the warm start of the next observation

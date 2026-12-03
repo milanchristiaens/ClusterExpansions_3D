@@ -80,8 +80,10 @@ PEPO_KIND in (:ce, :exact) || error("CE_COMPARE_PEPO = $PEPO_KIND: use ce or exa
 #   CE_COMPARE_BUDGET_S   seconds for the case, and also the most one observation may use
 #   CE_COMPARE_MAXITER    the most LBFGS iterations per observation (optimizer_maxiter of base_kwargs; default 200)
 #   CE_COMPARE_BOUNDARY_MAXITER, CE_COMPARE_BOUNDARY_VERBOSITY   boundary_maxiter (default 300) and boundary_verbosity (default 1) of base_kwargs
+#   CE_COMPARE_GUARD_EVERY   a fresh check every so many iterations (the guard of FastBpeps.bpeps_optimize; default 0 = off)
 const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_BUDGET_S", "CE_COMPARE_MAXITER", "CE_COMPARE_PEPO", "CE_COMPARE_BOUNDARY_MAXITER",
-                               "CE_COMPARE_BOUNDARY_VERBOSITY") if haskey(ENV, n)]
+                               "CE_COMPARE_BOUNDARY_VERBOSITY", "CE_COMPARE_GUARD_EVERY") if haskey(ENV, n)]
+const GUARD_EVERY = parse(Int, get(ENV, "CE_COMPARE_GUARD_EVERY", "0"))
 BLAS.set_num_threads(P.blas_threads)
 Threads.nthreads() == P.julia_threads || @warn "Profile :$PROFILE expects julia -t $(P.julia_threads), but Threads.nthreads() = $(Threads.nthreads())"
 
@@ -201,7 +203,8 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
             # Total time of this observation (optimisation + observation)
             dt = time() - t_obs
             # See if f is realistic
-            check = check_cost(β, res.cost) * (warm && !use_warm ? "; cold start near βc" : "") * check_m(β, real(res.m)) * "; " * sel.note   # check_m: m below βc
+            check = check_cost(β, res.cost) * (warm && !use_warm ? "; cold start near βc" : "") * check_m(β, real(res.m)) * "; " * sel.note *   # check_m: m below βc
+                    (get(res, :guard_checks, 0) > 0 ? "; guard: $(res.guard_checks) checks" * (res.guard_stopped ? ", stopped" : "") : "")
             GC.gc()             # the garbage of the optimization (see memory_note in ../tools/compare_tools.jl); after dt, so not in the timings
 
             # Print/save result
@@ -283,7 +286,7 @@ function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed
                boundary_tol = kwargs.boundary_tol, boundary_maxiter = kwargs.boundary_maxiter, boundary_verbosity = kwargs.boundary_verbosity,
                gradient_tol = kwargs.gradient_tol, optimizer_memory = kwargs.optimizer_memory, optimizer_tol = kwargs.optimizer_tol,
                optimizer_maxiter = kwargs.optimizer_maxiter, optimizer_verbosity = get(kwargs, :optimizer_verbosity, 0),
-               differentiate_environment = kwargs.differentiate_environment, max_seconds = Float64(allowed), FAST_KWARGS...)
+               differentiate_environment = kwargs.differentiate_environment, max_seconds = Float64(allowed), guard_every = GUARD_EVERY, FAST_KWARGS...)
     key = "$name#$(start_name(start))"
     psi0 = cold ? input.starts[findfirst(==(start), START_STEPS)] : nothing
     res = FastBpeps.run_observation(key, input.O, input.M, psi0, dim(pepsspace), dim(envspace);

@@ -160,11 +160,11 @@ function main()
         if ising && βc !== nothing
             q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")), βc)
             if q !== nothing
-                scatter!(p1, q.β, q.m; color = :black, marker = :diamond, markersize = 2, alpha = 0.35, label = "QMC L = $(join(q.Ls, "/")) (largest per β)")
                 lo, hi = q.ref_β .< βc, q.ref_β .> βc
                 any(lo) && plot!(p1, [minimum(q.ref_β[lo]), βc], [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference (0 below βc, L → ∞ above)")
                 any(hi) && plot!(p1, q.ref_β[hi], q.ref_m[hi]; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = any(lo) ? "" : "QMC reference (L → ∞)")
-                scatter!(p2, q.β, q.sx; color = :black, marker = :diamond, markersize = 3, label = "")
+                # σˣ hardly depends on L: the value of the largest L is our L → ∞ reference
+                plot!(p2, q.β, q.sx; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = "QMC reference (largest L)")
             end
         end
         plt = plot(p1, p2; layout = (1, 2), size = (1400, 520), margin = 5Plots.mm)
