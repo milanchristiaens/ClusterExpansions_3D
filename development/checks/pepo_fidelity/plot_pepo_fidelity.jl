@@ -1,7 +1,7 @@
 # Plots of check_pepo_fidelity.jl: per g the per-site infidelity |1 - F| against β (log scale), one line per case, from the newest run of that g.
 # Color: D_CE; solid lines: the D_CE ladder at Δβ 0.005, dashed: other Δβ (marker shape per Δβ); dotted: doubling; dash-dot: truncated once.
 # The gray line is βc.
-# A second figure per g shows, for every D_CE with several Δβ, the difference of 1 - F with the same D_CE at Δβ 0.005.
+# A second figure per g shows, for every D_CE with several Δβ, the difference of 1 - F with the same D_CE at its smallest Δβ.
 
 ENV["GKSwstype"] = "nul"
 
@@ -11,7 +11,7 @@ const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "chec
 const OUT_DIR = dirname(RESULTS_FILE)
 const BETA_C = Dict(0.0 => 0.2217, 4.5 => 0.3845)
 const FLOOR = 1.0e-16                  # |1 - F| below this is drawn at FLOOR
-const DBETA_BASE = "0.005"             # Δβ of the D_CE ladder, the base of the Δβ differences
+const DBETA_BASE = "0.005"             # Δβ of the D_CE ladder (solid lines)
 
 function read_rows(path)
     lines = readlines(path)
@@ -50,20 +50,20 @@ function plot_infidelity(g, rg, newest)
     return p
 end
 
-# For every evolved D_CE with several Δβ: (1 - F)(Δβ) - (1 - F)(Δβ 0.005) against β, one panel per D_CE (linear axis)
+# For every evolved D_CE with several Δβ: (1 - F)(Δβ) - (1 - F)(smallest Δβ) against β, one panel per D_CE (linear axis)
 function plot_dbeta_differences(g, rg, newest)
     ev = filter(r -> r[:kind] == "evolve", rg)
     Ds = sort(unique(parse.(Int, getindex.(ev, :D))))
-    Ds = filter(D -> length(unique(r[:dbeta] for r in ev if parse(Int, r[:D]) == D)) > 1 &&
-                     any(r -> parse(Int, r[:D]) == D && r[:dbeta] == DBETA_BASE, ev), Ds)
+    Ds = filter(D -> length(unique(r[:dbeta] for r in ev if parse(Int, r[:D]) == D)) > 1, Ds)
     isempty(Ds) && return nothing
     panels = map(Ds) do D
         rD = filter(r -> parse(Int, r[:D]) == D, ev)
-        base = Dict(r[:beta] => parse(Float64, r[:infidelity]) for r in rD if r[:dbeta] == DBETA_BASE)
-        p = plot(; title = "D_CE $D: (1 - F)(Δβ) - (1 - F)(Δβ $DBETA_BASE)", xlabel = "β", ylabel = "difference", titlefontsize = 9,
+        db0 = argmin(s -> parse(Float64, s), unique(getindex.(rD, :dbeta)))     # the smallest Δβ of this D_CE
+        base = Dict(r[:beta] => parse(Float64, r[:infidelity]) for r in rD if r[:dbeta] == db0)
+        p = plot(; title = "D_CE $D: (1 - F)(Δβ) - (1 - F)(Δβ $db0)", xlabel = "β", ylabel = "difference", titlefontsize = 9,
                  legendfontsize = 7, legend = :topleft)
         for db in sort(unique(getindex.(rD, :dbeta)); by = s -> parse(Float64, s), rev = true)
-            db == DBETA_BASE && continue
+            db == db0 && continue
             rc = sort(filter(r -> r[:dbeta] == db && haskey(base, r[:beta]), rD); by = r -> parse(Float64, r[:beta]))
             plot!(p, num(rc, :beta), [parse(Float64, r[:infidelity]) - base[r[:beta]] for r in rc]; marker = get(DBETA_MARKERS, db, :star5),
                   markersize = 3, label = "Δβ $db")
