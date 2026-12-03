@@ -109,7 +109,7 @@ function main()
         rs = newest(filter(r -> r[:model] == model && isfinite(num(r[:obs1])), rows))
         kind = rs[1][:obs1_name]           # sz (Ising), Sz (hard-core bosons as spins), n (Bose-Hubbard)
         ising = kind == "sz"
-        p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :topleft)
+        p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :bottomright)
         p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
                   title = model, legend = false)
         # the two plotted quantities of a set of rows
