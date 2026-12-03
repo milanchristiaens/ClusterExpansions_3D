@@ -1,4 +1,5 @@
-# Helpers for the compare scripts (comparing/) and for the vbPEPS profiling script: sanity checks of f and m, the parts of a profile that the job scripts choose, the warm-start rule, the time limit of an observation, the results file of all Ising compare runs and the spread plot.
+# Helpers for the compare scripts (comparing/) and for the vbPEPS profiling script: sanity checks of f and m, the parts of a profile that the job scripts choose, the warm-start rule, 
+# the time limit of an observation, the results file of all Ising compare runs and the spread plot.
 # The functions get their settings as arguments; the including script needs using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions, Plots, LinearAlgebra.
 
 # Log lines that reach the job log at once: Julia buffers stderr and stdout when they are a file, so the log of a job that is killed would be lost.
@@ -46,9 +47,12 @@ parse_betas(s) = sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
 warm_start_at(β, βc, window) = βc === nothing || abs(β - βc) >= window
 
 # Start rule of the vbPEPS (both vbPEPS compare scripts). After every optimization we recompute f with fresh environments (f_fresh); if it differs
-# more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again with the next start. The order: a warm
-# start, then the start of 0 power steps (k0), then the start of 1 step (k1); within VBPEPS_K1_WINDOW of βc (cold starts only) k1 first and k0 as the
-# retry, because close above βc k0 often ends on a wrong environment. We keep the first run that passes the check; if none passes, the run with the
+# more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again with the next start. 
+# The current order (found emperically): 
+#    If far away from β_c: first try k0, if k0 failed try k1.
+#    If close to β_c (within VBPEPS_K1_WINDOW of βc): first try k1, if k1 failed try k0
+# If warm start is enabled (not default): then same as above but first run/test warm, if that fails go to k0/k1 checks
+# We keep the first run that passes the check; if none passes, the run with the
 # smallest difference (the f_fresh of a failed run is not reliable either). The first start gets at most VBPEPS_FIRST_FRACTION of the time, so that
 # a retry always keeps the rest; a retry needs at least VBPEPS_RETRY_MIN_S seconds left.
 const VBPEPS_CHECK_TOL = env_override("CE_COMPARE_CHECK_TOL", s -> parse(Float64, s), 1.0e-5)
@@ -61,19 +65,29 @@ start_name(s) = s === :warm ? "warm" : "k$s"
 # run_start(s, seconds) runs one start s (:warm, 0 or 1 power steps) with at most `seconds` and returns (; res, state); res has cost, numfg,
 # timed_out, normgrad, m and f_fresh. Returns (; kept = the kept run, runs = all runs, note = a text for the check column).
 function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
+    # True if nearby beta_c
     near = !warm && βc !== nothing && abs(β - βc) <= VBPEPS_K1_WINDOW + 1.0e-12
+    # List of starts to try in what order for each β
     todo = Any[(warm ? [:warm, 0, 1] : near ? [1, 0] : [0, 1])...]
     runs = []
     t0 = time()
     while !isempty(todo)
+        # Next start to try:
         s = popfirst!(todo)
+        # Allowed time left
         left = allowed - (time() - t0)
+        # First starts always starts, next start only if enough time left
         isempty(runs) || left >= VBPEPS_RETRY_MIN_S || break
+        # Run the vbpeps with given start and given time budget
         r = run_start(s, isempty(runs) ? VBPEPS_FIRST_FRACTION * allowed : left)
+        # Check the fresh f with obtained f
         ok = isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
         push!(runs, (; start = s, r.res, r.state, ok))
+        # Stop at first good run
         ok && break
     end
+
+    # Choose the best fitting result
     Δf(r) = isfinite(r.res.f_fresh) ? abs(r.res.f_fresh - r.res.cost) : Inf
     good = filter(r -> r.ok, runs)
     kept = isempty(good) ? runs[argmin(map(Δf, runs))] : only(good)
@@ -99,8 +113,8 @@ end
 # lower bound (saturated af β=0): Every bond factor is at most e^β (if both bonds alligned), 2^N configurations in total, 3N bonds
 #             Therefore Z<=2^N e^{3Nβ}, with corresponding f ≥ −(ln 2 + 3β)
 # Upper bound (saturated af β=+∞): all Boltzmann weigths are positive, so Z is at least the weigth of any single configurations
-#              Z is summ over all configurations, an easy configuration is one where all spins are UP, then we get
-#              contribution of e^{3Nβ}, therefore Z ≥ e^{3Nβ}, this corresponds f ≤ −3β
+#              Z is summ over all configurations, we then take the largest single term in the sum, which corresponds to one where all spins are UP (or DOWN)), then we get
+#              contribution of e^{3Nβ}, therefore Z ≥ e^{3Nβ}, this corresponds f ≤ −3β (in case of current ferromagnet model we indeed expect the all UP and all DOWN terms in Z to hold most weigth by far)
 # 
 # High temperature series: f < -(ln 2 + 3 ln cosh β + 3 (tanh β)⁴)
 #       This can be derived as follows:  e^{βσσ} = cosh β (1 + tanh β · σσ)
@@ -183,7 +197,8 @@ const ISING_CSV_HEADER = "algorithm,run,case,setting,warm_start,beta,D_CE,chi_pe
 
 
 # Jobs that run at the same time append to the same results file: every append goes through a lock file next to it (path.lock), so rows cannot get
-# mixed; the holder refreshes the lock every 30 s, a lock that is not refreshed for 5 minutes (a job that died while writing) is taken over
+# mixed; the holder refreshes the lock every 30 s, a lock that is not refreshed for 5 minutes (5x stale_age seconds) (a job that died while writing) is taken over
+# poll_interval = 0.2 s means that each jobs checks again after 0.2 s to see if file is unlocked yet
 with_results_lock(f, path) = FileWatching.Pidfile.mkpidlock(f, path * ".lock"; stale_age = 60, poll_interval = 0.2)
 
 # The results file: created with the header if it is not there (or empty); an error if it has another header.

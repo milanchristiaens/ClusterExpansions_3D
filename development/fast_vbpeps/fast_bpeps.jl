@@ -214,17 +214,25 @@ function bpeps_optimize(
         last_state[] = (x, f)
         iters_done[] = numiter
         if guard_every > 0
+            # x = (peps, env2, env3), needed to give because g⋅g depends on location x of curved parameter spacec
             ng = sqrt(PEPSKit.real_inner(x, g, g))
+            # Smallest norm seen so far
             ng_min[] = min(ng_min[], ng)
+            
+            # If guard_every number of iterations or if gradient norm jumps above guard_jump
             if numiter % guard_every == 0 || (guard_jump > 0 && ng > guard_jump * ng_min[])
                 f_fresh, env2f, env3f = @timeit to "bPEPS: guard (fresh cost)" fresh_environments(x[1])
                 guard_checks[] += 1
                 optimizer_verbosity >= 2 && @info "bPEPS guard at iteration $numiter: f $f, f_fresh $f_fresh, gradient $ng"
+                # If fresh and carried cost differ too much, then stop run
                 if !(abs(f_fresh - f) <= guard_tol)
                     guard_stopped[] = true
                     throw(BpepsGuardStop())
                 end
+                
+                # If guard reset is True: replace carried environments by fresh environments
                 if guard_reset
+                    # Recalculate the cost and gradient (before this x had still old env's )
                     x, f, g = finalize!((x[1], env2f, env3f), counted_costfun((x[1], env2f, env3f))..., numiter)
                     ng = sqrt(PEPSKit.real_inner(x, g, g))
                 end
