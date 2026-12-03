@@ -13,8 +13,6 @@ using Random
 using Printf
 using Dates
 
-LinearAlgebra.BLAS.set_num_threads(1)   # the six messages run on the Julia threads
-
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
 
@@ -103,6 +101,16 @@ end
 
 # ln λ per site of Tr(X·Y) at the BP fixed point: ln z_site - Σ over the three bonds of a site of ln z_bond
 function bp_log_lambda(X, Y)
+    nblas = BLAS.get_num_threads()
+    BLAS.set_num_threads(1)              # in BP the six messages run on the Julia threads
+    try
+        return _bp_log_lambda(X, Y)
+    finally
+        BLAS.set_num_threads(nblas)
+    end
+end
+
+function _bp_log_lambda(X, Y)
     x = convert(Array, X)
     yt = permutedims(convert(Array, Y), (2, 1, 3, 4, 5, 6, 7, 8))
     rng = Random.Xoshiro(BP_SEED)
@@ -113,7 +121,7 @@ function bp_log_lambda(X, Y)
         new = similar(μs)
         Threads.@threads for k in 1:6
             μ = normalize(contract_except(x, yt, μs, OPP[k]))
-            new[k] = dot(μs[k], μ) < 0 ? -μ : μ
+            new[k] = real(dot(μs[k], μ)) < 0 ? -μ : μ
         end
         ϵ = maximum(norm(new[k] - μs[k]) for k in 1:6)
         μs = new
