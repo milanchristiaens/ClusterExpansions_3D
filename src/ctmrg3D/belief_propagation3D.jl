@@ -42,7 +42,10 @@ function bp_fixed_point(O::AbstractTensorMap; init = :random, init_seed = 1, μ0
         new = similar(μs)
         for k in 1:6
             μ = _bp_contract_except(o, μs, BP_OPP[k])
+            # Only direction of message matters
             μ /= norm(μ)
+            # If new = e^{iφ} old, then s = e^{iφ}
+            # s/|s| is the phase by which the new message differs from the old one.
             s = dot(μs[k], μ)
             μ = abs(s) > 0 ? μ * (conj(s) / abs(s)) : μ     # the phase of μs[k] (for a real PEPO: its sign), so that complex PEPOs converge too
             μ = (1 - damping) * μ + damping * μs[k]

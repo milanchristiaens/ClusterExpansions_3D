@@ -6,7 +6,7 @@ const MODEL_PEPO_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "pepos"))
 
 # kind :ising: H = -J Σ σᶻσᶻ - g J Σ σˣ (ising_operators); observables σᶻ and σˣ.
 # kind :bose_hubbard: H = -t Σ (b†b + h.c.) + U/2 Σ n(n-1) - μ Σ n + δ Σ (b† + b) with at most `cutoff` bosons per site (bose_hubbard_operators); observables n and b
-# (ρ = ⟨n⟩, ρs = |⟨b⟩|²). Its O is real but not cube symmetric (the two legs of a hopping bond carry b† and b), so CTMRG3DOctant cannot run it.
+# (ρ = ⟨n⟩, ρs = |⟨b⟩|²). Its O is real but not cube symmetric (the two legs of a hopping bond carry b† and b), so CTMRG3DOctant cannot run it (for now).
 # kind :xy: hard-core bosons at half filling (μ = 0) written as spins: b† = S⁺, so H = -2t Σ (SˣSˣ + SʸSʸ) + 2δ Σ Sˣ; we rotate the axes (x, y, z) -> (z, x, y),
 # which gives H = -2t Σ (SᶻSᶻ + SˣSˣ) + 2δ Σ Sᶻ (heisenberg_operators): real and cube symmetric. Observables Sᶻ = Re⟨b⟩ and Sˣ = -Im⟨b⟩ (ρs = ⟨Sᶻ⟩² + ⟨Sˣ⟩²; ρ = 1/2).
 # beta_c: our estimate of the true βc (the warm rule starts cold near it, vbPEPS runs both starts close to it): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24 and 32,

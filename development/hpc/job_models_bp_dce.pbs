@@ -11,5 +11,6 @@ export CE_COMPARE_CORES=6
 [ -n "${MODELS:-}" ] && export CE_MODELS=$MODELS
 [ -n "${DCES:-}" ] && export CE_BP_DCES=$DCES
 [ -n "${RUN:-}" ] && export CE_COMPARE_RUN=$RUN
+[ -n "${MAXITER:-}" ] && export CE_BP_MAXITER=$MAXITER
 cd "$REPO"
 julia -t 6 --project=. development/profiling/comparing/models_3D_CE_bp_dce.jl

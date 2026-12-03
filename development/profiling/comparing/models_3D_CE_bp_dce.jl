@@ -24,7 +24,7 @@ const RUN_MODELS = split(get(ENV, "CE_MODELS", "tfim_g2+tfim_g3.5+tfim_g4.5+bh_b
 const DCES = parse.(Int, split(get(ENV, "CE_BP_DCES", "5_6_7_8"), '_'))
 const CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "4"))
 const BP_TOL = 1e-12               # as the BP rows of models_3D_CE_bp_compare.jl
-const BP_MAXITER = 5_000          # a BP that does not converge (possible with a complex PEPO) stops here and is marked "not converged"
+const BP_MAXITER = parse(Int, get(ENV, "CE_BP_MAXITER", "50000"))   # a BP that does not converge stops here and is marked "not converged"
 const INIT_SEED = 1
 # ======================================================================================================================
 
