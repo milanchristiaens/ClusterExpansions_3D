@@ -119,7 +119,7 @@ function main()
             o2 = ising ? x2 : kind == "Sz" ? [hypot(a, b) < ANGLE_MIN_B ? NaN : atand(abs(b), abs(a)) for (a, b) in zip(x1, x2)] : x1
             return o1, o2
         end
-        band = filter(r -> r[:case] in BAND_CASES, rs)
+        band = filter(r -> r[:case] in BAND_CASES && r[:check] == "ok", rs)   # only converged BP
         if !isempty(band)
             βs = sort(unique(num.(getindex.(band, :beta))))
             for (k, p) in enumerate((p1, p2))

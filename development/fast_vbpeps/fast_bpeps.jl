@@ -157,7 +157,7 @@ function bpeps_optimize(
         gradient_tol = 1.0e-6, gradient_maxiter = 20, gradient_krylovdim = 30,
         optimizer_memory = 64, optimizer_tol = 1.0e-5, optimizer_maxiter = 75, optimizer_verbosity = 0,
         state0 = nothing, differentiate_environment::Bool = false, max_seconds = Inf,
-        guard_every::Int = 0, guard_tol = 1.0e-5, guard_jump = 100.0, guard_reset::Bool = true,
+        guard_every::Int = 0, guard_early_every::Int = 10, guard_early_until::Int = 50, guard_tol = 1.0e-5, guard_jump = 100.0, guard_reset::Bool = true,
     )
     t_start = time()
     T = InfinitePEPO(O)
@@ -186,7 +186,8 @@ function bpeps_optimize(
     iters_done = Ref(0)
     last_state = Ref{Any}(nothing)
 
-    # Guard (guard_every > 0): every guard_every iterations, or when the gradient norm jumps above guard_jump times its lowest value so far,
+    # Guard (guard_every > 0): every guard_every iterations (every guard_early_every up to iteration guard_early_until), or when the gradient norm
+    # jumps above guard_jump times its lowest value so far,
     # we compute the cost of the current psi with fresh environments. If it differs more than guard_tol from the cost of the optimization,
     # the environments carried along no longer fit psi: we stop and keep the last state that passed. Otherwise this state is the new last good
     # state and (guard_reset) the optimization continues with the fresh environments.
@@ -220,7 +221,8 @@ function bpeps_optimize(
             ng_min[] = min(ng_min[], ng)
             
             # If guard_every number of iterations or if gradient norm jumps above guard_jump
-            if numiter % guard_every == 0 || (guard_jump > 0 && ng > guard_jump * ng_min[])
+            if numiter % guard_every == 0 || (numiter <= guard_early_until && numiter % guard_early_every == 0) ||
+               (guard_jump > 0 && ng > guard_jump * ng_min[])
                 f_fresh, env2f, env3f = @timeit to "bPEPS: guard (fresh cost)" fresh_environments(x[1])
                 guard_checks[] += 1
                 optimizer_verbosity >= 2 && @info "bPEPS guard at iteration $numiter: f $f, f_fresh $f_fresh, gradient $ng"
@@ -247,6 +249,11 @@ function bpeps_optimize(
     local psi, env2, env3, cost, numfg, normgradhistory
     timed_out = false
     try
+        # the start state is the first last good state (its environments are fresh)
+        if guard_every > 0
+            f0, g0 = counted_costfun((psi_start, env2_0, env3_0))
+            last_good[] = ((psi_start, deepcopy(env2_0), deepcopy(env3_0)), f0, sqrt(PEPSKit.real_inner((psi_start, env2_0, env3_0), g0, g0)))
+        end
         (psi, env2, env3), cost, _, numfg, normgradhistory = @timeit to "bPEPS: LBFGS optimization" optimize(
             counted_costfun, (psi_start, env2_0, env3_0), optimizer_alg;
             inner = PEPSKit.real_inner, retract, (transport!) = bpeps_transport!, (finalize!) = finalize_limited!,

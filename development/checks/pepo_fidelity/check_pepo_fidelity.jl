@@ -29,9 +29,9 @@ const SETTINGS = Dict(
                      (; kind = :evolve, D = 2, dbeta = 0.00125), (; kind = :evolve, D = 3, dbeta = 0.005), (; kind = :evolve, D = 4, dbeta = 0.005),
                      (; kind = :doubling, D = 2, dbeta = 0.005), (; kind = :truncated, D = 2, dbeta = 0.005, D_high = 4)]),
     4.5 => (; betas = sort(vcat(collect(0.05:0.05:0.75), [0.37, 0.38, 0.39])), beta_c = 0.3845,
-            reference = (; kind = :evolve, D = 8, dbeta = 0.00125),
+            reference = (; kind = :evolve, D = 8, dbeta = 0.000625),
             cases = [[(; kind = :evolve, D, dbeta = 0.005) for D in 3:8];
-                     [(; kind = :evolve, D = 3, dbeta = db) for db in (0.01, 0.0025, 0.00125)];
+                     [(; kind = :evolve, D, dbeta = db) for D in (3, 6, 8) for db in (0.01, 0.0025, 0.00125)];   # Δβ ladders
                      (; kind = :doubling, D = 3, dbeta = 0.005); (; kind = :truncated, D = 3, dbeta = 0.005, D_high = 8)]),
 )
 const BP_MAXITER = 5_000
@@ -121,7 +121,8 @@ function _bp_log_lambda(X, Y)
         new = similar(μs)
         Threads.@threads for k in 1:6
             μ = normalize(contract_except(x, yt, μs, OPP[k]))
-            new[k] = real(dot(μs[k], μ)) < 0 ? -μ : μ
+            s = dot(μs[k], μ)
+            new[k] = abs(s) > 0 ? μ * (conj(s) / abs(s)) : μ   # the phase of the old message
         end
         ϵ = maximum(norm(new[k] - μs[k]) for k in 1:6)
         μs = new

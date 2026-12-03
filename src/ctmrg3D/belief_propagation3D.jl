@@ -43,8 +43,8 @@ function bp_fixed_point(O::AbstractTensorMap; init = :random, init_seed = 1, μ0
         for k in 1:6
             μ = _bp_contract_except(o, μs, BP_OPP[k])
             μ /= norm(μ)
-            s = real(dot(μs[k], μ))
-            μ = s < 0 ? -μ : μ
+            s = dot(μs[k], μ)
+            μ = abs(s) > 0 ? μ * (conj(s) / abs(s)) : μ     # the phase of μs[k] (for a real PEPO: its sign), so that complex PEPOs converge too
             μ = (1 - damping) * μ + damping * μs[k]
             new[k] = μ / norm(μ)
         end
