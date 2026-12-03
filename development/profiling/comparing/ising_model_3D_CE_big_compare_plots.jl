@@ -71,9 +71,11 @@ latest_run(rows, suffix) = (runs = unique(r.run for r in rows if endswith(r.run,
 magnetization(r) = hypot(r.m_re, r.m_im)
 flagged(r) = occursin("unphysical", r.check) || occursin("check failed", r.check) || occursin("stopped (no progress)", r.check)   # unphysical f, failed fresh-f check, no progress
 log_not_converged(r) = any(endswith(r.run, k) && any(b -> isapprox(b, r.β), v) for (k, v) in LOG_NOT_CONVERGED)
+# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
+open_marker(r) = r.algorithm == "vbPEPS" && r.timed_out && !flagged(r) && isnan(r.eps)
 # a cross: flagged, or not converged with ϵ (CTMRG3D) or the gradient (vbPEPS) above CROSS_EPS_CTMRG / CROSS_GRAD_VBPEPS (or not known)
 not_converged(r) = flagged(r) || log_not_converged(r) ||
-                   (r.converged !== true && !(r.eps <= (r.algorithm == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG)))
+                   (!open_marker(r) && r.converged !== true && !(r.eps <= (r.algorithm == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG)))
 
 # The rows of every curve inside BETA_RANGE, sorted by β, with the dimensions (and the CE PEPO, if it is not the exact one) in the label
 function load_series(rows_all)
@@ -134,8 +136,15 @@ function make_figure(spec, data, βs)
             scatter!(p_m, b[idx], m[idx]; color = s.color, markershape = :xcross, markersize = CROSS_SIZE, markerstrokewidth = CROSS_STROKE, label = "")
             scatter!(p_d, b[idx], d[idx]; color = s.color, markershape = :xcross, markersize = CROSS_SIZE, markerstrokewidth = CROSS_STROKE, label = "")
         end
+        idx = findall(r -> open_marker(r) && !not_converged(r), s.rows)
+        if !isempty(idx)
+            scatter!(p_m, b[idx], m[idx]; markershape = :circle, markercolor = :white, markerstrokecolor = s.color, markersize = CROSS_SIZE, label = "")
+            scatter!(p_d, b[idx], d[idx]; markershape = :circle, markercolor = :white, markerstrokecolor = s.color, markersize = CROSS_SIZE, label = "")
+        end
     end
     n_curves > 0 && scatter!(p_d, Float64[], Float64[]; color = :gray, markershape = :xcross, markersize = CROSS_SIZE, markerstrokewidth = CROSS_STROKE, label = "not converged, timed out or unphysical f")
+    n_curves > 0 && scatter!(p_d, Float64[], Float64[]; markershape = :circle, markercolor = :white, markerstrokecolor = :gray, markersize = CROSS_SIZE,
+                             label = "vbPEPS timed out, fresh check passed")
 
     vline!(p_m, [βc_ising]; color = :gray, linestyle = :dot, label = "")
     vline!(p_d, [βc_ising]; color = :gray, linestyle = :dot, label = "")

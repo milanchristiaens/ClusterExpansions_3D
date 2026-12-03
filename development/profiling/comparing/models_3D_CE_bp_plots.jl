@@ -41,9 +41,13 @@ function read_csv(path)
 end
 num(s) = isempty(s) ? NaN : parse(Float64, s)
 
+# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
+open_marker(r) = r[:algorithm] == "vbPEPS" && occursin("timed out", r[:check]) && !occursin("check failed", r[:check]) && isnan(num(r[:eps_last]))
+
 function crossed(r)
     c = r[:check]
     (occursin("check failed", c) || occursin("unphysical", c) || occursin("stopped (no progress)", c)) && return true
+    open_marker(r) && return false
     (r[:algorithm] == "BP" || r[:converged] == "true") && return false
     ϵ = num(r[:eps_last])
     return !(ϵ <= (r[:algorithm] == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG))
@@ -143,6 +147,9 @@ function main()
             plot!(p2, β, o2; color = get(COLORS, case, :black), label = case * dims, style...)
             bad = findall(crossed, c)
             isempty(bad) || scatter!(p1, β[bad], o1[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
+            open = findall(open_marker, c)
+            isempty(open) || scatter!(p1, β[open], o1[open]; markershape = :circle, markercolor = :white, markerstrokecolor = get(COLORS, case, :black),
+                                      markersize = 5, label = "")
         end
         βc = haskey(MODELS, model) ? model_settings(model).beta_c : nothing
         if βc !== nothing
