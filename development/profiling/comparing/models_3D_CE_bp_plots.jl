@@ -1,6 +1,7 @@
 # Plots of the BP comparison (models_3D_CE_bp_compare.jl): per model the order parameter (|⟨σᶻ⟩| or ρs = |⟨b⟩|²) and a second panel (⟨σˣ⟩, ρ = ⟨n⟩, or
 # for bh_b the direction of ⟨b⟩) against β, one curve per case (CTMRG3D, vbPEPS; the newest run of a case gives its dims, and per β we take the newest
 # row with those dims), BP dashed, the estimate of βc, and for the transverse-field Ising model the QMC reference (0 below βc, L → ∞ above it).
+# BP at larger D_CE (models_3D_CE_bp_dce.jl): a band over BAND_CASES and a line for the last of them.
 
 ENV["GKSwstype"] = "nul"
 
@@ -29,6 +30,7 @@ const CROSS_GRAD_VBPEPS = 1.0e-4
 const QMC_L_MIN = 16
 const QMC_MARGIN = 0.005
 const ANGLE_MIN_B = 0.02               # bh_b: no direction where |⟨b⟩| is smaller than this
+const BAND_CASES = ["bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]   # BP at larger D_CE: the spread over these as a band, the last one as a line
 # ======================================================================================================================
 
 function read_csv(path)
@@ -106,15 +108,37 @@ function main()
         p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :topleft)
         p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
                   title = model, legend = false)
-        for case in sort(unique(r[:case] for r in rs))
-            c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
-            β = num.(getindex.(c, :beta))
+        # the two plotted quantities of a set of rows
+        function quantities(c)
             x1, x2 = num.(getindex.(c, :obs1)), num.(getindex.(c, :obs2))
             o1 = ising ? abs.(x1) : kind == "Sz" ? x1 .^ 2 .+ x2 .^ 2 : abs2.(x2)
             o2 = ising ? x2 : kind == "Sz" ? [hypot(a, b) < ANGLE_MIN_B ? NaN : atand(abs(b), abs(a)) for (a, b) in zip(x1, x2)] : x1
+            return o1, o2
+        end
+        band = filter(r -> r[:case] in BAND_CASES, rs)
+        if !isempty(band)
+            βs = sort(unique(num.(getindex.(band, :beta))))
+            for (k, p) in enumerate((p1, p2))
+                vals = [quantities(filter(r -> num(r[:beta]) == β, band))[k] for β in βs]
+                ok = [filter(!isnan, v) for v in vals]
+                lo, hi = [isempty(v) ? NaN : minimum(v) for v in ok], [isempty(v) ? NaN : maximum(v) for v in ok]
+                plot!(p, βs, hi; fillrange = lo, fillalpha = 0.25, linealpha = 0, color = :gray, label = "BP, D_CE $(BAND_CASES[1][7:end])–$(BAND_CASES[end][7:end]) (spread)")
+            end
+            c = sort(filter(r -> r[:case] == BAND_CASES[end], band); by = r -> num(r[:beta]))
+            if !isempty(c)
+                o1, o2 = quantities(c)
+                plot!(p1, num.(getindex.(c, :beta)), o1; color = :black, linestyle = :dashdot, label = "BP, D_CE $(c[1][:D_CE])")
+                plot!(p2, num.(getindex.(c, :beta)), o2; color = :black, linestyle = :dashdot, label = "")
+            end
+        end
+        for case in sort(unique(r[:case] for r in rs))
+            case in BAND_CASES && continue
+            c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
+            β = num.(getindex.(c, :beta))
+            o1, o2 = quantities(c)
             style = case == "bp" ? (; linestyle = :dash, marker = :none) : (; marker = :circle, markersize = 3)
-            # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend
-            dims = case == "bp" ? "" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
+            # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend; BP its D_CE
+            dims = case == "bp" ? " (D_CE $(c[1][:D_CE]))" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
             plot!(p1, β, o1; color = get(COLORS, case, :black), label = case * dims, style...)
             plot!(p2, β, o2; color = get(COLORS, case, :black), label = case * dims, style...)
             bad = findall(crossed, c)

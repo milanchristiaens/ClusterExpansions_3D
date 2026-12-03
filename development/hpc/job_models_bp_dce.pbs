@@ -1,0 +1,15 @@
+#!/bin/bash
+# Runs models_3D_CE_bp_dce.jl: BP of the models with PEPOs at D_CE 5–8 (all β), appended to models_3D_CE_results.csv.
+#PBS -A starting_2026_079
+#PBS -N models_bp_dce
+#PBS -l nodes=1:ppn=6
+#PBS -l walltime=08:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+export CE_COMPARE_CORES=6
+[ -n "${MODELS:-}" ] && export CE_MODELS=$MODELS
+[ -n "${DCES:-}" ] && export CE_BP_DCES=$DCES
+[ -n "${RUN:-}" ] && export CE_COMPARE_RUN=$RUN
+cd "$REPO"
+julia -t 6 --project=. development/profiling/comparing/models_3D_CE_bp_dce.jl

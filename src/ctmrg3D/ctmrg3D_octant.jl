@@ -203,6 +203,7 @@ function _octant_rho_dense(M, e, a, o; chunk = 128)
     return Symmetric((ρ + transpose(ρ)) / 2)
 end
 
+# This struct wraps ρ_F / s so that KrylovKit can apply it to vectors.
 # ρ_F / s as an operator of KrylovKit (s: a scale, so that the tolerance of block Lanczos is relative to the largest eigenvalue).
 # rho is the dense ρ_F, or nothing for the linear map X·M·Xᵀ. For a block we do one product for all its vectors.
 struct _OctantRho{T, TM, TR}
@@ -213,9 +214,16 @@ struct _OctantRho{T, TM, TR}
     rho::TR
     s::T
 end
+
+# computes the block product ρ_F·V and divides it by the scale s
 _octant_apply(op::_OctantRho, V::AbstractMatrix) = (op.rho === nothing ? _octant_rhoV(V, op.M, op.e, op.a, op.o) : op.rho * V) ./ op.s
+
+# makes op(x) callable on a single vector
 (op::_OctantRho)(x::AbstractVector) = vec(_octant_apply(op, reshape(x, :, 1)))
+
+# the interface for a block of vectors
 function KrylovKit.apply(op::_OctantRho, b::KrylovKit.Block)
+    # .vec is a list of b vectors; reduce(hcat, …) stacks them into an F×b matrix.
     Y = _octant_apply(op, reduce(hcat, b.vec))
     return KrylovKit.Block([Y[:, j] for j in axes(Y, 2)])
 end
@@ -225,7 +233,7 @@ end
 #   :block_lanczos        block Lanczos of KrylovKit on the same linear map (block nkeep + oversample, Krylov dimension three blocks)
 #   :dense_block_lanczos  ρ_F built once as a dense matrix (_octant_rho_dense), then the same block Lanczos
 #   :dense_eigen          ρ_F built once as a dense matrix, then the top nkeep + oversample eigenpairs of LAPACK
-# All start from the P_c of the previous step (warm start). Returns (U, λ, WU): U (F × k) orthonormal, λ the eigenvalues (descending),
+# All start from the P_c of the previous step (warm start, except :dense_eigen). Returns (U, λ, WU): U (F × k) orthonormal, λ the eigenvalues (descending),
 # WU = Qᵀ·U (F² × k), where k = nkeep moved by the gap cut (_gap_cut; with nkeep + oversample values we can also see the gap above nkeep).
 function _octant_top_eigvecs(env::CTMRG3DOctant, B, nkeep)
     e, a, o = env.e, env.a, env.o
@@ -243,38 +251,52 @@ function _octant_top_eigvecs(env::CTMRG3DOctant, B, nkeep)
         end
         V = Matrix(qr(V).Q)
     end
+    # If b = F, a single product already gives the exact answer, so building a dense ρ_F first would be pointless.
     solver = b == F ? :subspace : env.eigensolver
     if solver === :subspace
         local λ, Vk
         for it in 1:env.subspace_maxiter
+            # the 3 main steps:
             Y = @timeit to "octant: ρ_F·V" _octant_rhoV(V, M, e, a, o)
             H = Symmetric(V' * Y)
             ev = eigen(H)
+
             order = sortperm(ev.values; rev = true)
             λ, S = ev.values[order], ev.vectors[:, order]
-            Vk = V * S                                 # the Ritz vectors of this V (also when the last iteration does not converge)
-            b == F && break
+            Vk = V * S                                 # the Ritz vectors of this V (also when the last iteration after subspace_maxiter does not converge)
+            b == F && break                            # exact result
+            
+            # Residual block
             R = Y * S[:, 1:nkeep] - V * S[:, 1:nkeep] * Diagonal(λ[1:nkeep])
             res = maximum(norm(R[:, k]) for k in 1:nkeep) / max(abs(λ[1]), eps(T))
+            
             env.verbosity > 2 && @info "octant subspace iteration $it: residual $res"
             res < env.subspace_tol && break
-            V = Matrix(qr(Y * S).Q)                    # one power step (Y·S spans ρ_F·V)
+            V = Matrix(qr(Y * S).Q)                    # one power step (Y·S spans ρ_F·V), S is needed for making QR better behaved (VS = Ritz vectors)
         end
         margin = b == F ? 0 : 1                        # on the full space all values are exact, otherwise the last Ritz value is not trusted
     else
         ρ = solver === :block_lanczos ? nothing : @timeit to "octant: dense ρ_F" _octant_rho_dense(M, e, a, o)
         if solver === :dense_eigen
+            # Use LAPACK to find only b largest eigenpairs
             ev = @timeit to "octant: dense eigen" eigen(ρ, (F - b + 1):F)
             order = sortperm(ev.values; rev = true)
             λ, Vk = ev.values[order], ev.vectors[:, order]
             margin = 0
+        
+        # (Dense) Krylov/BlockLanczos
         else
+            # calculate estimate largest eigenvalue
             Y0 = ρ === nothing ? _octant_rhoV(V, M, e, a, o) : ρ * V
             s = maximum(norm(Y0[:, j]) for j in axes(Y0, 2))
+            # rho is the dense ρ_F, or nothing for non dense ρ_F * V
             op = _OctantRho(M, e, a, o, ρ, s)
+            # Define Lanczos algorithm with 3 blocks. (the tolerance is relative to λ_max)
             alg = BlockLanczos(; krylovdim = 3 * b, maxiter = env.subspace_maxiter, tol = env.subspace_tol, verbosity = 0)
             vals, vecs, info = @timeit to "octant: block Lanczos" eigsolve(op, KrylovKit.Block([V[:, j] for j in 1:b]), b, :LR, alg)
+            
             env.verbosity > 2 && @info "octant block Lanczos: $(info.converged) of $b converged, $(info.numops) products"
+            # Undo the scaling
             λ, Vk = s .* vals, reduce(hcat, vecs)
             margin = 1
         end
@@ -282,7 +304,11 @@ function _octant_top_eigvecs(env::CTMRG3DOctant, B, nkeep)
     # the gap cut
     k = _gap_cut(λ, nkeep; window = env.trunc_window, rtol = env.trunc_rtol, margin)
     k != nkeep && env.verbosity > 0 && @info "octant: the cut of P_c at $nkeep splits a near-degenerate group (λ ratio $(round(λ[nkeep + 1] / λ[nkeep]; sigdigits = 4))); keeping $k"
+    # Define the new projector with k first eigenvectors
     U = Vk[:, 1:k]
+    
+    # This tensor WU is calculated here because it is needed for building P_F (if sigma weigthed projector) and for renormalization of C
+    # It is handy to calculate here already
     WU = @timeit to "octant: Qᵀ·P_c (for C')" _octant_QtV(U, B, e, a, o)
     return U, λ[1:k], WU
 end
@@ -301,33 +327,46 @@ function _octant_edge(e, a, o, Pc)
     return reshape(Et, χn, χn, p * D, p * D)
 end
 
-# P_f from the enlarged edge: the Gram matrix on one face leg, with the other legs glued to a copy, averaged over the two face legs.
+# P_f from the enlarged edge: the Gram matrix on one face leg, with the other legs glued to a copy, averaged over the two face (blue and red) legs.
 # weighted = true (:sigma_weighted): the two corner legs get σ = c′·c′ᵀ (the new corner, unfolded on one leg) between bra and ket; lead = true (:lead_weighted):
 # both corner legs are closed with the leading eigenvector v₁ of σ (the limit of σ^p for large p), so the edge becomes a matrix in the two face legs.
 # Top nkeep eigenvectors, moved by the gap cut.
 function _octant_face_projector_edge(e, a, o, Pc, WP, nkeep; weighted = true, lead = false, window = 4, rtol = 1e-3, verbosity = 0)
     F, χn = size(Pc)
     if weighted
+        # WP = WU = Qᵀ·P_c
         W3 = reshape(WP, F, F, χn)
+        # Constructing C' as a matrix:
         @tensor cn[i, j, k] := W3[y, z, i] * Pc[y, j] * Pc[z, k]
         cm = reshape(cn, χn, :)
+        # Calculating eigenvalues of σ = c′·c′ᵀ
         ev = eigen(Symmetric(cm * transpose(cm)))
         if lead
             v1 = ev.vectors[:, argmax(ev.values)]
             S = v1 * transpose(v1)
         else
+            # S will be appplied on both bra and ket, therefore we need sqrt, we also normalize (λ/λ_max) to make it numerically more secure
+            # THis normalization factor doesn't matter in end (see further)
             S = ev.vectors * Diagonal(sqrt.(max.(ev.values, 0) ./ maximum(ev.values))) * transpose(ev.vectors)
         end
+    # if unweigthed: S = identity
     else
         S = Matrix{eltype(Pc)}(I, χn, χn)
     end
+    # Enlarged edge
     Et = _octant_edge(e, a, o, Pc)
+    # Apply S on two corner legs of single enlarged edge
     @tensor Ew[i, j, k, l] := S[i, i2] * S[j, j2] * Et[i2, j2, k, l]
     n = size(Ew, 3)
+    # Now we reshape these enlarged edge intwo two possible matrices (one of two face legs blue+red as row, all rest as columns)
     Mk = reshape(permutedims(Ew, (3, 1, 2, 4)), n, :)
     Ml = reshape(permutedims(Ew, (4, 1, 2, 3)), n, :)
+    # Calculate both Gramm matrices
     Gk, Gl = Mk * transpose(Mk), Ml * transpose(Ml)
+    # Here we normalize first and then average the Gram matrices (in end rhoF-f should have Tr = 1)
     ρf = Symmetric((Gk / tr(Gk) + Gl / tr(Gl)) / 2)
+    
+    # Perform eigenvalue decomposition to find P_F
     evf = eigen(ρf)
     order = sortperm(evf.values; rev = true)
     μ = max.(evf.values[order], 0)
