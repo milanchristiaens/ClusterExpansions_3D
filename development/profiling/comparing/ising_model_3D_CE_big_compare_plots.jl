@@ -164,8 +164,7 @@ function main()
     for spec in FIGURES
         missing_keys = [k for k in spec.series if !haskey(data, k)]
         isempty(missing_keys) || @info "Figure $(spec.file): no data for $(join(missing_keys, ", ")), left out of this figure"
-        savefig(make_figure(spec, data, βs), joinpath(OUT_DIR, spec.file * ".png"))
-        @info "Plot saved: $(joinpath(OUT_DIR, spec.file * ".png"))"
+        @info "Plot saved: $(save_figure(make_figure(spec, data, βs), joinpath(OUT_DIR, spec.file * ".png")))"
     end
     return nothing
 end

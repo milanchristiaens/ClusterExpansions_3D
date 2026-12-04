@@ -1,0 +1,15 @@
+#!/bin/bash
+# Runs check_vbpeps_fresh_env.jl (environment development/fast_vbpeps): one vbPEPS point of the model comparison again, then f with other environments.
+# Needs the model PEPO files with the vbPEPS tensors. MODEL and BETA choose the point (default tfim_g4.5, 0.55).
+#PBS -A starting_2026_079
+#PBS -N check_fresh_env
+#PBS -l nodes=1:ppn=4
+#PBS -l walltime=04:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+export OPENBLAS_NUM_THREADS=1
+[ -n "${MODEL:-}" ] && export CE_CHECK_MODEL=$MODEL
+[ -n "${BETA:-}" ] && export CE_CHECK_BETA=$BETA
+cd "$REPO"
+julia -t 4 --project=development/fast_vbpeps development/checks/vbpeps/check_vbpeps_fresh_env.jl

@@ -17,6 +17,7 @@ if IN_FAST_ENV
 else
     using Plots
     using Plots.PlotMeasures
+    include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 end
 
 #   pepo_files.jl:  load_bpeps_tensors, unpack_tensor (the PEPO file of stage 1)
@@ -171,8 +172,7 @@ function make_plot(rows, outdir)
                bottom_margin = 22mm, left_margin = 10mm,
                plot_title = "fast vbPEPS: dense against block-Krylov per CTMRG step, β = $(rows[1].β), g = $g, C4v CTMRG, $(rows[1].steps) timed steps per set")
     file = joinpath(outdir, "decompositions_times.png")
-    savefig(plt, file)
-    @info "Plot saved: $file"
+    @info "Plot saved: $(save_figure(plt, file))"
     return nothing
 end
 

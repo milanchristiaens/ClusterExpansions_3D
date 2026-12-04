@@ -6,7 +6,7 @@ set -euo pipefail
 
 # ---------------- settings ----------------
 # Equal budgets: every method gets the dims that use about its 64 core hours for the 10 β of a model. PARTS chooses which groups we submit;
-# PARTS, SVD_CASES, RUN and the bh_a settings can also be given on the command line (PARTS="svd vbpeps" bash submit_models.sh).
+# PARTS, SVD_CASES, VBPEPS_CASE, RUN and the bh_a settings can also be given on the command line (PARTS="svd vbpeps" bash submit_models.sh).
 PARTS=${PARTS:-"svd octant vbpeps bh_a"}       # svd, octant (all three variants), lead (octantleadweighted only), vbpeps, bh_a, high
 CORES=4                                        # an octant case that runs out of memory goes again on 5 cores
 WALLTIME=18:00:00                              # 64 core hours on 4 cores = 16 h, plus compilation
@@ -31,6 +31,10 @@ OCTVB_EXTRA=",BETAS=octvb,BUDGET_S=$(( 12 * 64 * 3600 / 10 / CORES ))"
 OCTANT_MAXITER=1000
 OCTVB_WALLTIME=24:00:00
 WALLTIME_VBPEPS=30:00:00
+VBPEPS_CASE=${VBPEPS_CASE:-vbpeps_cold}           # vbpeps_guard: the same with the guard of FastBpeps.bpeps_optimize
+# vbpeps: the β "octvb" with the budget per β of the main runs (bh_b has 13 β)
+VBPEPS_BOUNDARY_MAXITER=100                   # as the runs of 2 Dec (300 gave no gain near βc and was 2.8 × slower)
+VBPEPS_EXTRA=",BETAS=octvb,BUDGET_PER_BETA_S=$(( 64 * 3600 / 10 / CORES )),CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER"
 # high: the betas_high of every model (model_pepos.jl) for all cases at the dims of their main runs, with the same budget per β (64 core hours / 10 β)
 SVDCLASS_DIMS=16_5_3                           # svdclass_P0 of these models ran at (16,5,3)
 HIGH_WALLTIME=06:00:00
@@ -62,8 +66,8 @@ for part in $PARTS; do
                 EXTRA=""; ITER="" ;;
         bh_a)   IFS=: read -r m dims cases <<< "$BH_A"; submit_ctmrg "$m" "$dims" "$cases" "$BH_A_CORES" "$BH_A_WALLTIME" ;;
         vbpeps) for m in $MODELS; do
-                    qsub $DEP -N "v_$m" -l nodes=1:ppn=$CORES -l walltime=$WALLTIME_VBPEPS \
-                        -v "MODEL=$m,DIMS=$VBPEPS_DIMS,CASE=vbpeps_cold,CORES=$CORES,RUN=${RUN}_$m$OCTVB_EXTRA" development/hpc/job_models_vbpeps.pbs
+                    qsub $DEP -N "v_${m}_${VBPEPS_CASE#vbpeps_}" -l nodes=1:ppn=$CORES -l walltime=$WALLTIME_VBPEPS \
+                        -v "MODEL=$m,DIMS=$VBPEPS_DIMS,CASE=$VBPEPS_CASE,CORES=$CORES,RUN=${RUN}_$m$VBPEPS_EXTRA" development/hpc/job_models_vbpeps.pbs
                 done ;;
         high)   high_extra $CORES
                 for m in $MODELS; do

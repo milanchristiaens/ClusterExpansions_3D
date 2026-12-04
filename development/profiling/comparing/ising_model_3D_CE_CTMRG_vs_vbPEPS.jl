@@ -120,8 +120,7 @@ function make_figure(rows, specs, outdir)
         "CTMRG3D (blue, circles) against vbPEPS (red, diamonds); dashed = warm start (cross = timed out or not converged; dotted gray = βc)";
         height = 620, titlefontsize = 10)
     file = joinpath(outdir, "compare_algorithms_magnetization.png")
-    savefig(plt, file)
-    @info "Plot saved: $file"
+    @info "Plot saved: $(save_figure(plt, file))"
     return nothing
 end
 

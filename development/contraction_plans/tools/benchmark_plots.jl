@@ -3,6 +3,7 @@
 
 using Plots
 using Plots.PlotMeasures # for `mm`, used for plot margins
+include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 
 # ======================================================================================================================
 # Where the data of a script goes: data/contraction_plans/<script name>/<run>/
@@ -451,8 +452,7 @@ function make_all_benchmark_plots(rows, outdir)
                 @info "Plot $file not made: no data for it in this run"
                 continue
             end
-            savefig(plt, joinpath(outdir, file))
-            @info "Plot saved: $(joinpath(outdir, file))"
+            @info "Plot saved: $(save_figure(plt, joinpath(outdir, file)))"
         catch err
             @error "Plot $file failed, the data is in results.csv (set RUN_DIR to retry)" exception = (err, catch_backtrace())
         end

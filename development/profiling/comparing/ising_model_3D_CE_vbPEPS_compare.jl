@@ -372,14 +372,14 @@ function make_magnetization_figure(rows, outdir, spread_specs)
     p_dev = plot_spread(rows, spread_specs; exclude_cases = SPREAD_EXCLUDE_CASES, exclude_flagged = SPREAD_EXCLUDE_FLAGGED, exclude_timed_out = SPREAD_EXCLUDE_TIMED_OUT,
         outlier_tol = SPREAD_OUTLIER_TOL)
     plt = compare_figure([plot_magnetization(rows), p_dev], figure_title(rows))   # without p_dev (nothing) when no β has two cases
-    savefig(plt, joinpath(outdir, "compare_vbpeps_magnetization.png"))
+    save_figure(plt, joinpath(outdir, "compare_vbpeps_magnetization.png"))
     return nothing
 end
 
 # Figure 2: time per observation (left) and cost f (right)
 function make_cost_time_figure(rows, outdir)
     plt = compare_figure([plot_time(rows), plot_cost(rows)], figure_title(rows))
-    savefig(plt, joinpath(outdir, "compare_vbpeps_cost_time.png"))
+    save_figure(plt, joinpath(outdir, "compare_vbpeps_cost_time.png"))
     return nothing
 end
 

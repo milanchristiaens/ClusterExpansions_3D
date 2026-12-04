@@ -73,9 +73,9 @@ function main()
         end
         vline!(p_m, [βc_ising]; color = :gray, linestyle = :dot, label = "")
         vline!(p_d, [βc_ising]; color = :gray, linestyle = :dot, label = "")
-        savefig(compare_figure([p_m, p_d], "bond-dimension scan, $method, exact PEPO, warm start (cold near βc); cross = not converged"; height = 520),
+        out = save_figure(compare_figure([p_m, p_d], "bond-dimension scan, $method, exact PEPO, warm start (cold near βc); cross = not converged"; height = 520),
                 joinpath(OUT_DIR, "scan_$method.png"))
-        @info "Plot saved: $(joinpath(OUT_DIR, "scan_$method.png"))"
+        @info "Plot saved: $out"
     end
     return nothing
 end

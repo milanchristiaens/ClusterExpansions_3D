@@ -3,11 +3,13 @@
 # row with those dims), BP dashed, the estimate of βc, and for the transverse-field Ising model the QMC reference (0 below βc, L → ∞ above it).
 # BP at larger D_CE (models_3D_CE_bp_dce.jl): a band over BAND_CASES and a line for the largest D_CE present.
 # The x axis is compressed above the observation β of a model (marked with //): the betas_high get XBREAK_SHARE of its width.
+# The old vbPEPS (start after 20 power steps, no fresh check; run OLD_VBPEPS_RUN) is drawn as its own case for comparison.
 
 ENV["GKSwstype"] = "nul"
 
 using Plots
 using Printf
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))   # beta_c of the models
 
@@ -19,7 +21,7 @@ const QMC_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "referenc
 const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "models_bp_plots"))
 const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson, "svdclass_P0" => :darkorange,
                     "octantunweighted" => :olive, "octantsigmaweighted" => :teal, "octantleadweighted" => :purple,
-                    "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown)
+                    "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown, "vbpeps_guard" => :darkred, "vbpeps_k20" => :gray40)
 const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
 const CASE_DIMS = Dict("octantleadweighted" => ("17", "5"))   # (χenv, χpeps) we plot for these cases instead of the dims of their newest run
 # runs from this run name on replace the older runs of these cases completely (other β); a case without such a run keeps its older rows
@@ -33,6 +35,8 @@ const QMC_MARGIN = 0.005
 const ANGLE_MIN_B = 0.02               # bh_b: no direction where |⟨b⟩| is smaller than this
 const BAND_CASES = ["bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]   # BP at larger D_CE: the spread over these as a band, the largest D_CE present as a line
 const XBREAK_SHARE = 0.2               # share of the x axis for the betas_high (beyond the break)
+# the vbpeps_cold rows of this run (prefix of the run name) become the case vbpeps_k20: the old vbPEPS, (16,5,3), start after 20 power steps, no fresh check
+const OLD_VBPEPS_RUN = "20261128_1725"
 # ======================================================================================================================
 
 function read_csv(path)
@@ -43,8 +47,9 @@ function read_csv(path)
 end
 num(s) = isempty(s) ? NaN : parse(Float64, s)
 
-# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
-open_marker(r) = r[:algorithm] == "vbPEPS" && occursin("timed out", r[:check]) && !occursin("check failed", r[:check]) && isnan(num(r[:eps_last]))
+# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker (rows without a fresh check, as vbpeps_k20, get a cross)
+open_marker(r) = r[:algorithm] == "vbPEPS" && occursin("timed out", r[:check]) && occursin("Δf", r[:check]) && !occursin("check failed", r[:check]) &&
+                 isnan(num(r[:eps_last]))
 
 function crossed(r)
     c = r[:check]
@@ -133,6 +138,9 @@ end
 
 function main()
     rows = filter(r -> !(r[:case] in HIDE_CASES), read_csv(RESULTS_FILE))
+    for r in rows
+        r[:case] == "vbpeps_cold" && startswith(r[:run], OLD_VBPEPS_RUN) && (r[:case] = SubString("vbpeps_k20"))
+    end
     mkpath(OUT_DIR)
     for model in sort(unique(r[:model] for r in rows))
         rs = newest(filter(r -> r[:model] == model && isfinite(num(r[:obs1])), rows))
@@ -177,16 +185,20 @@ function main()
             c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
             β = X.f.(num.(getindex.(c, :beta)))
             o1, o2 = quantities(c)
-            style = case == "bp" ? (; linestyle = :dash, marker = :none) : (; marker = :circle, markersize = 3)
+            style = case == "bp" ? (; linestyle = :dash, marker = :none) : case == "vbpeps_k20" ? (; linestyle = :dot, marker = :utriangle, markersize = 3) :
+                    (; marker = :circle, markersize = 3)
             # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend; BP its D_CE
             dims = case == "bp" ? " (D_CE $(c[1][:D_CE]))" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
             plot!(p1, cut_at(X.xbreak, β, o1)...; color = get(COLORS, case, :black), label = case * dims, style...)
             plot!(p2, cut_at(X.xbreak, β, o2)...; color = get(COLORS, case, :black), label = case * dims, style...)
+            # crosses and open markers in both panels
             bad = findall(crossed, c)
-            isempty(bad) || scatter!(p1, β[bad], o1[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
             open = findall(open_marker, c)
-            isempty(open) || scatter!(p1, β[open], o1[open]; markershape = :circle, markercolor = :white, markerstrokecolor = get(COLORS, case, :black),
-                                      markersize = 5, label = "")
+            for (p, o) in ((p1, o1), (p2, o2))
+                isempty(bad) || scatter!(p, β[bad], o[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
+                isempty(open) || scatter!(p, β[open], o[open]; markershape = :circle, markercolor = :white, markerstrokecolor = get(COLORS, case, :black),
+                                          markersize = 5, label = "")
+            end
         end
         βc = haskey(MODELS, model) ? model_settings(model).beta_c : nothing
         if βc !== nothing
@@ -212,8 +224,7 @@ function main()
             end
         end
         plt = plot(p1, p2; layout = (1, 2), size = (1400, 520), margin = 5Plots.mm)
-        savefig(plt, joinpath(OUT_DIR, "$model.png"))
-        @info "Plot saved: $(joinpath(OUT_DIR, "$model.png"))"
+        @info "Plot saved: $(save_figure(plt, joinpath(OUT_DIR, "$model.png")))"
     end
     return nothing
 end

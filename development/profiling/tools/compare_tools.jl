@@ -6,6 +6,7 @@
 # This logger passes every message on to the logger we had and then flushes both streams (installed when this file is included).
 import Logging
 import FileWatching
+include(joinpath(@__DIR__, "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 struct FlushingLogger <: Logging.AbstractLogger
     inner::Logging.AbstractLogger
 end

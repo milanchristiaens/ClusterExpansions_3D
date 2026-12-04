@@ -18,6 +18,7 @@ export CE_COMPARE_IMPL=betterpepskit
 [ -n "${RUN:-}" ] && export CE_COMPARE_RUN=$RUN
 [ -n "${BETAS:-}" ] && export CE_COMPARE_BETAS=$BETAS
 [ -n "${BUDGET_S:-}" ] && export CE_COMPARE_BUDGET_S=$BUDGET_S
+[ -n "${BUDGET_PER_BETA_S:-}" ] && export CE_COMPARE_BUDGET_PER_BETA_S=$BUDGET_PER_BETA_S
 HEAP_HINT_MIB=$(awk -v c=$JULIA_THREADS 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.6 }')
 cd "$REPO"
 julia -t $JULIA_THREADS --heap-size-hint=${HEAP_HINT_MIB}M --project=development/fast_vbpeps development/profiling/comparing/models_3D_CE_vbpeps_compare.jl

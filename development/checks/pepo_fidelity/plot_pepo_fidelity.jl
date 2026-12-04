@@ -6,6 +6,7 @@
 ENV["GKSwstype"] = "nul"
 
 using Plots
+include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 
 const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_fidelity", "results.csv"))
 const OUT_DIR = dirname(RESULTS_FILE)
@@ -83,12 +84,12 @@ function main()
         newest = maximum(getindex.(rg, :run))
         rg = filter(r -> r[:run] == newest, rg)
         path = joinpath(OUT_DIR, "pepo_fidelity_g$(g).png")
-        savefig(plot_infidelity(g, rg, newest), path)
+        path = save_figure(plot_infidelity(g, rg, newest), path)
         println("saved $path")
         pd = plot_dbeta_differences(g, rg, newest)
         pd === nothing && continue
         path = joinpath(OUT_DIR, "pepo_fidelity_dbeta_g$(g).png")
-        savefig(pd, path)
+        path = save_figure(pd, path)
         println("saved $path")
     end
 end

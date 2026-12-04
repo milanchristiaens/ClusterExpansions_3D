@@ -28,7 +28,7 @@ include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
 
 # ======================================================================================================================
-# Settings (a Hortense job passes CE_MODEL, CE_COMPARE_DIMS, CE_COMPARE_CASES, CE_COMPARE_RUN, CE_COMPARE_BETAS, CE_COMPARE_MAXITER, CE_COMPARE_BUDGET_S,
+# Settings (a Hortense job passes CE_MODEL, CE_COMPARE_DIMS, CE_COMPARE_CASES, CE_COMPARE_RUN, CE_COMPARE_BETAS, CE_COMPARE_MAXITER, CE_COMPARE_BUDGET_S or CE_COMPARE_BUDGET_PER_BETA_S,
 # CE_COMPARE_CORES, CE_COMPARE_IMPL)
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_MODEL", "tfim_g2")
@@ -39,7 +39,9 @@ const chienv, chipeps, D_CE = compare_dims((16, 5, MS.D_CE))
 D_CE == MS.D_CE || error("D_CE = $D_CE of the dims is not the D_CE $(MS.D_CE) of the model $MODEL")
 const β_obs = env_override("CE_COMPARE_BETAS", s -> job_betas(MS, s), MS.betas)   # "high", "octvb" or a list (job_betas in model_pepos.jl)
 const CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "4"))
-const RUN_BUDGET_S = env_override("CE_COMPARE_BUDGET_S", s -> parse(Float64, s), 64 * 3600.0 / CORES)   # 64 core hours per case
+# 64 core hours per case; CE_COMPARE_BUDGET_PER_BETA_S gives the budget per β instead (times the number of β)
+const RUN_BUDGET_S = haskey(ENV, "CE_COMPARE_BUDGET_PER_BETA_S") ? parse(Float64, ENV["CE_COMPARE_BUDGET_PER_BETA_S"]) * length(β_obs) :
+                     env_override("CE_COMPARE_BUDGET_S", s -> parse(Float64, s), 64 * 3600.0 / CORES)
 const MAX_OBS_FACTOR = 1.2
 const MAX_SECONDS_OBS = MAX_OBS_FACTOR * RUN_BUDGET_S / length(β_obs)
 const MIN_OBS_FACTOR = 0.5

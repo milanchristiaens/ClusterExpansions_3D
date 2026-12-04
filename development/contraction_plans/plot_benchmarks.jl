@@ -58,7 +58,7 @@ function main()
                         ("all_runs_mock_vs_real_$(MACHINE).png", () -> make_env_figure(rows3)))
         try
             plt = fig()
-            plt === nothing ? @info("$file not made: no plan was timed both ways") : (savefig(plt, joinpath(BASE, file)); @info "Plot saved: $(joinpath(BASE, file))")
+            plt === nothing ? @info("$file not made: no plan was timed both ways") : @info("Plot saved: $(save_figure(plt, joinpath(BASE, file)))")
         catch err
             @error "$file failed" exception = (err, catch_backtrace())
         end
@@ -70,8 +70,7 @@ function main()
         if isempty(sub)
             @info "$file not made: no plan with allocator $ALLOCATOR"
         else
-            savefig(make_times_figure(sub; nruns), joinpath(BASE, file))
-            @info "Plot saved: $(joinpath(BASE, file)) ($(length(sub)) plans)"
+            @info "Plot saved: $(save_figure(make_times_figure(sub; nruns), joinpath(BASE, file))) ($(length(sub)) plans)"
         end
     catch err
         @error "$file failed" exception = (err, catch_backtrace())
@@ -87,7 +86,7 @@ function main()
     rows = collect(values(best))
     fig = make_slices_figure(rows; ram = RAM_GIB)
     out = joinpath(BASE, "all_runs_slices_$(MACHINE).png")
-    savefig(fig, out)
+    out = save_figure(fig, out)
     @info "Plot saved: $out ($(length(rows)) plans of $(length(unique(bench_dims.(rows)))) dimension sets)"
 
     println("\nslope of log(time) against log(slices) per dimension set (plans for $RAM_GIB GiB, $ALLOCATOR, $ENVIRONMENT, $MACHINE):")

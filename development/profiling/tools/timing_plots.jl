@@ -3,6 +3,7 @@
 
 using Plots
 using Plots.PlotMeasures # for `mm`, used for plot margins
+include(joinpath(@__DIR__, "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 
 # Shorten a long section name so that it fits next to the bars
 shorten(s, n = 55) = length(s) <= n ? s : first(s, n - 1) * "…"
@@ -265,7 +266,7 @@ function make_timing_phases_plot(outdir, case_specs; label = "", file_prefix = "
     labels = [[bar_label(values_[k][i], grands[k], calls[k][i]) for i in eachindex(names)] for k in eachindex(cases)]
     plt = hbars_grouped(shorten.(names), values_, labels, cases; title = "$label: main phases of the observations",
         xlabel = "total time [s]  (% of case total, calls)",        figsize = (1500, 220 + 110 * length(names)))
-    savefig(plt, joinpath(outdir, "$(file_prefix)_timing_phases.png"))
+    save_figure(plt, joinpath(outdir, "$(file_prefix)_timing_phases.png"))
     return nothing
 end
 
@@ -282,7 +283,7 @@ function make_timing_self_plot(outdir, case_specs; label = "", file_prefix = "co
     labels = [[bar_label(values_[k][i], grands[k], calls[k][i]) for i in eachindex(names)] for k in eachindex(cases)]
     plt = hbars_grouped(shorten.(names), values_, labels, cases; title = "$label: top $(length(names)) sections by self time",
         xlabel = "self time [s]  (% of case total, calls)",        figsize = (1500, 220 + 110 * length(names)))
-    savefig(plt, joinpath(outdir, "$(file_prefix)_timing_self.png"))
+    save_figure(plt, joinpath(outdir, "$(file_prefix)_timing_self.png"))
     return nothing
 end
 
@@ -305,8 +306,7 @@ function make_timing_plots(rows, label, outdir, tag; under = "", under_name = ""
         try
             plt = makeplot()
             show_plots && display(plt)
-            savefig(plt, file)
-            @info "Plot saved: $file"
+            @info "Plot saved: $(save_figure(plt, file))"
         catch err
             @error "Plot $name failed" exception = (err, catch_backtrace())
         end

@@ -3,6 +3,7 @@
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
+include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
 
 # Settings: the data per check, in data/checks/<check>/:
 #   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
@@ -112,9 +113,8 @@ function init_figure(rows, yof, ylabel; references = false)
 end
 
 function plot_init(rows, csv)
-    savefig(init_figure(rows, r -> abs(num(r, "m")), "|m|"; references = true), pngpath(csv, "init")); @info "wrote $(pngpath(csv, "init"))"
-    savefig(init_figure(rows, r -> num(r, "iterations"), "CTMRG3D iterations"), pngpath(csv, "init_iterations"))
-    @info "wrote $(pngpath(csv, "init_iterations"))"
+    @info "wrote $(save_figure(init_figure(rows, r -> abs(num(r, "m")), "|m|"; references = true), pngpath(csv, "init")))"
+    @info "wrote $(save_figure(init_figure(rows, r -> num(r, "iterations"), "CTMRG3D iterations"), pngpath(csv, "init_iterations")))"
     init_table(rows)
 end
 
@@ -154,7 +154,7 @@ function plot_exponent(rows, csv)
         push!(panels, p1, p2)
     end
     fig = plot(panels...; layout = (length(panels) ÷ 2, 2), size = (1400, 420 * length(panels) ÷ 2), left_margin = 6mm, bottom_margin = 6mm)
-    savefig(fig, pngpath(csv, "exponent")); @info "wrote $(pngpath(csv, "exponent"))"
+    @info "wrote $(save_figure(fig, pngpath(csv, "exponent")))"
 end
 
 # check_vbpeps_diff_env: per set f and |m| against β, without (false) and with (true) the extra AD term
@@ -176,7 +176,7 @@ function plot_diff_env(rows, csv)
         push!(panels, p1, p2)
     end
     fig = plot(panels...; layout = (length(panels) ÷ 2, 2), size = (1200, 400 * length(panels) ÷ 2), left_margin = 6mm, bottom_margin = 6mm)
-    savefig(fig, pngpath(csv, "diff_env")); @info "wrote $(pngpath(csv, "diff_env"))"
+    @info "wrote $(save_figure(fig, pngpath(csv, "diff_env")))"
 end
 
 # check_ctmrg3d_west_updates: one row of three panels per (set, projectors): |m|, the CTMRG3D time and the number of West updates (partial_ctmrgstep calls)
@@ -205,7 +205,7 @@ function plot_west_updates(rows, csv)
         push!(panels, p1, p2, p3)
     end
     fig = plot(panels...; layout = (length(panels) ÷ 3, 3), size = (1600, 400 * length(panels) ÷ 3), left_margin = 6mm, bottom_margin = 6mm)
-    savefig(fig, pngpath(csv, "west_updates")); @info "wrote $(pngpath(csv, "west_updates"))"
+    @info "wrote $(save_figure(fig, pngpath(csv, "west_updates")))"
 end
 
 # The CSV of the old version of the check (column case, own PEPOs with D = 4 and 5)
@@ -219,7 +219,7 @@ function plot_west_updates_old(rows, csv)
         plot!(p3, num.(rr, "beta"), num.(rr, "partial_steps"); marker = :circle)
     end
     fig = plot(p1, p2, p3; layout = (1, 3), size = (1500, 420), left_margin = 6mm, bottom_margin = 6mm)
-    savefig(fig, pngpath(csv, "plots")); @info "wrote $(pngpath(csv, "plots"))"
+    @info "wrote $(save_figure(fig, pngpath(csv, "plots")))"
 end
 
 # check_vbpeps_decompositions (results.csv of a run folder): per network the time per CTMRG step of both methods against the sets (χenv, χpeps, D_CE),
@@ -262,7 +262,7 @@ function plot_decompositions(rows, csv)
     out = joinpath(dirname(csv), "decompositions_times.png")
     fig = plot(panels..., pr; layout = (1, length(panels) + 1), size = (2200, 700), left_margin = 14mm, bottom_margin = 24mm,
                plot_title = "fast vbPEPS (BetterPEPSKit): dense against block-Krylov, β = $(rows[1]["beta"]), $(rows[1]["steps"]) timed C4v CTMRG steps per set")
-    savefig(fig, out); @info "wrote $out"
+    @info "wrote $(save_figure(fig, out))"
 end
 
 # PEPSKit (Sander's vbPEPS, slow) against BetterPEPSKit (Lander's, fast): the vbPEPS rows of the results file whose setting ends in the implementation (fixed_env_pepskit, fixed_env_betterpepskit).
@@ -342,7 +342,7 @@ function plot_vbpeps_impls(path)
     out = joinpath(outdir, "pepskit_vs_betterpepskit.png")
     fig = plot(p_m, p_t, p_dm, p_df; layout = @layout([a b [c; d]]), size = (1900, 620), left_margin = 8mm, bottom_margin = 18mm,
                plot_title = "vbPEPS: PEPSKit against BetterPEPSKit, the same observation and start state")
-    savefig(fig, out); @info "wrote $out"
+    @info "wrote $(save_figure(fig, out))"
     println("\n===== vbPEPS: PEPSKit against BetterPEPSKit (newest run of each per observation) =====")
     println(rpad("observation", 26), rpad("case", 12), rpad("calls P / B", 14), rpad("s per call P / B (×)", 26), rpad("f P", 16), rpad("f B", 16), rpad("|Δf|", 10),
             rpad("|m| P", 12), rpad("|m| B", 12), "timed out P / B")
