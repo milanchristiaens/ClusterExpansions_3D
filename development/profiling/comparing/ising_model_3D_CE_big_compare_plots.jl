@@ -21,17 +21,23 @@ include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_reference.jl"))   
 const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "hortense_results.csv"))
 const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "big_compare_plots"))
 
-# The curves: a run is found by the end of its run name. The newest run in the file with that ending gives the case and the dimensions; for every β we take
-# the newest row of all runs with that ending, the same case and the same dimensions (so a later job with extra β adds to the curve). A curve without rows is left out.
+# The curves: a run is found by the end of its run name (and, if runs is given, by the start of its name). The newest such run gives the case and the
+# dimensions; for every β we take the newest row of all such runs with the same case and dimensions (so a later job with extra β adds to the curve).
+# A curve without rows is left out. In the legend: label: (χenv, χpeps, D_CE).
 const VBPEPS_SUFFIX = "_big_vbpeps"
 const SERIES = [
-    (; key = :svd,        suffix = "_big_svd",                  label = "CTMRG3D :svd",                color = :royalblue),
-    (; key = :oblique,    suffix = "_big_oblique",              label = "CTMRG3D :oblique",            color = :crimson),
-    (; key = :unweighted, suffix = "_big_octantunweighted",     label = "octant, P_f :unweighted",     color = :olive),
-    (; key = :sigma,      suffix = "_big_octantsigmaweighted",  label = "octant, P_f :sigma_weighted", color = :teal),
-    (; key = :lead,       suffix = "_big_octantleadweighted",   label = "octant, P_f :lead_weighted",  color = :purple),
-    (; key = :vbpeps,     suffix = VBPEPS_SUFFIX,               label = "vbPEPS",      color = :darkorange),
+    (; key = :svd,          suffix = "_big_svd",                 label = "SVD (P = 0.5)",   color = :royalblue),
+    (; key = :oblique,      suffix = "_big_oblique",             label = "Oblique",         color = :crimson),
+    (; key = :unweighted,   suffix = "_big_octantunweighted",    label = "Octant (unw.)",   color = :olive),
+    (; key = :sigma,        suffix = "_big_octantsigmaweighted", label = "Octant (sigma)",  color = :teal),
+    (; key = :lead,         suffix = "_big_octantleadweighted",  label = "Octant (lead)",   color = :purple),
+    (; key = :vbpeps_guard, suffix = "_big_vbpepsguard",         label = "VbPEPS (guard)",  color = :darkred),
+    (; key = :vbpeps,       suffix = VBPEPS_SUFFIX,              label = "VbPEPS (unguard)", color = :darkorange),
+    # the old vbPEPS: start after 20 power steps, no fresh check, cold
+    (; key = :vbpeps_k20,   suffix = VBPEPS_SUFFIX,              label = "VbPEPS (k = 20)", color = :gray40, runs = ["20261124_1134", "20261126_0857"],
+       linestyle = :dot, marker = :utriangle),
 ]
+const LEGEND_FONTSIZE = 7
 
 # The results file does not say whether LBFGS of a vbPEPS observation converged: here we list, per run (end of the run name), the β where the job log says
 # that it stopped at the iteration cap or without progress (‖∇f‖ above the tolerance)
@@ -46,7 +52,7 @@ const FIGURES = [
     (; file = "5_octant_unweighted",        series = [:svd, :oblique, :unweighted],          bethe = true),
     (; file = "6_octant_sigmaweighted",     series = [:svd, :oblique, :unweighted, :sigma],  bethe = true),
     (; file = "7_octant_leadweighted",      series = [:svd, :oblique, :unweighted, :sigma, :lead], bethe = true),
-    (; file = "8_leadweighted_vbpeps",      series = [:svd, :oblique, :lead, :vbpeps],       bethe = true),
+    (; file = "8_leadweighted_vbpeps",      series = [:svd, :oblique, :lead, :vbpeps_guard, :vbpeps, :vbpeps_k20], bethe = true),
 ]
 
 # The same axes in every figure
@@ -67,13 +73,14 @@ const LEGEND_POSITION = :bottomright
 # ======================================================================================================================
 # Data
 # ======================================================================================================================
-latest_run(rows, suffix) = (runs = unique(r.run for r in rows if endswith(r.run, suffix)); isempty(runs) ? nothing : maximum(runs))
+in_series(r, s) = endswith(r.run, s.suffix) && (!haskey(s, :runs) || any(p -> startswith(r.run, p), s.runs))
+latest_run(rows, s) = (runs = unique(r.run for r in rows if in_series(r, s)); isempty(runs) ? nothing : maximum(runs))
 
 magnetization(r) = hypot(r.m_re, r.m_im)
 flagged(r) = occursin("unphysical", r.check) || occursin("check failed", r.check) || occursin("stopped (no progress)", r.check)   # unphysical f, failed fresh-f check, no progress
 log_not_converged(r) = any(endswith(r.run, k) && any(b -> isapprox(b, r.β), v) for (k, v) in LOG_NOT_CONVERGED)
-# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
-open_marker(r) = r.algorithm == "vbPEPS" && r.timed_out && !flagged(r) && isnan(r.eps)
+# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker (rows without a fresh check get a cross)
+open_marker(r) = r.algorithm == "vbPEPS" && r.timed_out && occursin("Δf", r.check) && !flagged(r) && isnan(r.eps)
 # a cross: flagged, or not converged with ϵ (CTMRG3D) or the gradient (vbPEPS) above CROSS_EPS_CTMRG / CROSS_GRAD_VBPEPS (or not known)
 not_converged(r) = flagged(r) || log_not_converged(r) ||
                    (!open_marker(r) && r.converged !== true && !(r.eps <= (r.algorithm == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG)))
@@ -82,13 +89,13 @@ not_converged(r) = flagged(r) || log_not_converged(r) ||
 function load_series(rows_all)
     data = Dict{Symbol, Any}()
     for s in SERIES
-        run = latest_run(rows_all, s.suffix)
+        run = latest_run(rows_all, s)
         if run === nothing
             @info "No run ending in $(s.suffix) in $RESULTS_FILE: $(s.label) is left out"
             continue
         end
         ref = first(r for r in rows_all if r.run == run)
-        same(r) = endswith(r.run, s.suffix) && r.case == ref.case && (r.chienv, r.chipeps, r.D_CE, r.setting) == (ref.chienv, ref.chipeps, ref.D_CE, ref.setting)
+        same(r) = in_series(r, s) && r.case == ref.case && (r.chienv, r.chipeps, r.D_CE, r.setting) == (ref.chienv, ref.chipeps, ref.D_CE, ref.setting)
         newest = Dict{Float64, Any}()
         for r in rows_all
             (same(r) && isfinite(r.m_re) && BETA_RANGE[1] <= r.β <= BETA_RANGE[2]) || continue
@@ -98,7 +105,7 @@ function load_series(rows_all)
         rows = sort(collect(values(newest)); by = r -> r.β)
         isempty(rows) && continue
         exact = endswith(rows[1].setting, "_exactpepo")
-        label = "$(s.label), (χenv, χpeps) = ($(rows[1].chienv), $(rows[1].chipeps))" * (exact ? "" : ", CE PEPO D_CE = $(rows[1].D_CE)")
+        label = "$(s.label): ($(rows[1].chienv), $(rows[1].chipeps), $(rows[1].D_CE))" * (exact ? "" : " CE")
         data[s.key] = merge(s, (; run = run, rows = rows, label = label, exact = exact))
         @info "$(s.label): runs $(join(unique(r.run for r in rows), ", ")), $(length(rows)) β, $(count(not_converged, rows)) not converged, timed out or unphysical f"
     end
@@ -110,7 +117,7 @@ end
 # ======================================================================================================================
 function make_figure(spec, data, βs)
     p_m = plot(; xlabel = "β", ylabel = "|⟨σᶻ⟩|", title = "magnetization (g = 0: 0 below βc)", legend = false, xlims = BETA_RANGE, ylims = M_YLIMS)
-    p_d = plot(; xlabel = "β", ylabel = "|m| − m (Talapov-Blöte)", title = "difference to the Talapov-Blöte reference", legend = LEGEND_POSITION, legendfontsize = 8, xlims = BETA_RANGE, ylims = DIFF_YLIMS)
+    p_d = plot(; xlabel = "β", ylabel = "|m| − m (Talapov-Blöte)", title = "difference to the Talapov-Blöte reference", legend = LEGEND_POSITION, legendfontsize = LEGEND_FONTSIZE, xlims = BETA_RANGE, ylims = DIFF_YLIMS)
 
     mc = talapov_blote_magnetization.(βs)
     plot!(p_m, βs, mc; color = :black, linewidth = 1.5, label = "")
@@ -130,8 +137,9 @@ function make_figure(spec, data, βs)
         b = [r.β for r in s.rows]
         m = magnetization.(s.rows)
         d = m .- talapov_blote_magnetization.(b)
-        plot!(p_m, b, m; color = s.color, marker = :circle, markersize = DOT_SIZE, label = "")
-        plot!(p_d, b, d; color = s.color, marker = :circle, markersize = DOT_SIZE, label = s.label)
+        style = (; color = s.color, marker = get(s, :marker, :circle), linestyle = get(s, :linestyle, :solid), markersize = DOT_SIZE)
+        plot!(p_m, b, m; style..., label = "")
+        plot!(p_d, b, d; style..., label = s.label)
         idx = findall(not_converged, s.rows)
         if !isempty(idx)
             scatter!(p_m, b[idx], m[idx]; color = s.color, markershape = :xcross, markersize = CROSS_SIZE, markerstrokewidth = CROSS_STROKE, label = "")
