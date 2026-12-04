@@ -1,8 +1,8 @@
-# Saving figures: every plot script saves through save_figure(plt, path). By default we write a PDF (vector graphics, sharp at any zoom);
-# CE_PLOT_FORMAT = png gives a PNG at CE_PLOT_DPI (default 300) and both gives the two. The extension of path is replaced by the chosen format.
+# Saving figures: every plot script saves through save_figure(plt, path). By default we write both a PDF (vector graphics, sharp at any zoom) and a PNG
+# at CE_PLOT_DPI (default 300); CE_PLOT_FORMAT = pdf or png gives only one. The extension of path is replaced by the chosen format.
 
 if !@isdefined(PLOT_FORMAT)
-    const PLOT_FORMAT = lowercase(get(ENV, "CE_PLOT_FORMAT", "pdf"))   # pdf, png or both
+    const PLOT_FORMAT = lowercase(get(ENV, "CE_PLOT_FORMAT", "both"))   # pdf, png or both
     const PLOT_DPI = parse(Int, get(ENV, "CE_PLOT_DPI", "300"))        # only for PNG; the sizes of the figures stay in pixels at 100 dpi
     PLOT_FORMAT in ("pdf", "png", "both") || error("CE_PLOT_FORMAT = $PLOT_FORMAT: use pdf, png or both")
 

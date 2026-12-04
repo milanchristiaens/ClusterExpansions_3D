@@ -13,6 +13,7 @@ using LinearAlgebra
 #   timing_io.jl:     new_run_dir
 #   compare_tools.jl: ISING_RESULTS_PATH, read_ising_results, plot_spread, βc_ising
 include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
 include(joinpath(@__DIR__, "..", "tools", "compare_tools.jl"))
 include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_reference.jl"))   # Talapov-Blöte, Bethe, MC points in the magnetization plot
 

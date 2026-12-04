@@ -3,7 +3,7 @@
 
 using Plots
 using Plots.PlotMeasures # for `mm`, used for plot margins
-include(joinpath(@__DIR__, "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
+include(joinpath(@__DIR__, "save_figure.jl"))   # save_figure: PDF and PNG
 
 # Shorten a long section name so that it fits next to the bars
 shorten(s, n = 55) = length(s) <= n ? s : first(s, n - 1) * "…"

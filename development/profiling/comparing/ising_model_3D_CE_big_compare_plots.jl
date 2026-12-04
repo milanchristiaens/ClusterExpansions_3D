@@ -11,6 +11,7 @@ using ClusterExpansions
 using Plots
 using LinearAlgebra
 
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
 include(joinpath(@__DIR__, "..", "tools", "compare_tools.jl"))                          # read_ising_results, compare_figure, βc_ising
 include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_reference.jl"))           # talapov_blote_magnetization
 

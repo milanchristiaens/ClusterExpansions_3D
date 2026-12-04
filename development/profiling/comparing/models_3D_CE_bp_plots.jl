@@ -9,7 +9,7 @@ ENV["GKSwstype"] = "nul"
 
 using Plots
 using Printf
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
 
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))   # beta_c of the models
 
@@ -23,6 +23,13 @@ const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson
                     "octantunweighted" => :olive, "octantsigmaweighted" => :teal, "octantleadweighted" => :purple,
                     "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown, "vbpeps_guard" => :darkred, "vbpeps_k20" => :gray40)
 const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
+# legend: the name of every case and the order of the cases (cases not in CASE_ORDER come last)
+const LABELS = Dict("bp" => "BP", "svd_P05" => "SVD (P = 0.5)", "svd_P0" => "SVD (P = 0)", "svdclass_P0" => "SVD (P = 0, Class)",
+                    "octantleadweighted" => "Octant (lead)", "octantsigmaweighted" => "Octant (sigma)", "octantunweighted" => "Octant (unw.)",
+                    "vbpeps_guard" => "VbPEPS (guard)", "vbpeps_cold" => "VbPEPS (unguard)", "vbpeps_warm" => "VbPEPS (warm)", "vbpeps_k20" => "VbPEPS (k = 20)")
+const CASE_ORDER = ["bp", "svd_P05", "svd_P0", "svdclass_P0", "octantleadweighted", "octantsigmaweighted", "octantunweighted",
+                    "vbpeps_guard", "vbpeps_cold", "vbpeps_warm", "vbpeps_k20"]
+const LEGEND_FONTSIZE = 7
 const CASE_DIMS = Dict("octantleadweighted" => ("17", "5"))   # (χenv, χpeps) we plot for these cases instead of the dims of their newest run
 # runs from this run name on replace the older runs of these cases completely (other β); a case without such a run keeps its older rows
 const FROM_RUN = Dict(c => "20261202_1500" for c in ("octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_cold"))
@@ -147,7 +154,7 @@ function main()
         kind = rs[1][:obs1_name]           # sz (Ising), Sz (hard-core bosons as spins), n (Bose-Hubbard)
         ising = kind == "sz"
         X = x_axis(model)
-        p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :bottomright)
+        p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :bottomright, legendfontsize = LEGEND_FONTSIZE)
         p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
                   title = model, legend = false)
         # the two plotted quantities of a set of rows
@@ -170,27 +177,28 @@ function main()
                 for (j, sel) in enumerate(parts)
                     any(sel) || continue
                     plot!(p, X.f.(βs[sel]), hi[sel]; fillrange = lo[sel], fillalpha = 0.25, linealpha = 0, color = :gray,
-                          label = j == 1 ? "BP, D_CE $(first(dces))–$(last(dces)) (spread)" : "")
+                          label = j == 1 ? "BP: ($(first(dces))–$(last(dces)))" : "")
                 end
             end
             c = sort(filter(r -> r[:case] == "bp_DCE$(last(dces))", band); by = r -> num(r[:beta]))
             if !isempty(c)
                 o1, o2 = quantities(c)
-                plot!(p1, cut_at(X.xbreak, X.f.(num.(getindex.(c, :beta))), o1)...; color = :black, linestyle = :dashdot, label = "BP, D_CE $(c[1][:D_CE])")
+                plot!(p1, cut_at(X.xbreak, X.f.(num.(getindex.(c, :beta))), o1)...; color = :black, linestyle = :dashdot, label = "BP: ($(c[1][:D_CE]))")
                 plot!(p2, cut_at(X.xbreak, X.f.(num.(getindex.(c, :beta))), o2)...; color = :black, linestyle = :dashdot, label = "")
             end
         end
-        for case in sort(unique(r[:case] for r in rs))
+        for case in sort(unique(r[:case] for r in rs); by = c -> (something(findfirst(==(c), CASE_ORDER), length(CASE_ORDER) + 1), c))
             case in BAND_CASES && continue
             c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
             β = X.f.(num.(getindex.(c, :beta)))
             o1, o2 = quantities(c)
             style = case == "bp" ? (; linestyle = :dash, marker = :none) : case == "vbpeps_k20" ? (; linestyle = :dot, marker = :utriangle, markersize = 3) :
                     (; marker = :circle, markersize = 3)
-            # the methods may have their own dims (equal budgets): (χenv, χpeps) of the rows in the legend; BP its D_CE
-            dims = case == "bp" ? " (D_CE $(c[1][:D_CE]))" : " (" * join(unique("$(r[:chi_env]),$(r[:chi_peps])" for r in c), "; ") * ")"
-            plot!(p1, cut_at(X.xbreak, β, o1)...; color = get(COLORS, case, :black), label = case * dims, style...)
-            plot!(p2, cut_at(X.xbreak, β, o2)...; color = get(COLORS, case, :black), label = case * dims, style...)
+            # the methods may have their own dims (equal budgets): (χenv, χpeps, D_CE) of the rows in the legend; BP its D_CE
+            dims = case == "bp" ? "($(c[1][:D_CE]))" : join(unique("($(r[:chi_env]), $(r[:chi_peps]), $(r[:D_CE]))" for r in c), "; ")
+            label = "$(get(LABELS, case, case)): $dims"
+            plot!(p1, cut_at(X.xbreak, β, o1)...; color = get(COLORS, case, :black), label, style...)
+            plot!(p2, cut_at(X.xbreak, β, o2)...; color = get(COLORS, case, :black), label, style...)
             # crosses and open markers in both panels
             bad = findall(crossed, c)
             open = findall(open_marker, c)
@@ -202,16 +210,15 @@ function main()
         end
         βc = haskey(MODELS, model) ? model_settings(model).beta_c : nothing
         if βc !== nothing
-            what = ising ? "QMC" : model == "bh_b" ? "literature" : "estimate"
-            vline!(p1, [X.f(βc)]; color = :black, linestyle = :dot, label = "βc ($what)")
+            vline!(p1, [X.f(βc)]; color = :black, linestyle = :dot, label = "βc")
             vline!(p2, [X.f(βc)]; color = :black, linestyle = :dot, label = "")
         end
         if ising && βc !== nothing
             q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")), βc)
             if q !== nothing
                 lo, hi = q.ref_β .< βc, q.ref_β .> βc
-                any(lo) && plot!(p1, X.f.([minimum(q.ref_β[lo]), βc]), [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference (0 below βc, L → ∞ above)")
-                any(hi) && plot!(p1, cut_at(X.xbreak, X.f.(q.ref_β[hi]), q.ref_m[hi])...; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = any(lo) ? "" : "QMC reference (L → ∞)")
+                any(lo) && plot!(p1, X.f.([minimum(q.ref_β[lo]), βc]), [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference")
+                any(hi) && plot!(p1, cut_at(X.xbreak, X.f.(q.ref_β[hi]), q.ref_m[hi])...; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = any(lo) ? "" : "QMC reference")
                 # σˣ hardly depends on L: the value of the largest L is our L → ∞ reference
                 plot!(p2, cut_at(X.xbreak, X.f.(q.β), q.sx)...; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = "QMC reference (largest L)")
             end

@@ -3,7 +3,7 @@
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
-include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF by default, PNG with CE_PLOT_FORMAT
+include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
 
 # Settings: the data per check, in data/checks/<check>/:
 #   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
