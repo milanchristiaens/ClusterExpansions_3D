@@ -20,19 +20,19 @@ include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_reference.jl"))
 # ======================================================================================================================
 const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "hortense_results.csv"))
 const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "scan_plots"))
-const METHODS = ["svd", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps"]
+const METHODS = ["svd", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpepsguard"]
 const BETA_RANGE = (0.19, 0.255)
 # ======================================================================================================================
 
 magnetization(r) = hypot(r.m_re, r.m_im)
-not_converged(r) = r.converged === false || r.timed_out || (r.algorithm == "vbPEPS" && !(r.check in ("ok", "")))
+not_converged(r) = r.converged === false || r.timed_out || (r.algorithm == "vbPEPS" && !(isempty(r.check) || startswith(r.check, "ok")))
 
-# the rows of every set of a method: the newest row per β of all runs with the same ending (as the big plots)
+# the rows of every set of a method: the newest row per β of all runs with the same ending (as the big plots), only cold cases
 function method_sets(rows_all, method)
     sets = Dict{Tuple{Int, Int}, Vector{Any}}()
     for r in rows_all
         (endswith(r.run, "_big_$method") || occursin("_scan_$(method)_", r.run)) || continue
-        (isfinite(r.m_re) && BETA_RANGE[1] <= r.β <= BETA_RANGE[2]) || continue
+        (occursin("cold", r.case) && isfinite(r.m_re) && BETA_RANGE[1] <= r.β <= BETA_RANGE[2]) || continue
         push!(get!(sets, (r.chienv, r.chipeps), Any[]), r)
     end
     out = Dict{Tuple{Int, Int}, Vector{Any}}()

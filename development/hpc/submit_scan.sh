@@ -21,7 +21,9 @@ OBLIQUE="oblique:oblique_cold_auto:275:14_6_2+14_5_2+12_5_2+12_4_2+10_4_2+9_3_2+
 OCTANT_SETS="14_6_2+14_5_2+12_5_2+12_4_2+10_4_2+8_3_2+6_2_2"
 OCTANT_LEAD_SETS="15_6_2+15_5_2+13_5_2+12_4_2+11_4_2+9_3_2+6_2_2"   # the same fractions of the larger top set (17,6,2) of octantleadweighted
 OCTANTS="octantunweighted:octantunweighted_cold:1000:$OCTANT_SETS octantsigmaweighted:octantsigmaweighted_cold:1000:$OCTANT_SETS octantleadweighted:octantleadweighted_cold:1000:$OCTANT_LEAD_SETS"
-VBPEPS="vbpeps:false_cold:1000:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_3_2"   # about 1/2, 1/4, ... of the cost per call of the top set (24,5,2) (∝ χenv³χpeps⁴), χenv ≥ 0.64 χpeps²
+# vbPEPS with the guard of FastBpeps.bpeps_optimize (top set: the run ending in _big_vbpepsguard of submit_big_compare.sh)
+VBPEPS="vbpepsguard:false_cold:1000:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_3_2"   # about 1/2, 1/4, ... of the cost per call of the top set (24,5,2) (∝ χenv³χpeps⁴), χenv ≥ 0.64 χpeps²
+GUARD_EVERY=50
 METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS"       # leave out a method to skip it
 # ------------------------------------------
 
@@ -31,9 +33,9 @@ for m in $METHODS; do
     IFS=: read -r name case cap sets <<< "$m"
     for dims in ${sets//+/ }; do
         run="${RUN}_scan_${name}_${dims}"
-        if [ "$name" = vbpeps ]; then
+        if [[ $name == vbpeps* ]]; then
             qsub -N "scan_${name}_$dims" -l nodes=1:ppn=$CORES_VBPEPS -l walltime=$WALLTIME_VBPEPS \
-                -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=$run,CE_COMPARE_PEPO=exact,CE_COMPARE_BETAS=$VBPEPS_BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER" \
+                -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=$run,CE_COMPARE_PEPO=exact,CE_COMPARE_BETAS=$VBPEPS_BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER,CE_COMPARE_GUARD_EVERY=$GUARD_EVERY" \
                 development/hpc/job_vbpeps_compare.pbs
         else
             profile=pilot; [[ $name == octant* ]] && profile=pilot_octant
