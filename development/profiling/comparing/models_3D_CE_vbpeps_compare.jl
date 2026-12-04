@@ -1,5 +1,5 @@
 # The vbPEPS part of the model comparison (models_3D_CE_bp_compare.jl): for one model of model_pepos.jl (vbpeps = true) we run vbPEPS with the fixed
-# environment at its β list (cold start at every β; vbpeps_warm: warm, cold near the βc estimate) and append both observables per β to data/profiling/comparing/models_3D_CE_results.csv.
+# environment at its β list (vbpeps_bp, the default: the BP start at every β; vbpeps_cold: the start rule at every β; vbpeps_warm: warm, cold near the βc estimate) and append both observables per β to data/profiling/comparing/models_3D_CE_results.csv.
 # The settings of the optimization are those of ising_model_3D_CE_vbPEPS_compare.jl; it runs with BetterPEPSKit (environment development/fast_vbpeps) or PEPSKit (the clone).
 
 # Which environment: development/fast_vbpeps (BetterPEPSKit) or the ClusterExpansions environment of the clone
@@ -61,17 +61,19 @@ const base_kwargs = (;
     optimizer_verbosity = 2,
     differentiate_environment = false,
 )
-const GUARD_EVERY = env_override("CE_COMPARE_GUARD_EVERY", s -> parse(Int, s), 50)   # case vbpeps_guard: a fresh check every GUARD_EVERY iterations
-# (name, warm); vbpeps_guard = vbpeps_cold with the guard of FastBpeps.bpeps_optimize
-const CASES_ALL = [("vbpeps_warm", true), ("vbpeps_cold", false), ("vbpeps_guard", false)]
-const CASES = filter(c -> c[1] in compare_cases(["vbpeps_cold"], first.(CASES_ALL)), CASES_ALL)
+const GUARD_EVERY = env_override("CE_COMPARE_GUARD_EVERY", s -> parse(Int, s), 50)   # cases vbpeps_guard and vbpeps_bp: a fresh check every GUARD_EVERY iterations
+# (name, warm); vbpeps_guard = vbpeps_cold with the guard of FastBpeps.bpeps_optimize; vbpeps_bp = one start from the BP start state, with the guard
+const CASES_ALL = [("vbpeps_bp", false), ("vbpeps_warm", true), ("vbpeps_cold", false), ("vbpeps_guard", false)]
+const CASES = filter(c -> c[1] in compare_cases(["vbpeps_bp"], first.(CASES_ALL)), CASES_ALL)
 # ======================================================================================================================
 
-# One start of one observation: start = :warm (from state) or the number of power steps of a cold start (START_STEPS of pepo_files.jl).
+# One start of one observation: start = :warm (from state), the number of power steps of a cold start (START_STEPS of pepo_files.jl) or :bp (the BP start,
+# only :betterpepskit).
 # Returns ((; cost, numfg, timed_out, normgrad, m = [m1, m2], f_fresh), state for the next warm start).
 function observe(name, β, input, obss, start, state, allowed, kwargs)
     cold = start !== :warm
     if VBPEPS_IMPL === :pepskit
+        start === :bp && error("the BP start needs CE_COMPARE_IMPL = betterpepskit")
         # cold: the seed and power steps of the start states of the PEPO file, so we get the same start state as :betterpepskit
         cold && Random.seed!(psi0_seed(β, MS.dbeta))
         r = ClusterExpansions.bpeps_optimize(input, ℂ^chipeps, ℂ^chienv; state0 = cold ? nothing : deepcopy(state), maxiter_init = cold ? start : 0,
@@ -84,7 +86,7 @@ function observe(name, β, input, obss, start, state, allowed, kwargs)
     fast_kw = (; boundary_c4v = true, symmetric = true, boundary_tol = kwargs.boundary_tol, boundary_maxiter = kwargs.boundary_maxiter,
                boundary_verbosity = kwargs.boundary_verbosity, gradient_tol = kwargs.gradient_tol, optimizer_memory = kwargs.optimizer_memory,
                optimizer_tol = kwargs.optimizer_tol, optimizer_maxiter = kwargs.optimizer_maxiter, optimizer_verbosity = kwargs.optimizer_verbosity,
-               differentiate_environment = false, max_seconds = Float64(allowed), guard_every = name == "vbpeps_guard" ? GUARD_EVERY : 0,
+               differentiate_environment = false, max_seconds = Float64(allowed), guard_every = name in ("vbpeps_guard", "vbpeps_bp") ? GUARD_EVERY : 0,
                FAST_KWARGS...)
     # every start keeps its own state (key name#start); the kept one is copied to name, the warm start of the next β
     key = "$name#$(start_name(start))"
@@ -105,9 +107,9 @@ function run_case(name, warm, inputs, obss, names, run)
         cold = !warm || state === nothing || !warm_start_at(β, MS.beta_c, WARM_WINDOW)
         t0 = time()
         try
-            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near beta_c
+            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near beta_c; vbpeps_bp: vbpeps_bp_start
             run_start(start, seconds) = ((res, st) = observe(name, β, inputs[i], obss, start, state, seconds, base_kwargs); (; res, state = st))
-            sel = vbpeps_starts(run_start, β, MS.beta_c, allowed; warm = !cold)
+            sel = bp_case(name) ? vbpeps_bp_start(run_start, allowed) : vbpeps_starts(run_start, β, MS.beta_c, allowed; warm = !cold)
             res = sel.kept.res
             state = sel.kept.state
             IN_FAST_ENV && FastBpeps.copy_state!(name, state)
@@ -136,7 +138,7 @@ function main()
     run = basename(outdir)
     open(joinpath(outdir, "settings.txt"), "a") do io
         println(io, "MODEL = $MODEL ($MS), vbPEPS $VBPEPS_IMPL, dims = ($chienv, $chipeps, $D_CE), β = $β_obs, cases = $(first.(CASES)), budget $RUN_BUDGET_S s ",
-                "on $CORES cores, threads = $(Threads.nthreads()), WARM_WINDOW = $WARM_WINDOW, START_STEPS = $START_STEPS, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, ",
+                "on $CORES cores, threads = $(Threads.nthreads()), WARM_WINDOW = $WARM_WINDOW, START_STEPS = $START_STEPS, BP_START_NOISE = $BP_START_NOISE, BP_START_SEED = $BP_START_SEED, GUARD_EVERY = $GUARD_EVERY, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, ",
                 "VBPEPS_K1_WINDOW = $VBPEPS_K1_WINDOW, base_kwargs = $base_kwargs, ",
                 IN_FAST_ENV ? "FAST_KWARGS = $FAST_KWARGS, " : "", "Julia $(VERSION), host $(gethostname())")
     end

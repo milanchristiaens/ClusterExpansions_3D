@@ -60,7 +60,7 @@ const VBPEPS_K1_WINDOW = env_override("CE_COMPARE_K1_WINDOW", s -> parse(Float64
 const VBPEPS_FIRST_FRACTION = 2 / 3
 const VBPEPS_RETRY_MIN_S = 120.0
 
-start_name(s) = s === :warm ? "warm" : "k$s"
+start_name(s) = s === :warm ? "warm" : s === :bp ? "bp" : "k$s"
 
 # run_start(s, seconds) runs one start s (:warm, 0 or 1 power steps) with at most `seconds` and returns (; res, state); res has cost, numfg,
 # timed_out, normgrad, m and f_fresh. Returns (; kept = the kept run, runs = all runs, note = a text for the check column).
@@ -109,6 +109,19 @@ function vbpeps_k20_start(run_start, allowed)
     r = run_start(K20_STEPS, allowed)
     kept = (; start = K20_STEPS, r.res, r.state, ok = true, stuck = false)
     return (; kept, runs = [kept], note = "start k$K20_STEPS (no fresh check)")
+end
+
+# The BP start (cases ending in _bp, the default vbPEPS method): one cold start from the BP start state (bp_start_state in pepo_files.jl) with all the
+# time and the fresh-f check, no retry. Returns the same as vbpeps_starts.
+bp_case(name) = endswith(name, "_bp")
+function vbpeps_bp_start(run_start, allowed)
+    r = run_start(:bp, allowed)
+    stuck = get(r.res, :guard_stopped, false) && get(r.res, :guard_good_iter, -1) == 0
+    Δf = abs(r.res.f_fresh - r.res.cost)
+    ok = !stuck && isfinite(r.res.f_fresh) && Δf <= VBPEPS_CHECK_TOL
+    kept = (; start = :bp, r.res, r.state, ok, stuck)
+    note = "start bp" * (stuck ? " (guard stop at the start)" : " (Δf $(round(Δf; sigdigits = 2)))") * (ok ? "" : "; fresh-f check failed")
+    return (; kept, runs = [kept], note)
 end
 
 # ======================================================================================================================

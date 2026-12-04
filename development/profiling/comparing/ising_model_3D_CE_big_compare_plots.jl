@@ -31,6 +31,7 @@ const SERIES = [
     (; key = :unweighted,   suffix = "_big_octantunweighted",    label = "Octant (unw.)",   color = :olive),
     (; key = :sigma,        suffix = "_big_octantsigmaweighted", label = "Octant (sigma)",  color = :teal),
     (; key = :lead,         suffix = "_big_octantleadweighted",  label = "Octant (lead)",   color = :purple),
+    (; key = :vbpeps_bp,    suffix = "_big_vbpepsbp",            label = "VbPEPS (BP start)", color = :darkgreen),
     (; key = :vbpeps_guard, suffix = "_big_vbpepsguard",         label = "VbPEPS (guard)",  color = :darkred),
     (; key = :vbpeps,       suffix = VBPEPS_SUFFIX,              label = "VbPEPS (unguard)", color = :darkorange),
     # the old vbPEPS: start after 20 power steps, no fresh check, cold
@@ -52,7 +53,7 @@ const FIGURES = [
     (; file = "5_octant_unweighted",        series = [:svd, :oblique, :unweighted],          bethe = true),
     (; file = "6_octant_sigmaweighted",     series = [:svd, :oblique, :unweighted, :sigma],  bethe = true),
     (; file = "7_octant_leadweighted",      series = [:svd, :oblique, :unweighted, :sigma, :lead], bethe = true),
-    (; file = "8_leadweighted_vbpeps",      series = [:svd, :oblique, :lead, :vbpeps_guard, :vbpeps, :vbpeps_k20], bethe = true),
+    (; file = "8_leadweighted_vbpeps",      series = [:svd, :oblique, :lead, :vbpeps_bp, :vbpeps_guard, :vbpeps, :vbpeps_k20], bethe = true),
 ]
 
 # The same axes in every figure

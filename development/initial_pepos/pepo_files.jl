@@ -30,8 +30,51 @@ end
 check_start_steps(f, path) = issubset([0, 1], get(f, "start_steps", Int[])) ||
     error("the vbPEPS start states of $path are not those of START_STEPS = $START_STEPS (an older file): make the PEPO file again")
 
-# The start state of input (a row of load_bpeps_tensors) after s power steps; an error if its PEPO file does not have it
+# The BP start of the vbPEPS (start :bp): the BP message on the UP leg of the 2D tensor O (a product state, bond dimension 1), embedded in the χpeps of
+# the file's start states (zeros) plus Gaussian noise of relative size BP_START_NOISE. We make it from O when we need it, so the PEPO files stay the same.
+const BP_START_NOISE = 1.0e-3
+const BP_START_SEED = 1
+const BP_MAXITER = 10_000
+const BP_TOL = 1.0e-12
+
+# BP on the plain array o[U, N, E, D, S, W] (bosonic, no symmetry sectors), as bp_fixed_point of src/ctmrg3D/belief_propagation3D.jl:
+# random start (seed 1), every message normalised and with the sign (phase) of the previous one. Returns the six messages.
+function bp_messages(o; maxiter = BP_MAXITER, tol = BP_TOL)
+    opp = (4, 5, 6, 1, 2, 3)
+    function contract_except(μs, f)
+        others = Tuple(j for j in 1:6 if j != f)
+        return reshape(permutedims(o, (f, others...)), size(o, f), :) * reduce(kron, (μs[j] for j in reverse(others)))
+    end
+    rng = Random.Xoshiro(1)
+    μs = [(v = randn(rng, eltype(o), size(o, k)); v / norm(v)) for k in 1:6]
+    for _ in 1:maxiter
+        new = map(1:6) do k
+            μ = contract_except(μs, opp[k])
+            μ /= norm(μ)
+            s = dot(μs[k], μ)
+            abs(s) > 0 ? μ * (conj(s) / abs(s)) : μ
+        end
+        ϵ = maximum(norm(new[k] - μs[k]) for k in 1:6)
+        μs = new
+        ϵ < tol && break
+    end
+    return μs
+end
+
+# input: a row of load_bpeps_tensors / load_model_bpeps_tensors; O is packed with the legs (DOWN, UP; N, E, S, W)
+function bp_start_state(input)
+    o = permutedims(input.O.data, (2, 3, 4, 1, 5, 6))
+    μ = bp_messages(o)[1]
+    ref = input.starts[1]
+    arr = zeros(eltype(μ), size(ref.data))
+    arr[:, 1, 1, 1, 1] .= μ
+    arr .+= BP_START_NOISE * maximum(abs, μ) .* randn(Random.Xoshiro(BP_START_SEED), eltype(arr), size(arr))
+    return (; cod = ref.cod, dom = ref.dom, data = arr / norm(arr))
+end
+
+# The start state of input (a row of load_bpeps_tensors) after s power steps, or the BP start (s = :bp); an error if its PEPO file does not have it
 function start_state(input, s)
+    s === :bp && return bp_start_state(input)
     j = findfirst(==(s), input.start_steps)
     j === nothing && error("the PEPO file has no vbPEPS start state after $s power steps (only $(input.start_steps)): make it again with START_STEPS = $START_STEPS")
     return input.starts[j]

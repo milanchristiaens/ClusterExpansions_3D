@@ -23,7 +23,7 @@ OCTANT_LEAD_DIMS=17_5_3                        # octantleadweighted converges in
 BH_A=${BH_A:-"bh_a:16_5_4:svd_P05+svdclass_P0"}
 BH_A_CORES=${BH_A_CORES:-4}
 BH_A_WALLTIME=${BH_A_WALLTIME:-18:00:00}
-# vbPEPS (BetterPEPSKit, fixed environment, start rule of compare_tools.jl); walltime 1.5 × the budget (every β gets at least half its fair share)
+# vbPEPS (BetterPEPSKit, fixed environment, the BP start or the start rule of compare_tools.jl); walltime 1.5 × the budget (every β gets at least half its fair share)
 VBPEPS_DIMS=18_5_3                             # χenv ≥ 0.64 χpeps²; about 0.73 × the cost per call of (20,5,3)
 # octant, lead and vbpeps run the β "octvb" of model_pepos.jl (betas_octvb or betas, and the two betas_high): 12 β with the budget per β of
 # the main runs (64 core hours / 10 β); the octant cases stop at ϵ < 1e-6 or OCTANT_MAXITER iterations
@@ -31,7 +31,7 @@ OCTVB_EXTRA=",BETAS=octvb,BUDGET_S=$(( 12 * 64 * 3600 / 10 / CORES ))"
 OCTANT_MAXITER=1000
 OCTVB_WALLTIME=24:00:00
 WALLTIME_VBPEPS=30:00:00
-VBPEPS_CASE=${VBPEPS_CASE:-vbpeps_cold}           # vbpeps_guard: the same with the guard of FastBpeps.bpeps_optimize
+VBPEPS_CASE=${VBPEPS_CASE:-vbpeps_bp}             # vbpeps_bp: the BP start with the guard; vbpeps_cold: the start rule; vbpeps_guard: the start rule with the guard
 # vbpeps: the β "octvb" with the budget per β of the main runs (bh_b has 13 β)
 VBPEPS_BOUNDARY_MAXITER=100                   # as the runs of 2 Dec (300 gave no gain near βc and was 2.8 × slower)
 VBPEPS_EXTRA=",BETAS=octvb,BUDGET_PER_BETA_S=$(( 64 * 3600 / 10 / CORES )),CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER"
@@ -76,7 +76,7 @@ for part in $PARTS; do
                     submit_ctmrg "$m" "$OCTANT_DIMS" "$OCTANT_CASES" "$CORES" "$HIGH_WALLTIME"
                     submit_ctmrg "$m" "$OCTANT_LEAD_DIMS" octantleadweighted "$CORES" "$HIGH_WALLTIME"
                     qsub $DEP -N "v_${m}_high" -l nodes=1:ppn=$CORES -l walltime=$HIGH_WALLTIME \
-                        -v "MODEL=$m,DIMS=$VBPEPS_DIMS,CASE=vbpeps_cold,CORES=$CORES,RUN=${RUN}_$m$EXTRA" development/hpc/job_models_vbpeps.pbs
+                        -v "MODEL=$m,DIMS=$VBPEPS_DIMS,CASE=$VBPEPS_CASE,CORES=$CORES,RUN=${RUN}_$m$EXTRA" development/hpc/job_models_vbpeps.pbs
                 done
                 IFS=: read -r m dims cases <<< "$BH_A"; high_extra $BH_A_CORES; submit_ctmrg "$m" "$dims" "$cases" "$BH_A_CORES" "$HIGH_WALLTIME"
                 EXTRA=""; SUFFIX="" ;;

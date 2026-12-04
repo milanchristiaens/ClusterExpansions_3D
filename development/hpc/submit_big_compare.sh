@@ -17,12 +17,14 @@ OCT_EIGENSOLVER=block_lanczos                  # eigensolver of ρ_F of the octa
 # job name:case:dims (chienv_chipeps_DCE; D_CE = 2 for the exact PEPO):cap (CTMRG3D: iterations, vbPEPS: LBFGS iterations);
 # octantleadweighted converges in about half the time of the other octant variants, so it gets a larger χenv; octant: stop at ϵ < 1e-6 or 1000 iterations
 CTMRG_JOBS="svd:svd_cold_auto:18_6_2:200 oblique:oblique_cold_auto:17_6_2:275 octantunweighted:octantunweighted_cold:16_6_2:1000 octantsigmaweighted:octantsigmaweighted_cold:16_6_2:1000 octantleadweighted:octantleadweighted_cold:17_6_2:1000"
-VBPEPS_JOB="vbpeps:false_cold:24_5_2:1000"     # vbPEPS (BetterPEPSKit, fixed environment); the time limit stops it before 1000 if needed
+# vbPEPS from the BP start state with the guard, the default vbPEPS method; its run name ends in _big_vbpepsbp
+VBPEPS_BP_JOB=${VBPEPS_BP_JOB:-"vbpepsbp:false_cold_bp:24_5_2:1000"}
+VBPEPS_JOB="vbpeps:false_cold:24_5_2:1000"     # vbPEPS (BetterPEPSKit, fixed environment, start rule); the time limit stops it before 1000 if needed
 # the same vbPEPS with the guard of FastBpeps.bpeps_optimize (a fresh check every GUARD_EVERY iterations); its run name ends in _big_vbpepsguard
 VBPEPS_GUARD_JOB=${VBPEPS_GUARD_JOB:-"vbpepsguard:false_cold:24_5_2:1000"}
 GUARD_EVERY=50
 VBPEPS_BOUNDARY_MAXITER=100                     # boundary CTMRG iterations per cost-function call of vbPEPS (as the run of 2 Dec)
-PARTS=${PARTS:-"ctmrg vbpeps"}                 # which jobs: ctmrg, vbpeps, vbpepsguard (on the command line: PARTS=vbpepsguard bash submit_big_compare.sh)
+PARTS=${PARTS:-"ctmrg vbpepsbp"}               # which jobs: ctmrg, vbpepsbp, vbpeps, vbpepsguard (on the command line: PARTS=vbpepsbp bash submit_big_compare.sh)
 CTMRG_ONLY=${CTMRG_ONLY:-}                     # only these CTMRG jobs (names separated by spaces, e.g. "svd oblique"); empty: all of CTMRG_JOBS
 # ------------------------------------------
 
@@ -43,6 +45,7 @@ submit_vbpeps() {   # job [extra variables]
         -v "PROFILE=$profile,CORES=$CORES_CTMRG,CASE=$case,DIMS=$dims,RUN=${RUN}_big_$name,$common,CE_COMPARE_BETAS=$BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_CTMRG_S,CE_COMPARE_VERBOSITY=1,CE_COMPARE_OCTANT_EIGENSOLVER=$OCT_EIGENSOLVER" \
         development/hpc/job_ctmrg_compare.pbs
 done
+[[ " $PARTS " == *" vbpepsbp "* ]] && submit_vbpeps "$VBPEPS_BP_JOB" ",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
 [[ " $PARTS " == *" vbpeps "* ]] && submit_vbpeps "$VBPEPS_JOB"
 [[ " $PARTS " == *" vbpepsguard "* ]] && submit_vbpeps "$VBPEPS_GUARD_JOB" ",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
 echo "Submitted run ${RUN}_big_*. Follow with: squeue -u \$USER ; grep -h OBS big_*.o*"

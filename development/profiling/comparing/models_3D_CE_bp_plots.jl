@@ -21,14 +21,15 @@ const QMC_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "referenc
 const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "models_bp_plots"))
 const COLORS = Dict("bp" => :gray, "svd_P05" => :royalblue, "svd_P0" => :crimson, "svdclass_P0" => :darkorange,
                     "octantunweighted" => :olive, "octantsigmaweighted" => :teal, "octantleadweighted" => :purple,
-                    "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown, "vbpeps_guard" => :darkred, "vbpeps_k20" => :gray40)
+                    "vbpeps_warm" => :saddlebrown, "vbpeps_cold" => :sandybrown, "vbpeps_guard" => :darkred, "vbpeps_k20" => :gray40,
+                    "vbpeps_bp" => :darkgreen)
 const HIDE_CASES = ["svd_P0"]          # cases we leave out of the plots
 # legend: the name of every case and the order of the cases (cases not in CASE_ORDER come last)
 const LABELS = Dict("bp" => "BP", "svd_P05" => "SVD (P = 0.5)", "svd_P0" => "SVD (P = 0)", "svdclass_P0" => "SVD (P = 0, Class)",
                     "octantleadweighted" => "Octant (lead)", "octantsigmaweighted" => "Octant (sigma)", "octantunweighted" => "Octant (unw.)",
-                    "vbpeps_guard" => "VbPEPS (guard)", "vbpeps_cold" => "VbPEPS (unguard)", "vbpeps_warm" => "VbPEPS (warm)", "vbpeps_k20" => "VbPEPS (k = 20)")
+                    "vbpeps_bp" => "VbPEPS (BP start)", "vbpeps_guard" => "VbPEPS (guard)", "vbpeps_cold" => "VbPEPS (unguard)", "vbpeps_warm" => "VbPEPS (warm)", "vbpeps_k20" => "VbPEPS (k = 20)")
 const CASE_ORDER = ["bp", "svd_P05", "svd_P0", "svdclass_P0", "octantleadweighted", "octantsigmaweighted", "octantunweighted",
-                    "vbpeps_guard", "vbpeps_cold", "vbpeps_warm", "vbpeps_k20"]
+                    "vbpeps_bp", "vbpeps_guard", "vbpeps_cold", "vbpeps_warm", "vbpeps_k20"]
 const LEGEND_FONTSIZE = 7
 const CASE_DIMS = Dict("octantleadweighted" => ("17", "5"))   # (χenv, χpeps) we plot for these cases instead of the dims of their newest run
 # runs from this run name on replace the older runs of these cases completely (other β); a case without such a run keeps its older rows

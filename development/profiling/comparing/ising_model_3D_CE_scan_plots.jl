@@ -20,7 +20,7 @@ include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_reference.jl"))
 # ======================================================================================================================
 const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "hortense_results.csv"))
 const OUT_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "scan_plots"))
-const METHODS = ["svd", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpepsguard", "vbpepsk20"]
+const METHODS = ["svd", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpepsbp", "vbpepsguard", "vbpepsk20"]
 # The top set of a method whose big-compare run does not end in _big_<method>: the end of the run name and the start of the run names (the old k20 runs)
 const TOP_SETS = Dict("vbpepsk20" => (; suffix = "_big_vbpeps", runs = ["20261124_1134", "20261126_0857"]))
 const BETA_RANGE = (0.19, 0.255)

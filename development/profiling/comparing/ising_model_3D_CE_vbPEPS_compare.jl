@@ -1,4 +1,4 @@
-# Comparison of the vbPEPS cases for the 3D Ising model (CE + variational boundary PEPS), g = 0: start (cold / warm) with the fixed environment (differentiate_environment = false), on the same CE PEPOs read from the PEPO file.
+# Comparison of the vbPEPS cases for the 3D Ising model (CE + variational boundary PEPS), g = 0: start (BP start, start rule, warm, old k20) with the fixed environment (differentiate_environment = false), on the same CE PEPOs read from the PEPO file.
 # Every observation is appended to data/profiling/comparing/ising_model_3D_CE_results.csv; the plots and settings go to a new run folder in data/profiling/comparing/ising_model_3D_CE_vbPEPS_compare/, and with REPLOT_DIR we only redo the plots of an earlier run.
 # Two implementations (VBPEPS_IMPL): :pepskit (ClusterExpansions.bpeps_optimize on PEPSKit 0.8.1, environment of the clone) and :betterpepskit (Lander's BetterPEPSKit, environment development/fast_vbpeps, which has no Plots).
 # Note on m: at g = 0 the exact <σᶻ> is 0 below βc (Z2 symmetry) and has an arbitrary sign above βc, so we plot |m|.
@@ -55,16 +55,16 @@ IN_FAST_ENV || include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_ref
 const PROFILE = Symbol(get(ENV, "CE_COMPARE_PROFILE", "laptop"))
 const β_ALL = [0.15, 0.21, 0.22, 0.225, 0.2275, 0.23, 0.24, 0.25, 0.35]   # one point deep in each phase and five around βc ≈ 0.2217 (the finite-χ transition is shifted and smeared)
 const β_PILOT = [0.19, 0.22, 0.25]                    # the β of the pilots: paramagnet, just below βc (the slowest point), ordered
-const CASES_ALL = ["false_cold", "false_warm", "false_cold_k20"]
+const CASES_ALL = ["false_cold_bp", "false_cold", "false_warm", "false_cold_k20"]
 const HPC_DIMS = (32, 3, 3)                          # dims of :hpc: set to the choice of the pilot
 const PROFILES = Dict(
     :laptop => (; dims = (14, 2, 2), β_obs = β_ALL, cases = CASES_ALL, run_budget_s = 3600.0, max_seconds_obs = 1200.0, min_seconds_obs = 60.0,
                 julia_threads = 4, blas_threads = 1),
-    :pilot  => (; dims = (32, 3, 3), β_obs = β_PILOT, cases = ["false_cold"], run_budget_s = 3600.0, max_seconds_obs = 3600.0, min_seconds_obs = 60.0,
+    :pilot  => (; dims = (32, 3, 3), β_obs = β_PILOT, cases = ["false_cold_bp"], run_budget_s = 3600.0, max_seconds_obs = 3600.0, min_seconds_obs = 60.0,
                 julia_threads = 3, blas_threads = 1),
-    :timing => (; dims = (27, 3, 3), β_obs = [0.21], cases = ["false_cold"], run_budget_s = 1800.0, max_seconds_obs = 1800.0, min_seconds_obs = 60.0,
+    :timing => (; dims = (27, 3, 3), β_obs = [0.21], cases = ["false_cold_bp"], run_budget_s = 1800.0, max_seconds_obs = 1800.0, min_seconds_obs = 60.0,
                 julia_threads = 4, blas_threads = 1),
-    :equal  => (; dims = (14, 2, 2), β_obs = β_ALL, cases = ["false_cold"], run_budget_s = 4200.0, max_seconds_obs = 1200.0, min_seconds_obs = 60.0,
+    :equal  => (; dims = (14, 2, 2), β_obs = β_ALL, cases = ["false_cold_bp"], run_budget_s = 4200.0, max_seconds_obs = 1200.0, min_seconds_obs = 60.0,
                 julia_threads = 4, blas_threads = 1),
     :hpc    => (; dims = HPC_DIMS, β_obs = β_ALL, cases = CASES_ALL, run_budget_s = 76800.0, max_seconds_obs = 25600.0, min_seconds_obs = 60.0,
                 julia_threads = 3, blas_threads = 1),
@@ -80,10 +80,11 @@ PEPO_KIND in (:ce, :exact) || error("CE_COMPARE_PEPO = $PEPO_KIND: use ce or exa
 #   CE_COMPARE_BUDGET_S   seconds for the case, and also the most one observation may use
 #   CE_COMPARE_MAXITER    the most LBFGS iterations per observation (optimizer_maxiter of base_kwargs; default 200)
 #   CE_COMPARE_BOUNDARY_MAXITER, CE_COMPARE_BOUNDARY_VERBOSITY   boundary_maxiter (default 300) and boundary_verbosity (default 1) of base_kwargs
-#   CE_COMPARE_GUARD_EVERY   a fresh check every so many iterations (the guard of FastBpeps.bpeps_optimize; default 0 = off)
+#   CE_COMPARE_GUARD_EVERY   a fresh check every so many iterations (the guard of FastBpeps.bpeps_optimize; default BP_GUARD_EVERY for the BP start, 0 = off for the others)
 const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_BUDGET_S", "CE_COMPARE_MAXITER", "CE_COMPARE_PEPO", "CE_COMPARE_BOUNDARY_MAXITER",
                                "CE_COMPARE_BOUNDARY_VERBOSITY", "CE_COMPARE_GUARD_EVERY") if haskey(ENV, n)]
-const GUARD_EVERY = parse(Int, get(ENV, "CE_COMPARE_GUARD_EVERY", "0"))
+const BP_GUARD_EVERY = 50
+guard_every(name) = haskey(ENV, "CE_COMPARE_GUARD_EVERY") ? parse(Int, ENV["CE_COMPARE_GUARD_EVERY"]) : bp_case(name) ? BP_GUARD_EVERY : 0
 BLAS.set_num_threads(P.blas_threads)
 Threads.nthreads() == P.julia_threads || @warn "Profile :$PROFILE expects julia -t $(P.julia_threads), but Threads.nthreads() = $(Threads.nthreads())"
 
@@ -141,6 +142,7 @@ const base_kwargs = (;
 # The profile (or CE_COMPARE_CASES) chooses which of them we run.
 const RUN_CASES = compare_cases(P.cases, CASES_ALL)
 const CASES = filter(c -> c[1] in RUN_CASES, [
+    ("false_cold_bp", false, false),    # the default: one start from the BP start state (vbpeps_bp_start in ../tools/compare_tools.jl)
     ("false_cold", false, false),
     ("false_warm", true, false),
     ("false_cold_k20", false, false),   # the old method: one start after 20 power steps (vbpeps_k20_start in ../tools/compare_tools.jl)
@@ -160,7 +162,7 @@ const SPREAD_OUTLIER_TOL = 0.1             # leave out a point whose |m| differs
 
 # Settings of the timing plots (4 bars per section, one per case)
 const TIMING_TOP = 4                     # number of sections in the self-time plot
-const CASE_COLORS = Dict("false_cold" => :steelblue, "false_warm" => :lightskyblue, "true_cold" => :firebrick, "true_warm" => :lightsalmon, "false_cold_k20" => :gray40)   # blue = fixed env, red = diff env, dark = cold, light = warm
+const CASE_COLORS = Dict("false_cold_bp" => :darkgreen, "false_cold" => :steelblue, "false_warm" => :lightskyblue, "true_cold" => :firebrick, "true_warm" => :lightsalmon, "false_cold_k20" => :gray40)   # blue = fixed env, red = diff env, dark = cold, light = warm
 
 # ======================================================================================================================
 # One case
@@ -195,9 +197,11 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
             # The actual optimisation (may be with warm start) and ⟨σᶻ⟩ on the converged state, with the implementation VBPEPS_IMPL
             # warm case: warm from the previous β, but cold near βc (warm_start_at in ../tools/compare_tools.jl)
             use_warm = warm && warm_start_at(β, BETA_C, WARM_WINDOW) && state !== nothing
-            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near βc; the k20 cases: vbpeps_k20_start
+            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near βc; the k20 cases: vbpeps_k20_start;
+            # the BP cases: vbpeps_bp_start
             run_start(start, seconds) = ((r, st) = observe(name, i, Os[i], pepsspace, envspace, obs, start, state, seconds, kwargs); (; res = r, state = st))
-            sel = k20_case(name) ? vbpeps_k20_start(run_start, allowed) : vbpeps_starts(run_start, β, BETA_C, allowed; warm = use_warm)
+            sel = k20_case(name) ? vbpeps_k20_start(run_start, allowed) : bp_case(name) ? vbpeps_bp_start(run_start, allowed) :
+                  vbpeps_starts(run_start, β, BETA_C, allowed; warm = use_warm)
             res = sel.kept.res
             state = sel.kept.state
             IN_FAST_ENV && FastBpeps.copy_state!(name, state)
@@ -260,13 +264,14 @@ end
 
 # ======================================================================================================================
 # One start of one observation with the implementation VBPEPS_IMPL: start = :warm (from state) or the number of power steps of a cold start
-# (START_STEPS of pepo_files.jl). Returns ((; cost, numfg, timed_out, normgrad, m, f_fresh), state for the next warm start).
+# (START_STEPS of pepo_files.jl) or :bp (the BP start, only :betterpepskit). Returns ((; cost, numfg, timed_out, normgrad, m, f_fresh), state for the next warm start).
 # input = Os[i] (see run_case), β = β_obs[i]
 # ======================================================================================================================
 function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed, kwargs)
     β = β_obs[i]
     cold = start !== :warm
     if VBPEPS_IMPL === :pepskit
+        start === :bp && error("the BP start needs CE_COMPARE_IMPL = betterpepskit")
         # cold: the seed and power steps of the start states of the PEPO file, so bpeps_optimize makes the same start state as the one :betterpepskit gets
         cold && Random.seed!(psi0_seed(β, Δβ_iter))
         res = TimerOutputs.@timeit to "expectation_value (vbPEPS and observable)" begin
@@ -287,7 +292,7 @@ function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed
                boundary_tol = kwargs.boundary_tol, boundary_maxiter = kwargs.boundary_maxiter, boundary_verbosity = kwargs.boundary_verbosity,
                gradient_tol = kwargs.gradient_tol, optimizer_memory = kwargs.optimizer_memory, optimizer_tol = kwargs.optimizer_tol,
                optimizer_maxiter = kwargs.optimizer_maxiter, optimizer_verbosity = get(kwargs, :optimizer_verbosity, 0),
-               differentiate_environment = kwargs.differentiate_environment, max_seconds = Float64(allowed), guard_every = GUARD_EVERY, FAST_KWARGS...)
+               differentiate_environment = kwargs.differentiate_environment, max_seconds = Float64(allowed), guard_every = guard_every(name), FAST_KWARGS...)
     key = "$name#$(start_name(start))"
     psi0 = cold ? start_state(input, start) : nothing
     res = FastBpeps.run_observation(key, input.O, input.M, psi0, dim(pepsspace), dim(envspace);
@@ -331,7 +336,7 @@ function plot_cases!(p, rows, y; labelled = false)
         isempty(sub) && continue
         βs = [r.β for r in sub]
         ys = [y(r) for r in sub]
-        plot!(p, βs, ys; color = colour(diff), linestyle = style(warm), marker = :circle, markersize = 4, label = labelled ? case_label(warm, diff) : "")
+        plot!(p, βs, ys; color = colour(diff), linestyle = style(warm), marker = :circle, markersize = 4, label = labelled ? case_label(name, warm, diff) : "")
         idx = findall(r -> r.timed_out, sub)
         isempty(idx) || scatter!(p, βs[idx], ys[idx]; color = colour(diff), markershape = :xcross, markersize = 5, markerstrokewidth = 1, label = "")
     end
@@ -385,12 +390,12 @@ function make_cost_time_figure(rows, outdir)
 end
 
 # Label, colour and line style of a case in all plots (colour: differentiate_environment, line style: warm start)
-case_label(warm, diff) = "$(diff ? "diff env" : "fixed env"), $(warm ? "warm" : "cold")"
+case_label(name, warm, diff) = "$(diff ? "diff env" : "fixed env"), $(warm ? "warm" : "cold")" * (bp_case(name) ? ", BP start" : k20_case(name) ? ", k20" : "")
 
 # All plots; each one in its own try, so that a failing plot does not stop the others
 function make_all_plots(rows, outdir)
-    spread_specs = [(; name, label = case_label(warm, diff), color = diff ? :crimson : :royalblue, linestyle = warm ? :dash : :solid) for (name, warm, diff) in CASES]
-    timing_specs = [(; name, label = case_label(warm, diff), color = CASE_COLORS[name]) for (name, warm, diff) in CASES]
+    spread_specs = [(; name, label = case_label(name, warm, diff), color = diff ? :crimson : :royalblue, linestyle = warm ? :dash : :solid) for (name, warm, diff) in CASES]
+    timing_specs = [(; name, label = case_label(name, warm, diff), color = CASE_COLORS[name]) for (name, warm, diff) in CASES]
     plots = [
         "compare_vbpeps_magnetization.png" => () -> make_magnetization_figure(rows, outdir, spread_specs),
         "compare_vbpeps_cost_time.png" => () -> make_cost_time_figure(rows, outdir),
@@ -442,6 +447,7 @@ function main()
         println(io, "PEPO = $PEPO_KIND", PEPO_KIND === :exact ? " (the exact file of stage 1, bond dimension 2)" : " (CE, PEPO file)")
         println(io, "SEED_BASE = $SEED_BASE, RUN_BUDGET_S = $RUN_BUDGET_S, MAX_SECONDS_OBS = $MAX_SECONDS_OBS (MAX_OBS_FACTOR = $MAX_OBS_FACTOR), MIN_SECONDS_OBS = $MIN_SECONDS_OBS")
         println(io, "VBPEPS_IMPL = $VBPEPS_IMPL", VBPEPS_IMPL === :betterpepskit ? ", FAST_KWARGS = $FAST_KWARGS" : "")
+        println(io, "BP start: BP_START_NOISE = $BP_START_NOISE, BP_START_SEED = $BP_START_SEED, BP_GUARD_EVERY = $BP_GUARD_EVERY")
         println(io, "START_STEPS = $START_STEPS, VBPEPS_CHECK_TOL = $VBPEPS_CHECK_TOL, VBPEPS_K1_WINDOW = $VBPEPS_K1_WINDOW (βc = $BETA_C)")
         println(io, "base_kwargs = $base_kwargs")
         println(io, "cases = $CASES")
