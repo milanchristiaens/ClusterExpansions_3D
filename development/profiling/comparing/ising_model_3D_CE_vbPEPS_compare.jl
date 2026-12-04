@@ -55,7 +55,7 @@ IN_FAST_ENV || include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_ref
 const PROFILE = Symbol(get(ENV, "CE_COMPARE_PROFILE", "laptop"))
 const β_ALL = [0.15, 0.21, 0.22, 0.225, 0.2275, 0.23, 0.24, 0.25, 0.35]   # one point deep in each phase and five around βc ≈ 0.2217 (the finite-χ transition is shifted and smeared)
 const β_PILOT = [0.19, 0.22, 0.25]                    # the β of the pilots: paramagnet, just below βc (the slowest point), ordered
-const CASES_ALL = ["false_cold", "false_warm"]
+const CASES_ALL = ["false_cold", "false_warm", "false_cold_k20"]
 const HPC_DIMS = (32, 3, 3)                          # dims of :hpc: set to the choice of the pilot
 const PROFILES = Dict(
     :laptop => (; dims = (14, 2, 2), β_obs = β_ALL, cases = CASES_ALL, run_budget_s = 3600.0, max_seconds_obs = 1200.0, min_seconds_obs = 60.0,
@@ -143,6 +143,7 @@ const RUN_CASES = compare_cases(P.cases, CASES_ALL)
 const CASES = filter(c -> c[1] in RUN_CASES, [
     ("false_cold", false, false),
     ("false_warm", true, false),
+    ("false_cold_k20", false, false),   # the old method: one start after 20 power steps (vbpeps_k20_start in ../tools/compare_tools.jl)
 ])
 
 
@@ -159,7 +160,7 @@ const SPREAD_OUTLIER_TOL = 0.1             # leave out a point whose |m| differs
 
 # Settings of the timing plots (4 bars per section, one per case)
 const TIMING_TOP = 4                     # number of sections in the self-time plot
-const CASE_COLORS = Dict("false_cold" => :steelblue, "false_warm" => :lightskyblue, "true_cold" => :firebrick, "true_warm" => :lightsalmon)   # blue = fixed env, red = diff env, dark = cold, light = warm
+const CASE_COLORS = Dict("false_cold" => :steelblue, "false_warm" => :lightskyblue, "true_cold" => :firebrick, "true_warm" => :lightsalmon, "false_cold_k20" => :gray40)   # blue = fixed env, red = diff env, dark = cold, light = warm
 
 # ======================================================================================================================
 # One case
@@ -194,9 +195,9 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
             # The actual optimisation (may be with warm start) and ⟨σᶻ⟩ on the converged state, with the implementation VBPEPS_IMPL
             # warm case: warm from the previous β, but cold near βc (warm_start_at in ../tools/compare_tools.jl)
             use_warm = warm && warm_start_at(β, BETA_C, WARM_WINDOW) && state !== nothing
-            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near βc
+            # the start rule of vbpeps_starts (compare_tools.jl): fresh-f check, retries and both cold starts near βc; the k20 cases: vbpeps_k20_start
             run_start(start, seconds) = ((r, st) = observe(name, i, Os[i], pepsspace, envspace, obs, start, state, seconds, kwargs); (; res = r, state = st))
-            sel = vbpeps_starts(run_start, β, BETA_C, allowed; warm = use_warm)
+            sel = k20_case(name) ? vbpeps_k20_start(run_start, allowed) : vbpeps_starts(run_start, β, BETA_C, allowed; warm = use_warm)
             res = sel.kept.res
             state = sel.kept.state
             IN_FAST_ENV && FastBpeps.copy_state!(name, state)
@@ -274,7 +275,7 @@ function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed
             (; result, m = ClusterExpansions.bpeps_observables(input, [obs], result)[1])
         end
         r = res.result
-        f_fresh = ClusterExpansions.bpeps_fresh_cost(input, r.psi, envspace; kwargs...)
+        f_fresh = k20_case(name) ? NaN : ClusterExpansions.bpeps_fresh_cost(input, r.psi, envspace; kwargs...)
         # (psi, env2, env3) for the warm start of the next observation (also after a timeout)
         return (; cost = r.cost, numfg = r.numfg, timed_out = r.timed_out, normgrad = r.normgradhistory === nothing ? NaN : last(r.normgradhistory), m = res.m,
                 f_fresh), (r.psi, r.env2, r.env3)
@@ -288,9 +289,9 @@ function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed
                optimizer_maxiter = kwargs.optimizer_maxiter, optimizer_verbosity = get(kwargs, :optimizer_verbosity, 0),
                differentiate_environment = kwargs.differentiate_environment, max_seconds = Float64(allowed), guard_every = GUARD_EVERY, FAST_KWARGS...)
     key = "$name#$(start_name(start))"
-    psi0 = cold ? input.starts[findfirst(==(start), START_STEPS)] : nothing
+    psi0 = cold ? start_state(input, start) : nothing
     res = FastBpeps.run_observation(key, input.O, input.M, psi0, dim(pepsspace), dim(envspace);
-                                    warm = !cold, warm_from = name, seed = rand(1:typemax(Int32)), fresh_check = true, fast_kw...)
+                                    warm = !cold, warm_from = name, seed = rand(1:typemax(Int32)), fresh_check = !k20_case(name), fast_kw...)
     return res, key
 end
 

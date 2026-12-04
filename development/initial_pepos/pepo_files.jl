@@ -16,7 +16,8 @@ psi0_seed(β, Δβ) = PSI0_SEED_BASE + round(Int, β / Δβ)
 
 # The vbPEPS start states in the PEPO files: the random tensor of the seed after START_STEPS[j] power-method steps (0 = the random tensor itself).
 # Many power steps give an almost Z2-symmetric start (a saddle point of the cost); we start from 0 steps and use 1 step as the second start.
-const START_STEPS = [0, 1]
+# 20 steps is the start of the old vbPEPS method (the k20 cases).
+const START_STEPS = [0, 1, 20]
 
 # The packed start states of the 2D tensor O at β for every χ of chipeps: starts[j][k] has START_STEPS[j] steps and bond dimension chipeps[k]
 # (in the ClusterExpansions environment)
@@ -25,9 +26,16 @@ function bpeps_start_states(O, chipeps, seed)
             for s in START_STEPS]
 end
 
-# An error if the start states of the file f (at path) are not those of START_STEPS (an older file)
-check_start_steps(f, path) = get(f, "start_steps", nothing) == START_STEPS ||
+# An error if the file f (at path) has no start states after 0 and 1 power steps (the starts of vbpeps_starts; an older file)
+check_start_steps(f, path) = issubset([0, 1], get(f, "start_steps", Int[])) ||
     error("the vbPEPS start states of $path are not those of START_STEPS = $START_STEPS (an older file): make the PEPO file again")
+
+# The start state of input (a row of load_bpeps_tensors) after s power steps; an error if its PEPO file does not have it
+function start_state(input, s)
+    j = findfirst(==(s), input.start_steps)
+    j === nothing && error("the PEPO file has no vbPEPS start state after $s power steps (only $(input.start_steps)): make it again with START_STEPS = $START_STEPS")
+    return input.starts[j]
+end
 
 # A tensor without symmetry as plain data, and back
 pack_tensor(t) = (; cod = [(dim(v), isdual(v)) for v in codomain(t)], dom = [(dim(v), isdual(v)) for v in domain(t)], data = convert(Array, t))
@@ -99,11 +107,13 @@ function build_pepos(β_obs, Δβ_iter, D, J, g)
     return Os
 end
 
-# The 2D tensors of the vbPEPS at the β of β_obs, packed: [(; O, M, starts)] with starts[j] the start state of this chipeps after START_STEPS[j] power steps
+# The 2D tensors of the vbPEPS at the β of β_obs, packed: [(; O, M, starts, start_steps)] with starts[j] the start state of this chipeps after start_steps[j]
+# power steps (the start_steps of the file)
 function load_bpeps_tensors(β_obs, Δβ, D_CE, J, g, chipeps; kind = :ce)
     f = read_pepo_file(D_CE, Δβ, J, g; kind)
     k = findfirst(==(chipeps), f["chipeps"])
     k === nothing && error("chipeps = $chipeps has no start states in the PEPO file (chipeps = $(f["chipeps"])): add it to CHIPEPS of development/initial_pepos/ising_model_3D_CE_pepos.jl and run it again")
     check_start_steps(f, pepo_file(D_CE, Δβ, J, g; kind))
-    return [(; O = f["O"][i], M = f["M"][i], starts = [f["psi_start"][j][k][i] for j in eachindex(START_STEPS)]) for i in (pepo_index(f, β) for β in β_obs)]
+    steps = f["start_steps"]
+    return [(; O = f["O"][i], M = f["M"][i], starts = [f["psi_start"][j][k][i] for j in eachindex(steps)], start_steps = steps) for i in (pepo_index(f, β) for β in β_obs)]
 end

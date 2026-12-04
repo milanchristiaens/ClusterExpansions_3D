@@ -101,6 +101,16 @@ function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
     return (; kept, runs, note)
 end
 
+# The start of the old vbPEPS method (cases ending in _k20): one cold start after K20_STEPS power steps with all the time, no fresh check and no retry.
+# Returns the same as vbpeps_starts.
+const K20_STEPS = 20
+k20_case(name) = endswith(name, "_k20")
+function vbpeps_k20_start(run_start, allowed)
+    r = run_start(K20_STEPS, allowed)
+    kept = (; start = K20_STEPS, r.res, r.state, ok = true, stuck = false)
+    return (; kept, runs = [kept], note = "start k$K20_STEPS (no fresh check)")
+end
+
 # ======================================================================================================================
 # Sanity check of the final cost f = −ln λ = −(1/N) ln Z:
 # Where: 

@@ -88,7 +88,7 @@ function observe(name, β, input, obss, start, state, allowed, kwargs)
                FAST_KWARGS...)
     # every start keeps its own state (key name#start); the kept one is copied to name, the warm start of the next β
     key = "$name#$(start_name(start))"
-    psi0 = cold ? input.starts[findfirst(==(start), START_STEPS)] : nothing
+    psi0 = cold ? start_state(input, start) : nothing
     res = FastBpeps.run_observation(key, input.O, input.M, psi0, chipeps, chienv; warm = !cold, warm_from = name, seed = rand(1:typemax(Int32)),
                                     fresh_check = true, fast_kw...)
     return res, key

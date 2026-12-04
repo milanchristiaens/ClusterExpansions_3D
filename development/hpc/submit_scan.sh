@@ -24,18 +24,24 @@ OCTANTS="octantunweighted:octantunweighted_cold:1000:$OCTANT_SETS octantsigmawei
 # vbPEPS with the guard of FastBpeps.bpeps_optimize (top set: the run ending in _big_vbpepsguard of submit_big_compare.sh)
 VBPEPS="vbpepsguard:false_cold:1000:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_3_2"   # about 1/2, 1/4, ... of the cost per call of the top set (24,5,2) (∝ χenv³χpeps⁴), χenv ≥ 0.64 χpeps²
 GUARD_EVERY=50
-METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS"       # leave out a method to skip it
+# the old vbPEPS method: one start after 20 power steps, no guard, no fresh check, no retry (top set: the old runs at (32,7,2) of the big compare)
+VBPEPS_K20="vbpepsk20:false_cold_k20:1000:32_6_2+24_6_2+24_5_2+20_5_2+17_5_2+17_4_2+12_3_2"   # about 1/2, 1/4, ... of the cost per call of (32,7,2)
+METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS $VBPEPS_K20"   # leave out a method to skip it
+ONLY=${ONLY:-}                                 # only these methods (names separated by spaces, e.g. "vbpepsk20"); empty: all of METHODS
 # ------------------------------------------
 
+squeue -u "$USER" -h -o %j | grep -qx pepos && { echo "The pepos job is still queued or running: wait until it has finished (the PEPO files need the new start states)."; exit 1; }
 RUN=$(date +%Y%m%d_%H%M)
 n=0
 for m in $METHODS; do
     IFS=: read -r name case cap sets <<< "$m"
+    [[ -n "$ONLY" && " $ONLY " != *" $name "* ]] && continue
+    guard=""; [[ $name == vbpepsguard ]] && guard=",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
     for dims in ${sets//+/ }; do
         run="${RUN}_scan_${name}_${dims}"
         if [[ $name == vbpeps* ]]; then
             qsub -N "scan_${name}_$dims" -l nodes=1:ppn=$CORES_VBPEPS -l walltime=$WALLTIME_VBPEPS \
-                -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=$run,CE_COMPARE_PEPO=exact,CE_COMPARE_BETAS=$VBPEPS_BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER,CE_COMPARE_GUARD_EVERY=$GUARD_EVERY" \
+                -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=$run,CE_COMPARE_PEPO=exact,CE_COMPARE_BETAS=$VBPEPS_BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER$guard" \
                 development/hpc/job_vbpeps_compare.pbs
         else
             profile=pilot; [[ $name == octant* ]] && profile=pilot_octant

@@ -56,6 +56,7 @@ function save_pepo_file(path, Os, D_CE, obs)
     pepo3d, O2, M2 = Any[], Any[], Any[]
     # psi_start[j][k][i] is the start state after START_STEPS[j] power steps (pepo_files.jl) for CHIPEPS[k] at BETAS[i]
     psi_start = [[Any[] for _ in CHIPEPS] for _ in START_STEPS]
+    # psi_start is a (START_STEPS × CHIPEPS) grid of lists, now we append one list at a time each for a single BETAS[i].
     for (i, β) in enumerate(BETAS)
         PEPO = Os[i]
         # traces the two physical legs and reorders the legs to O[D, U; N, E, S, W]

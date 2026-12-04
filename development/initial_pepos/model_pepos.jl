@@ -84,7 +84,8 @@ function load_model_pepos(name, β_obs)
     return [unpack_tensor(f["pepo3d"][idx(β)]) for β in β_obs]
 end
 
-# The 2D tensors of the vbPEPS at the β of β_obs, packed: [(; O, M = [M1, M2], starts)] with starts[j] the start state of this chipeps after START_STEPS[j] power steps
+# The 2D tensors of the vbPEPS at the β of β_obs, packed: [(; O, M = [M1, M2], starts, start_steps)] with starts[j] the start state of this chipeps after
+# start_steps[j] power steps (the start_steps of the file)
 function load_model_bpeps_tensors(name, β_obs, chipeps)
     path = model_pepo_file(name)
     f = isfile(path) ? JLD2.load(path) : error("No PEPO file $path: run development/initial_pepos/models_3D_CE_pepos.jl first (with CE_MODELS = $name)")
@@ -93,5 +94,6 @@ function load_model_bpeps_tensors(name, β_obs, chipeps)
     k === nothing && error("chipeps = $chipeps has no start states in $path (chipeps = $(f["chipeps"])): add it to CHIPEPS of models_3D_CE_pepos.jl and run it again")
     check_start_steps(f, path)
     idx(β) = (i = findfirst(b -> isapprox(b, β; atol = 1.0e-10), f["beta"]); i === nothing ? error("β = $β is not in $path ($(f["beta"]))") : i)
-    return [(; O = f["O"][i], M = f["M"][i], starts = [f["psi_start"][j][k][i] for j in eachindex(START_STEPS)]) for i in map(idx, β_obs)]
+    steps = f["start_steps"]
+    return [(; O = f["O"][i], M = f["M"][i], starts = [f["psi_start"][j][k][i] for j in eachindex(steps)], start_steps = steps) for i in map(idx, β_obs)]
 end

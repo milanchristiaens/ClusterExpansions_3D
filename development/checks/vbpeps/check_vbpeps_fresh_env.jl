@@ -68,7 +68,7 @@ function main()
     for k in STARTS
         key = "k$k"
         @info "===== $MODEL β = $BETA, start $key, (χenv, χpeps) = ($CHIENV, $CHIPEPS) ====="
-        res = FastBpeps.run_observation(key, inp.O, inp.M, inp.starts[findfirst(==(k), START_STEPS)], CHIPEPS, CHIENV; warm = false, seed = SEED,
+        res = FastBpeps.run_observation(key, inp.O, inp.M, start_state(inp, k), CHIPEPS, CHIENV; warm = false, seed = SEED,
                                         fresh_check = true, max_seconds = MAX_SECONDS, RUN_KW...)
         psi, env2, env3 = FastBpeps.STATES[key]
         @printf("RUN %s: f %.10f  f_fresh_check %.10f  Δf %.2e  gradient %.2e  timed out %s  %s = %.6f  %s = %.6f\n", key, res.cost, res.f_fresh,
