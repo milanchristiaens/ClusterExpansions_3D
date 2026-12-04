@@ -216,7 +216,7 @@ function bpeps_optimize(
         last_state[] = (x, f)
         iters_done[] = numiter
         if guard_every > 0
-            # x = (peps, env2, env3), needed to give because g⋅g depends on location x of curved parameter spacec
+            # x = (peps, env2, env3), needed to give because g⋅g depends on location x of curved parameter space
             ng = sqrt(PEPSKit.real_inner(x, g, g))
             # Smallest norm seen so far
             ng_min[] = min(ng_min[], ng)

@@ -82,7 +82,7 @@ function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
         r = run_start(s, isempty(runs) ? VBPEPS_FIRST_FRACTION * allowed : left)
         # A run that the guard stopped before any check passed returns its start state: we count it as failed
         stuck = get(r.res, :guard_stopped, false) && get(r.res, :guard_good_iter, -1) == 0
-        # Check the fresh f with obtained f
+        # Check the fresh f with obtained f (also for unguarded vbPEPS runs)
         ok = !stuck && isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
         push!(runs, (; start = s, r.res, r.state, ok, stuck))
         # Stop at first good run
