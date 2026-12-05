@@ -28,22 +28,35 @@ VBPEPS="vbpepsguard:false_cold:1000:19_5_2+20_4_2+15_4_2+13_4_2+11_4_2+12_3_2+6_
 GUARD_EVERY=50
 # the old vbPEPS method: one start after 20 power steps, no guard, no fresh check, no retry (top set: the old runs at (32,7,2) of the big compare)
 VBPEPS_K20="vbpepsk20:false_cold_k20:1000:32_6_2+24_6_2+24_5_2+20_5_2+17_5_2+17_4_2+12_3_2"   # about 1/2, 1/4, ... of the cost per call of (32,7,2)
-METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS_BP $VBPEPS $VBPEPS_K20"   # leave out a method to skip it
+# the near-βc scan of vbPEPS with the BP start: its own β (0.22 to 0.23, densest around βc), stricter tolerances and more boundary iterations
+# (top set: the run ending in _big_vbpepsbpc of submit_big_compare.sh); χenv ≈ 4 χpeps, (18,6,2) as the check of χenv at χpeps 6
+VBPEPS_BPC="vbpepsbpc:false_cold_bp:2000:24_6_2+18_6_2+20_5_2+16_4_2+12_3_2"
+BPC_BETAS="0.22_0.221_0.2214_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
+BPC_SETTINGS=",CE_COMPARE_OPTIMIZER_TOL=1e-6,CE_COMPARE_GRADIENT_TOL=1e-7"
+BPC_BOUNDARY_MAXITER=200
+METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS_BP $VBPEPS $VBPEPS_K20"   # leave out a method to skip it; vbpepsbpc only with ONLY=vbpepsbpc
 ONLY=${ONLY:-}                                 # only these methods (names separated by spaces, e.g. "vbpepsbp"); empty: all of METHODS
+ONLY_SETS=${ONLY_SETS:-}                       # only these sets (e.g. "24_6_2"), for a pilot; empty: all sets of the method
+ONLY_BETAS=${ONLY_BETAS:-}                     # only these β (e.g. "0.2217_0.2218"), for a pilot; the run name then gets _pilot
 # ------------------------------------------
 
 squeue -u "$USER" -h -o %j | grep -qx pepos && { echo "The pepos job is still queued or running: wait until it has finished (the PEPO files need the new start states)."; exit 1; }
 RUN=$(date +%Y%m%d_%H%M)
+[[ " $ONLY " == *" vbpepsbpc "* ]] && METHODS="$METHODS $VBPEPS_BPC"
 n=0
 for m in $METHODS; do
     IFS=: read -r name case cap sets <<< "$m"
     [[ -n "$ONLY" && " $ONLY " != *" $name "* ]] && continue
-    guard=""; [[ $name == vbpepsguard || $name == vbpepsbp ]] && guard=",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
+    guard=""; [[ $name == vbpepsguard || $name == vbpepsbp || $name == vbpepsbpc ]] && guard=",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
+    vbetas=$VBPEPS_BETAS; vmaxiter=$VBPEPS_BOUNDARY_MAXITER; extra=""
+    [[ $name == vbpepsbpc ]] && { vbetas=$BPC_BETAS; vmaxiter=$BPC_BOUNDARY_MAXITER; extra=$BPC_SETTINGS; }
+    [[ -n "$ONLY_BETAS" ]] && vbetas=$ONLY_BETAS
     for dims in ${sets//+/ }; do
-        run="${RUN}_scan_${name}_${dims}"
+        [[ -n "$ONLY_SETS" && " $ONLY_SETS " != *" $dims "* ]] && continue
+        run="${RUN}_scan_${name}_${dims}"; [[ -n "$ONLY_BETAS" ]] && run="${RUN}_pilot_${name}_${dims}"
         if [[ $name == vbpeps* ]]; then
             qsub -N "scan_${name}_$dims" -l nodes=1:ppn=$CORES_VBPEPS -l walltime=$WALLTIME_VBPEPS \
-                -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=$run,CE_COMPARE_PEPO=exact,CE_COMPARE_BETAS=$VBPEPS_BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER$guard" \
+                -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=$run,CE_COMPARE_PEPO=exact,CE_COMPARE_BETAS=$vbetas,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$vmaxiter$guard$extra" \
                 development/hpc/job_vbpeps_compare.pbs
         else
             profile=pilot; [[ $name == octant* ]] && profile=pilot_octant

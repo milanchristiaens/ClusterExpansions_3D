@@ -22,19 +22,24 @@ VBPEPS_BP_JOB=${VBPEPS_BP_JOB:-"vbpepsbp:false_cold_bp:24_5_2:1000"}
 VBPEPS_JOB="vbpeps:false_cold:24_5_2:1000"     # vbPEPS (BetterPEPSKit, fixed environment, start rule); the time limit stops it before 1000 if needed
 # the same vbPEPS with the guard of FastBpeps.bpeps_optimize (a fresh check every GUARD_EVERY iterations); its run name ends in _big_vbpepsguard
 VBPEPS_GUARD_JOB=${VBPEPS_GUARD_JOB:-"vbpepsguard:false_cold:24_5_2:1000"}
+# the top set of the near-βc scan (method vbpepsbpc of submit_scan.sh): its own β, tolerances and boundary iterations; run name ends in _big_vbpepsbpc
+VBPEPS_BPC_JOB=${VBPEPS_BPC_JOB:-"vbpepsbpc:false_cold_bp:28_6_2:2000"}
+BPC_BETAS="0.22_0.221_0.2214_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
+BPC_SETTINGS=",CE_COMPARE_OPTIMIZER_TOL=1e-6,CE_COMPARE_GRADIENT_TOL=1e-7"
+BPC_BOUNDARY_MAXITER=200
 GUARD_EVERY=50
 VBPEPS_BOUNDARY_MAXITER=100                     # boundary CTMRG iterations per cost-function call of vbPEPS (as the run of 2 Dec)
-PARTS=${PARTS:-"ctmrg vbpepsbp"}               # which jobs: ctmrg, vbpepsbp, vbpeps, vbpepsguard (on the command line: PARTS=vbpepsbp bash submit_big_compare.sh)
+PARTS=${PARTS:-"ctmrg vbpepsbp"}               # which jobs: ctmrg, vbpepsbp, vbpepsbpc, vbpeps, vbpepsguard (on the command line: PARTS=vbpepsbp bash submit_big_compare.sh)
 CTMRG_ONLY=${CTMRG_ONLY:-}                     # only these CTMRG jobs (names separated by spaces, e.g. "svd oblique"); empty: all of CTMRG_JOBS
 # ------------------------------------------
 
 squeue -u "$USER" -h -o %j | grep -qx pepos && { echo "The pepos job is still queued or running: wait until it has finished (the PEPO files need the new β)."; exit 1; }
 RUN=$(date +%Y%m%d_%H%M)
 common="CE_COMPARE_PEPO=exact"
-submit_vbpeps() {   # job [extra variables]
+submit_vbpeps() {   # job [extra variables] [β] [boundary maxiter]
     IFS=: read -r name case dims cap <<< "$1"
     qsub -N "big_$name" -l nodes=1:ppn=$CORES_VBPEPS -l walltime=$WALLTIME_VBPEPS \
-        -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=${RUN}_big_$name,$common,CE_COMPARE_BETAS=$VBPEPS_BETAS,CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=$VBPEPS_BOUNDARY_MAXITER${2:-}" \
+        -v "PROFILE=pilot,IMPL=betterpepskit,CORES=$CORES_VBPEPS,CASE=$case,DIMS=$dims,RUN=${RUN}_big_$name,$common,CE_COMPARE_BETAS=${3:-$VBPEPS_BETAS},CE_COMPARE_MAXITER=$cap,CE_COMPARE_BUDGET_S=$BUDGET_VBPEPS_S,CE_COMPARE_BOUNDARY_MAXITER=${4:-$VBPEPS_BOUNDARY_MAXITER}${2:-}" \
         development/hpc/job_vbpeps_compare.pbs
 }
 [[ " $PARTS " == *" ctmrg "* ]] && for job in $CTMRG_JOBS; do
@@ -46,6 +51,7 @@ submit_vbpeps() {   # job [extra variables]
         development/hpc/job_ctmrg_compare.pbs
 done
 [[ " $PARTS " == *" vbpepsbp "* ]] && submit_vbpeps "$VBPEPS_BP_JOB" ",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
+[[ " $PARTS " == *" vbpepsbpc "* ]] && submit_vbpeps "$VBPEPS_BPC_JOB" ",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY$BPC_SETTINGS" "$BPC_BETAS" "$BPC_BOUNDARY_MAXITER"
 [[ " $PARTS " == *" vbpeps "* ]] && submit_vbpeps "$VBPEPS_JOB"
 [[ " $PARTS " == *" vbpepsguard "* ]] && submit_vbpeps "$VBPEPS_GUARD_JOB" ",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
 echo "Submitted run ${RUN}_big_*. Follow with: squeue -u \$USER ; grep -h OBS big_*.o*"

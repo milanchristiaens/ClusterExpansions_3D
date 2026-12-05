@@ -80,9 +80,10 @@ PEPO_KIND in (:ce, :exact) || error("CE_COMPARE_PEPO = $PEPO_KIND: use ce or exa
 #   CE_COMPARE_BUDGET_S   seconds for the case, and also the most one observation may use
 #   CE_COMPARE_MAXITER    the most LBFGS iterations per observation (optimizer_maxiter of base_kwargs; default 200)
 #   CE_COMPARE_BOUNDARY_MAXITER, CE_COMPARE_BOUNDARY_VERBOSITY   boundary_maxiter (default 300) and boundary_verbosity (default 1) of base_kwargs
+#   CE_COMPARE_OPTIMIZER_TOL, CE_COMPARE_GRADIENT_TOL   optimizer_tol (default 1e-5) and gradient_tol (default 1e-6) of base_kwargs
 #   CE_COMPARE_GUARD_EVERY   a fresh check every so many iterations (the guard of FastBpeps.bpeps_optimize; default BP_GUARD_EVERY for the BP start, 0 = off for the others)
 const OVERRIDES = [n for n in ("CE_COMPARE_BETAS", "CE_COMPARE_BUDGET_S", "CE_COMPARE_MAXITER", "CE_COMPARE_PEPO", "CE_COMPARE_BOUNDARY_MAXITER",
-                               "CE_COMPARE_BOUNDARY_VERBOSITY", "CE_COMPARE_GUARD_EVERY") if haskey(ENV, n)]
+                               "CE_COMPARE_BOUNDARY_VERBOSITY", "CE_COMPARE_GUARD_EVERY", "CE_COMPARE_OPTIMIZER_TOL", "CE_COMPARE_GRADIENT_TOL") if haskey(ENV, n)]
 const BP_GUARD_EVERY = 50
 guard_every(name) = haskey(ENV, "CE_COMPARE_GUARD_EVERY") ? parse(Int, ENV["CE_COMPARE_GUARD_EVERY"]) : bp_case(name) ? BP_GUARD_EVERY : 0
 BLAS.set_num_threads(P.blas_threads)
@@ -96,7 +97,7 @@ const g = 0.0
 const chienv, chipeps, D_CE = compare_dims(P.dims)
 PEPO_KIND === :exact && D_CE != 2 && error("CE_COMPARE_PEPO = exact has bond dimension 2: choose dims with D_CE = 2 (for example CE_COMPARE_DIMS = 27_3_2), not $D_CE")
 const Δβ_iter = 0.0025
-# The β values of the observations (increasing; every value must be a multiple of Δβ_iter): from the profile
+# The β values of the observations (increasing; for the CE PEPOs multiples of Δβ_iter, the exact PEPOs only need to be in their file): from the profile
 const β_obs = env_override("CE_COMPARE_BETAS", parse_betas, P.β_obs)
 
 const SEED_BASE = 1000              # observation i uses Random.seed!(SEED_BASE + i), the same in all cases
@@ -132,8 +133,8 @@ const base_kwargs = (;
     boundary_alg_type = C4vCTMRG, symmetrization = RotateReflect(),
     boundary_tol = 1.0e-8, boundary_maxiter = env_override("CE_COMPARE_BOUNDARY_MAXITER", s -> parse(Int, s), 300),   # the CTMRG error often stays at 1e-8 – 1e-6 (gap cut); a lower tol only runs to maxiter
     boundary_verbosity = env_override("CE_COMPARE_BOUNDARY_VERBOSITY", s -> parse(Int, s), 1),   # 3: the error of every boundary CTMRG iteration
-    gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20,
-    optimizer_memory = 64, optimizer_tol = 1.0e-5,
+    gradient_tol = env_override("CE_COMPARE_GRADIENT_TOL", s -> parse(Float64, s), 1.0e-6), gradient_maxiter = 5, gradient_krylovdim = 20,
+    optimizer_memory = 64, optimizer_tol = env_override("CE_COMPARE_OPTIMIZER_TOL", s -> parse(Float64, s), 1.0e-5),
     optimizer_maxiter = env_override("CE_COMPARE_MAXITER", s -> parse(Int, s), 200),   # the time limit stops it before that if needed
     optimizer_verbosity = 2,
 )
@@ -213,7 +214,7 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
             GC.gc()             # the garbage of the optimization (see memory_note in ../tools/compare_tools.jl); after dt, so not in the timings
 
             # Print/save result
-            println("OBS $name β = $(round(β; digits = 3)): f = $(res.cost), calls = $(res.numfg), time = $(round(dt; digits = 1)) s, timed out = $(res.timed_out), m = $(res.m), ", check, "; ", memory_note())
+            println("OBS $name β = $(round(β; digits = 6)): f = $(res.cost), calls = $(res.numfg), time = $(round(dt; digits = 1)) s, timed out = $(res.timed_out), m = $(res.m), ", check, "; ", memory_note())
             flush(stdout)       # the line is in the job log at once (also when the job is killed later)
 
             append_ising_row(resultspath; row_settings..., β, m = ComplexF64(res.m), f = res.cost, iters = res.numfg, timed_out = res.timed_out,
@@ -223,7 +224,7 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
             # Time untill failure
             dt = time() - t_obs
             # Print/Save the result
-            @error "OBS $name β = $(round(β; digits = 3)) failed" exception = (err, catch_backtrace())
+            @error "OBS $name β = $(round(β; digits = 6)) failed" exception = (err, catch_backtrace())
             append_ising_row(resultspath; row_settings..., β, m = complex(NaN, NaN), allowed_s = allowed, time_s = dt, 
                              check = "ERROR: " * first(sprint(showerror, err), 150))
 
