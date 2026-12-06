@@ -29,8 +29,8 @@ GUARD_EVERY=50
 # the old vbPEPS method: one start after 20 power steps, no guard, no fresh check, no retry (top set: the old runs at (32,7,2) of the big compare)
 VBPEPS_K20="vbpepsk20:false_cold_k20:1000:32_6_2+24_6_2+24_5_2+20_5_2+17_5_2+17_4_2+12_3_2"   # about 1/2, 1/4, ... of the cost per call of (32,7,2)
 # the near-βc scan of vbPEPS with the BP start: its own β (0.22 to 0.23, densest around βc), stricter tolerances and more boundary iterations
-# (top set: the run ending in _big_vbpepsbpc of submit_big_compare.sh); χenv ≈ 4 χpeps, (18,6,2) as the check of χenv at χpeps 6
-VBPEPS_BPC="vbpepsbpc:false_cold_bp:2000:24_6_2+18_6_2+20_5_2+16_4_2+12_3_2"
+# (top set: the run ending in _big_vbpepsbpc of submit_big_compare.sh); χenv ≈ 4 χpeps; (16,4,2) is the largest set that converges at all 10 β within the budget
+VBPEPS_BPC="vbpepsbpc:false_cold_bp:2000:16_4_2+14_4_2+12_3_2+9_3_2+8_2_2"
 BPC_BETAS="0.22_0.221_0.2214_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
 BPC_SETTINGS=",CE_COMPARE_OPTIMIZER_TOL=1e-6,CE_COMPARE_GRADIENT_TOL=1e-7"
 BPC_BOUNDARY_MAXITER=200
