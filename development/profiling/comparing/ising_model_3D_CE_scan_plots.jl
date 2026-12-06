@@ -24,7 +24,7 @@ const METHODS = ["svd", "oblique", "octantunweighted", "octantsigmaweighted", "o
 # The top set of a method whose big-compare run does not end in _big_<method>: the end of the run name and the start of the run names (the old k20 runs)
 const TOP_SETS = Dict("vbpepsk20" => (; suffix = "_big_vbpeps", runs = ["20261124_1134", "20261126_0857"]))
 const BETA_RANGE = (0.19, 0.255)
-const BETA_RANGES = Dict("vbpepsbpc" => (0.2195, 0.2305))   # methods with their own β range (the near-βc scan)
+const BETA_RANGES = Dict("vbpepsbpc" => (0.2195, 0.2255))   # methods with their own β range (the near-βc scan)
 # core hours of a set: the sum of the times of its observations (without compilation) × the cores of the jobs of submit_scan.sh
 const CORES = Dict("CTMRG3D" => 4, "vbPEPS" => 3)
 const ZOOM_METHODS = ["vbpepsbp", "vbpepsbpc"]     # these methods get a y range of the difference panel that fits only their own points (the BP line may leave it)
