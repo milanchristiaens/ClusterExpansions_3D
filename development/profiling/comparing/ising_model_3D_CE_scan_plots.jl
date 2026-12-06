@@ -92,6 +92,7 @@ function main()
             append!(all_d, d)
             bad = findall(not_converged, rs)
             isempty(bad) || scatter!(p_d, b[bad], d[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
+            isempty(bad) || scatter!(p_m, b[bad], m[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
         end
         vline!(p_m, [βc_ising]; color = :gray, linestyle = :dot, label = "")
         vline!(p_d, [βc_ising]; color = :gray, linestyle = :dot, label = "")
