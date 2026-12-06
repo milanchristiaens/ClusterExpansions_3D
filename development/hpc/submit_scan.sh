@@ -34,11 +34,13 @@ VBPEPS_BPC="vbpepsbpc:false_cold_bp:2000:16_4_2+14_4_2+11_4_2+15_3_2+12_3_2+9_3_
 BPC_BETAS="0.22_0.2205_0.2208_0.221_0.2212_0.2214_0.2215_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
 BPC_SETTINGS=",CE_COMPARE_OPTIMIZER_TOL=1e-6,CE_COMPARE_GRADIENT_TOL=1e-7"
 BPC_BOUNDARY_MAXITER=200
+BPC_EXTRA_SETS="20_5_2"                         # too expensive for all β: only submitted when named in ONLY_SETS
 METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS_BP $VBPEPS $VBPEPS_K20"   # leave out a method to skip it; vbpepsbpc only with ONLY=vbpepsbpc
 ONLY=${ONLY:-}                                 # only these methods (names separated by spaces, e.g. "vbpepsbp"); empty: all of METHODS
 ONLY_SETS=${ONLY_SETS:-}                       # only these sets (e.g. "24_6_2"), for a pilot; empty: all sets of the method
 ONLY_BETAS=${ONLY_BETAS:-}                     # only these β (e.g. "0.2217_0.2218"), for a pilot; the run name then gets _pilot
 ADD_BETAS=${ADD_BETAS:-}                       # vbPEPS only: only these β, added to an existing scan (the run name keeps _scan, so the plot joins them to the set)
+BPC_TOL=${BPC_TOL:-}                           # vbpepsbpc only: this optimizer tolerance (e.g. "1e-5", gradient tolerance a tenth of it) instead of those of BPC_SETTINGS
 # ------------------------------------------
 
 squeue -u "$USER" -h -o %j | grep -qx pepos && { echo "The pepos job is still queued or running: wait until it has finished (the PEPO files need the new start states)."; exit 1; }
@@ -52,6 +54,8 @@ for m in $METHODS; do
     guard=""; [[ $name == vbpepsguard || $name == vbpepsbp || $name == vbpepsbpc ]] && guard=",CE_COMPARE_GUARD_EVERY=$GUARD_EVERY"
     vbetas=$VBPEPS_BETAS; vmaxiter=$VBPEPS_BOUNDARY_MAXITER; extra=""
     [[ $name == vbpepsbpc ]] && { vbetas=$BPC_BETAS; vmaxiter=$BPC_BOUNDARY_MAXITER; extra=$BPC_SETTINGS; }
+    [[ $name == vbpepsbpc && -n "$BPC_TOL" ]] && extra=",CE_COMPARE_OPTIMIZER_TOL=$BPC_TOL,CE_COMPARE_GRADIENT_TOL=$(awk -v t="$BPC_TOL" 'BEGIN { printf "%g", t / 10 }')"
+    [[ $name == vbpepsbpc && -n "$ONLY_SETS" ]] && sets="$sets+$BPC_EXTRA_SETS"
     [[ -n "$ONLY_BETAS" ]] && vbetas=$ONLY_BETAS
     [[ -n "$ADD_BETAS" ]] && vbetas=$ADD_BETAS
     for dims in ${sets//+/ }; do
