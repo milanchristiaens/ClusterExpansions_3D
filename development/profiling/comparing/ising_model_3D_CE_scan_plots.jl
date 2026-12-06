@@ -29,6 +29,7 @@ const BETA_RANGES = Dict("vbpepsbpc" => (0.2195, 0.2305))   # methods with their
 const CORES = Dict("CTMRG3D" => 4, "vbPEPS" => 3)
 const ZOOM_METHODS = ["vbpepsbp", "vbpepsbpc"]     # these methods get a y range of the difference panel that fits only their own points (the BP line may leave it)
 const ZOOM_PAD = 0.1                  # free space above and below the points, as a fraction of their range
+const EXCLUDE_SETS = Dict("vbpepsk20" => [(32, 6), (32, 7)])   # (χenv, χpeps) of a method that we leave out of its figure
 # ======================================================================================================================
 
 magnetization(r) = hypot(r.m_re, r.m_im)
@@ -47,6 +48,7 @@ function method_sets(rows_all, method)
     for r in rows_all
         (top_set(r, method) || occursin("_scan_$(method)_", r.run)) || continue
         (occursin("cold", r.case) && isfinite(r.m_re) && lo <= r.β <= hi) || continue
+        (r.chienv, r.chipeps) in get(EXCLUDE_SETS, method, Tuple{Int, Int}[]) && continue
         push!(get!(sets, (r.chienv, r.chipeps), Any[]), r)
     end
     out = Dict{Tuple{Int, Int}, Vector{Any}}()
