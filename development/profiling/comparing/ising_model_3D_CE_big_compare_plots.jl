@@ -35,7 +35,7 @@ const SERIES = [
     (; key = :vbpeps_guard, suffix = "_big_vbpepsguard",         label = "VbPEPS (guard)",  color = :darkred),
     (; key = :vbpeps,       suffix = VBPEPS_SUFFIX,              label = "VbPEPS (unguard)", color = :darkorange),
     # the old vbPEPS: start after 20 power steps, no fresh check, cold
-    (; key = :vbpeps_k20,   suffix = VBPEPS_SUFFIX,              label = "VbPEPS (k = 20)", color = :gray40, runs = ["20261124_1134", "20261126_0857"],
+    (; key = :vbpeps_k20,   suffix = "_scan_vbpepsk20_28_5_2",   label = "VbPEPS (k = 20)", color = :gray40,
        linestyle = :dot, marker = :utriangle),
 ]
 const LEGEND_FONTSIZE = 7
