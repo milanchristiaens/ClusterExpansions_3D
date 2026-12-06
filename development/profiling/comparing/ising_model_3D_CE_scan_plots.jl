@@ -30,7 +30,10 @@ const CORES = Dict("CTMRG3D" => 4, "vbPEPS" => 3)
 const ZOOM_METHODS = ["vbpepsbp", "vbpepsbpc"]     # these methods get a y range of the difference panel that fits only their own points (the BP line may leave it)
 const ZOOM_PAD = 0.1                  # free space above and below the points, as a fraction of their range
 const M_ZOOM_METHODS = ["vbpepsbpc"]   # these methods get a y range of the magnetization panel that fits only their own points (the BP line leaves it)
+const COLOR_SCHEME = :turbo           # ordered colour scale for the sets (small → large); a wide range of hues
+const COLOR_SPAN = (0.05, 0.95)       # the part of the scale we use (leaves out the very dark ends)
 const EXCLUDE_SETS = Dict("vbpepsk20" => [(32, 6), (32, 7)])   # (χenv, χpeps) of a method that we leave out of its figure
+const PILOT_METHODS = ["vbpepsbpc"]   # methods whose pilot runs (_pilot_) are drawn too; per β the newest row wins, so a later scan run replaces its pilot
 # ======================================================================================================================
 
 magnetization(r) = hypot(r.m_re, r.m_im)
@@ -47,7 +50,8 @@ function method_sets(rows_all, method)
     lo, hi = beta_range(method)
     sets = Dict{Tuple{Int, Int}, Vector{Any}}()
     for r in rows_all
-        (top_set(r, method) || occursin("_scan_$(method)_", r.run)) || continue
+        (top_set(r, method) || occursin("_scan_$(method)_", r.run) ||
+         (method in PILOT_METHODS && occursin("_pilot_$(method)_", r.run))) || continue
         (occursin("cold", r.case) && isfinite(r.m_re) && lo <= r.β <= hi) || continue
         (r.chienv, r.chipeps) in get(EXCLUDE_SETS, method, Tuple{Int, Int}[]) && continue
         push!(get!(sets, (r.chienv, r.chipeps), Any[]), r)
@@ -77,7 +81,7 @@ function main()
         sets = method_sets(rows, method)
         isempty(sets) && (@info "no runs for $method"; continue)
         keys_sorted = sort(collect(keys(sets)); by = k -> (k[2], k[1]))
-        cols = palette(:viridis, max(length(keys_sorted), 2))
+        cols = [get(cgrad(COLOR_SCHEME), x) for x in range(COLOR_SPAN...; length = max(length(keys_sorted), 2))]
         p_m = plot(; xlabel = "β", ylabel = "|⟨σᶻ⟩|", title = "$method: magnetization", legend = false, xlims = βr)
         p_d = plot(; xlabel = "β", ylabel = "|m| − m (Talapov-Blöte)", title = "$method: difference to Talapov-Blöte", legend = :topright, legendfontsize = 7, xlims = βr)
         plot!(p_m, βs, tb; color = :black, label = "")
