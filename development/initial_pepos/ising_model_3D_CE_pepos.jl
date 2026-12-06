@@ -21,7 +21,7 @@ const D_CES = [2, 3]                                    # one file per D_CE (lap
 const BETAS = [0.15, 0.19, 0.195, 0.20, 0.205, 0.21, 0.215, 0.2175, 0.22, 0.2225, 0.225, 0.2275, 0.23, 0.24, 0.25, 0.35]   # β_ALL of the compare scripts and the β of their pilots (increasing, multiples of Δβ_iter)
 const EXACT_FILE = true                                 # also the file of the exact PEPOs (bond dimension 2; only g = 0)
 # extra β only in the file of the exact PEPOs (no time steps, so any β): the near-βc scan of vbPEPS (method vbpepsbpc of submit_scan.sh)
-const EXACT_EXTRA_BETAS = [0.221, 0.2214, 0.2216, 0.2217, 0.2218, 0.222]
+const EXACT_EXTRA_BETAS = [0.2205, 0.2208, 0.221, 0.2212, 0.2214, 0.2215, 0.2216, 0.2217, 0.2218, 0.222]
 const ONLY_EXACT = get(ENV, "CE_PEPOS_ONLY_EXACT", "false") == "true"   # true: only the file of the exact PEPOs (a Hortense job may pass it)
 const CHIPEPS = [2, 3, 4, 5, 6, 7, 8]                   # χpeps of the start states of the vbPEPS
 const Δβ_iter = 0.0025

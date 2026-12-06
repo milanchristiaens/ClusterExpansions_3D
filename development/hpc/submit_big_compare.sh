@@ -24,7 +24,7 @@ VBPEPS_JOB="vbpeps:false_cold:24_5_2:1000"     # vbPEPS (BetterPEPSKit, fixed en
 VBPEPS_GUARD_JOB=${VBPEPS_GUARD_JOB:-"vbpepsguard:false_cold:24_5_2:1000"}
 # the top set of the near-βc scan (method vbpepsbpc of submit_scan.sh): its own β, tolerances and boundary iterations; run name ends in _big_vbpepsbpc
 VBPEPS_BPC_JOB=${VBPEPS_BPC_JOB:-"vbpepsbpc:false_cold_bp:28_6_2:2000"}
-BPC_BETAS="0.22_0.221_0.2214_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
+BPC_BETAS="0.22_0.2205_0.2208_0.221_0.2212_0.2214_0.2215_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
 BPC_SETTINGS=",CE_COMPARE_OPTIMIZER_TOL=1e-6,CE_COMPARE_GRADIENT_TOL=1e-7"
 BPC_BOUNDARY_MAXITER=200
 GUARD_EVERY=50

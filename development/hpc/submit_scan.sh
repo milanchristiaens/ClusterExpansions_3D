@@ -29,18 +29,20 @@ GUARD_EVERY=50
 # the old vbPEPS method: one start after 20 power steps, no guard, no fresh check, no retry (top set: the old runs at (32,7,2) of the big compare)
 VBPEPS_K20="vbpepsk20:false_cold_k20:1000:32_6_2+24_6_2+24_5_2+20_5_2+17_5_2+17_4_2+12_3_2"   # about 1/2, 1/4, ... of the cost per call of (32,7,2)
 # the near-βc scan of vbPEPS with the BP start: its own β (0.22 to 0.23, densest around βc), stricter tolerances and more boundary iterations
-# (top set: the run ending in _big_vbpepsbpc of submit_big_compare.sh); χenv ≈ 4 χpeps; (16,4,2) is the largest set that converges at all 10 β within the budget
+# (top set: the run ending in _big_vbpepsbpc of submit_big_compare.sh); χenv ≈ 4 χpeps; (16,4,2) is the largest set that converges at all β within the budget
 VBPEPS_BPC="vbpepsbpc:false_cold_bp:2000:16_4_2+14_4_2+12_3_2+9_3_2+8_2_2"
-BPC_BETAS="0.22_0.221_0.2214_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
+BPC_BETAS="0.22_0.2205_0.2208_0.221_0.2212_0.2214_0.2215_0.2216_0.2217_0.2218_0.222_0.2225_0.225_0.23"
 BPC_SETTINGS=",CE_COMPARE_OPTIMIZER_TOL=1e-6,CE_COMPARE_GRADIENT_TOL=1e-7"
 BPC_BOUNDARY_MAXITER=200
 METHODS="$SVD $OBLIQUE $OCTANTS $VBPEPS_BP $VBPEPS $VBPEPS_K20"   # leave out a method to skip it; vbpepsbpc only with ONLY=vbpepsbpc
 ONLY=${ONLY:-}                                 # only these methods (names separated by spaces, e.g. "vbpepsbp"); empty: all of METHODS
 ONLY_SETS=${ONLY_SETS:-}                       # only these sets (e.g. "24_6_2"), for a pilot; empty: all sets of the method
 ONLY_BETAS=${ONLY_BETAS:-}                     # only these β (e.g. "0.2217_0.2218"), for a pilot; the run name then gets _pilot
+ADD_BETAS=${ADD_BETAS:-}                       # vbPEPS only: only these β, added to an existing scan (the run name keeps _scan, so the plot joins them to the set)
 # ------------------------------------------
 
 squeue -u "$USER" -h -o %j | grep -qx pepos && { echo "The pepos job is still queued or running: wait until it has finished (the PEPO files need the new start states)."; exit 1; }
+[[ -n "$ONLY_BETAS" && -n "$ADD_BETAS" ]] && { echo "Set ONLY_BETAS or ADD_BETAS, not both."; exit 1; }
 RUN=$(date +%Y%m%d_%H%M)
 [[ " $ONLY " == *" vbpepsbpc "* ]] && METHODS="$METHODS $VBPEPS_BPC"
 n=0
@@ -51,6 +53,7 @@ for m in $METHODS; do
     vbetas=$VBPEPS_BETAS; vmaxiter=$VBPEPS_BOUNDARY_MAXITER; extra=""
     [[ $name == vbpepsbpc ]] && { vbetas=$BPC_BETAS; vmaxiter=$BPC_BOUNDARY_MAXITER; extra=$BPC_SETTINGS; }
     [[ -n "$ONLY_BETAS" ]] && vbetas=$ONLY_BETAS
+    [[ -n "$ADD_BETAS" ]] && vbetas=$ADD_BETAS
     for dims in ${sets//+/ }; do
         [[ -n "$ONLY_SETS" && " $ONLY_SETS " != *" $dims "* ]] && continue
         run="${RUN}_scan_${name}_${dims}"; [[ -n "$ONLY_BETAS" ]] && run="${RUN}_pilot_${name}_${dims}"
