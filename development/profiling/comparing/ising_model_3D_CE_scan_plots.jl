@@ -29,6 +29,7 @@ const BETA_RANGES = Dict("vbpepsbpc" => (0.2195, 0.2255))   # methods with their
 const CORES = Dict("CTMRG3D" => 4, "vbPEPS" => 3)
 const ZOOM_METHODS = ["vbpepsbp", "vbpepsbpc"]     # these methods get a y range of the difference panel that fits only their own points (the BP line may leave it)
 const ZOOM_PAD = 0.1                  # free space above and below the points, as a fraction of their range
+const M_ZOOM_METHODS = ["vbpepsbpc"]   # these methods get a y range of the magnetization panel that fits only their own points (the BP line leaves it)
 const EXCLUDE_SETS = Dict("vbpepsk20" => [(32, 6), (32, 7)])   # (χenv, χpeps) of a method that we leave out of its figure
 # ======================================================================================================================
 
@@ -83,13 +84,14 @@ function main()
         plot!(p_m, βs, bethe; color = :gray, linestyle = :dash, label = "")
         hline!(p_d, [0.0]; color = :black, label = "Talapov-Blöte")
         plot!(p_d, βs, bethe .- tb; color = :gray, linestyle = :dash, label = "BP")
-        all_d = Float64[]
+        all_d, all_m = Float64[], Float64[]
         for (i, k) in enumerate(keys_sorted)
             rs = sets[k]
             b = [r.β for r in rs]; m = magnetization.(rs); d = m .- talapov_blote_magnetization.(b)
             plot!(p_m, b, m; color = cols[i], marker = :circle, markersize = 3, label = "")
             plot!(p_d, b, d; color = cols[i], marker = :circle, markersize = 3, label = "(χenv, χpeps) = $k, $(round(core_hours(rs); digits = 1)) core h")
             append!(all_d, d)
+            append!(all_m, m)
             bad = findall(not_converged, rs)
             isempty(bad) || scatter!(p_d, b[bad], d[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
             isempty(bad) || scatter!(p_m, b[bad], m[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
@@ -100,6 +102,10 @@ function main()
             lo, hi = extrema(all_d)
             pad = ZOOM_PAD * max(hi - lo, 1.0e-3)
             ylims!(p_d, (lo - pad, hi + pad))
+        end
+        if method in M_ZOOM_METHODS && !isempty(all_m)
+            hi = maximum(all_m)
+            ylims!(p_m, (-ZOOM_PAD * hi, (1 + ZOOM_PAD) * hi))
         end
         out = save_figure(compare_figure([p_m, p_d], "bond-dimension scan, $method, exact PEPO, cold start; cross = not converged"; height = 520),
                 joinpath(OUT_DIR, "scan_$method.png"))
