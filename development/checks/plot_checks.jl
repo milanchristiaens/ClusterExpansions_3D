@@ -1,4 +1,4 @@
-# The figures of the checks, written next to the data of each check: the init, exponent, west_updates, diff_env and decompositions checks, and PEPSKit against BetterPEPSKit (vbPEPS compare).
+# The figures of the checks, written next to the data of each check: the init, exponent, eigensolvers, west_updates, diff_env and decompositions checks, and PEPSKit against BetterPEPSKit (vbPEPS compare).
 # The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
 
 using ClusterExpansions, Plots, Printf
@@ -12,6 +12,7 @@ include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # sa
 const RUNS = Dict(
     "check_ctmrg3d_init"          => "all",
     "check_ctmrg3d_exponent"      => "all",
+    "check_ctmrg3d_eigensolvers"  => "all",
     "check_vbpeps_diff_env"       => "all",
     "check_ctmrg3d_west_updates"  => "all",
     "check_vbpeps_decompositions" => "",
@@ -20,6 +21,7 @@ const RUNS = Dict(
 const RUN_KEYS = Dict(
     "check_ctmrg3d_init"          => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "init", "seed"],
     "check_ctmrg3d_exponent"      => ["chi_env", "chi_peps", "D_CE", "beta", "P"],
+    "check_ctmrg3d_eigensolvers"  => ["part", "chi_env", "chi_peps", "D", "beta", "solver", "warm"],
     "check_vbpeps_diff_env"       => ["chi_env", "chi_peps", "D_CE", "beta", "diff_env"],
     "check_ctmrg3d_west_updates"  => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "west_updates", "case"],
     "check_vbpeps_decompositions" => ["chi_env", "chi_peps", "D_CE", "network", "method"],
@@ -132,29 +134,107 @@ function init_table(rows)
     end
 end
 
-# check_ctmrg3d_exponent: per set |m| against β per P (+ references) and the ϵ history per (β, P)
+# check_ctmrg3d_exponent: per set |m| against β per P (+ references), the ϵ history per (β, P) and, for the P that stop on the change of m (P = 1), m at every check
+# against the iteration (the lines of the Bethe values mark where the corners become rank one). A converged run has a status that starts with "converged".
+const EXPONENT_M_MINITER = 20     # the first iteration at which check_ctmrg3d_exponent.jl computes m (M_MINITER)
+const EXPONENT_M_EVERY = 5        # and the distance between two of these iterations (M_EVERY)
+
 function plot_exponent(rows, csv)
     panels = []
+    has_m_history = any(r -> !isempty(r["m_all"]), rows)
     for s in unique(setname.(rows))
         sel = [r for r in rows if setname(r) == s]
         βs = sort(unique(num.(sel, "beta")))
         p1 = plot(; title = "$s: |m| against β", xlabel = "β", ylabel = "|m|", legend = :topleft, titlefontsize = 9)
         plot_ising_references!(p1, minimum(βs) - 0.01, maximum(βs) + 0.01)
-        p2 = plot(; title = "$s: ϵ per iteration", xlabel = "iteration", ylabel = "ϵ", yscale = :log10, legend = :outerright, titlefontsize = 9)
+        p2 = plot(; title = "$s: ϵ per iteration (P without the m stop)", xlabel = "iteration", ylabel = "ϵ", yscale = :log10, legend = :outerright, titlefontsize = 9)
+        p3 = plot(; title = "$s: |m| at every check (P with the m stop)", xlabel = "iteration", ylabel = "|m|", legend = :outerright, titlefontsize = 9)
         for (k, P) in enumerate(sort(unique(num.(sel, "P"))))
             rr = sort([r for r in sel if num(r, "P") == P]; by = r -> num(r, "beta"))
-            conv = [r["status"] == "converged" for r in rr]
+            conv = [startswith(r["status"], "converged") for r in rr]
             plot!(p1, num.(rr, "beta"), abs.(num.(rr, "m")); color = k, marker = :circle, label = "P = $P")
             any(.!conv) && scatter!(p1, num.(rr[.!conv], "beta"), abs.(num.(rr[.!conv], "m")); color = k, markershape = :xcross, markersize = 5, markerstrokewidth = 1, label = "")
             for (j, r) in enumerate(rr)
-                ϵ = parse.(Float64, split(r["eps_all"], ";"))
-                plot!(p2, 1:length(ϵ), max.(ϵ, 1e-16); color = k, linestyle = (:solid, :dash, :dot)[mod1(j, 3)], label = "P = $P, β = $(r["beta"])")
+                ls = (:solid, :dash, :dot)[mod1(j, 3)]
+                if isempty(r["m_all"])
+                    ϵ = parse.(Float64, split(r["eps_all"], ";"))
+                    plot!(p2, 1:length(ϵ), max.(ϵ, 1e-16); color = k, linestyle = ls, label = "P = $P, β = $(r["beta"])")
+                else
+                    m = abs.(parse.(Float64, split(r["m_all"], ";")))
+                    x = EXPONENT_M_MINITER .+ EXPONENT_M_EVERY .* (0:length(m) - 1)
+                    β = num(r, "beta")
+                    plot!(p3, x, m; color = k, linestyle = ls, label = "P = $P, β = $β")
+                    hline!(p3, [ClusterExpansions.bethe_ising_magnetization(β)]; color = :gray, linestyle = :dot, label = "")
+                end
             end
         end
         push!(panels, p1, p2)
+        has_m_history && push!(panels, p3)
     end
-    fig = plot(panels...; layout = (length(panels) ÷ 2, 2), size = (1400, 420 * length(panels) ÷ 2), left_margin = 6mm, bottom_margin = 6mm)
+    ncol = has_m_history ? 3 : 2
+    fig = plot(panels...; layout = (length(panels) ÷ ncol, ncol), size = (700 * ncol, 420 * length(panels) ÷ ncol), left_margin = 6mm, bottom_margin = 6mm)
     @info "wrote $(save_figure(fig, pngpath(csv, "exponent")))"
+end
+
+# check_ctmrg3d_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures next to the newest file:
+#   <run>_eigensolvers_runs.png   part 2 (whole runs): per (set, β) the time per iteration, the products ρ_F·v per iteration and |m| − m(reference solver) of every solver
+#   <run>_eigensolvers_step.png   part 1 (one step on the same environment): time and number of products per F against F, warm (filled) and cold (open) start
+const EIGEN_SOLVERS = [("subspace", :royalblue, :circle), ("block_lanczos", :seagreen, :diamond), ("dense_block_lanczos", :darkorange, :utriangle), ("dense_eigen", :crimson, :square)]
+const EIGEN_REFERENCE = "dense_eigen"      # the solver whose m is the reference of the third panel (the first solver of the file if it has no rows)
+eigen_set(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D"]))"
+efloat(r, k) = isempty(r[k]) ? NaN : parse(Float64, r[k])
+
+function plot_eigensolvers(rows, csv)
+    rows2 = [r for r in rows if r["part"] == "2"]
+    rows1 = [r for r in rows if r["part"] == "1"]
+    isempty(rows2) || eigen_runs_figure(rows2, csv)
+    isempty(rows1) || eigen_step_figure(rows1, csv)
+end
+
+function eigen_runs_figure(rows, csv)
+    cats = sort(unique((eigen_set(r), efloat(r, "beta")) for r in rows); by = c -> (c[1], c[2]))
+    xpos = Dict(c => i for (i, c) in enumerate(cats))
+    ticks = (1:length(cats), ["$(c[1]) β=$(c[2])" for c in cats])
+    common = (; xticks = ticks, xrotation = 40, xlims = (0.5, length(cats) + 0.5), titlefontsize = 10, legend = :topleft)
+    pt = plot(; title = "time per iteration (s)", ylabel = "s / iteration", yscale = :log10, common...)
+    pn = plot(; title = "products ρ_F·v per iteration", ylabel = "products / iteration", yscale = :log10, common...)
+    pm = plot(; title = "|m| − |m| of the reference solver", ylabel = "|Δm| (below 1e-16: drawn at 1e-16)", yscale = :log10, common...)
+    ref = any(r -> r["solver"] == EIGEN_REFERENCE, rows) ? EIGEN_REFERENCE : first(rows)["solver"]
+    solvers = [sv for sv in EIGEN_SOLVERS if any(r -> r["solver"] == sv[1], rows)]
+    for (k, (name, col, mark)) in enumerate(solvers)
+        rr = [r for r in rows if r["solver"] == name]
+        x = [xpos[(eigen_set(r), efloat(r, "beta"))] + (k - (length(solvers) + 1) / 2) * 0.12 for r in rr]
+        its = efloat.(rr, "iterations")
+        scatter!(pt, x, efloat.(rr, "time_s") ./ its; color = col, marker = mark, markersize = 6, markerstrokewidth = 0, label = name)
+        scatter!(pn, x, efloat.(rr, "products") ./ its; color = col, marker = mark, markersize = 6, markerstrokewidth = 0, label = name)
+        dm = Float64[]
+        for r in rr
+            q = [z for z in rows if z["solver"] == ref && eigen_set(z) == eigen_set(r) && efloat(z, "beta") == efloat(r, "beta")]
+            push!(dm, isempty(q) ? NaN : max(abs(abs(efloat(r, "m")) - abs(efloat(q[1], "m"))), 1e-16))
+        end
+        name == ref || scatter!(pm, x, dm; color = col, marker = mark, markersize = 6, markerstrokewidth = 0, label = name)
+    end
+    fig = plot(pt, pn, pm; layout = (1, 3), size = (2100, 650), left_margin = 8mm, bottom_margin = 22mm,
+               plot_title = "CTMRG3DOctant, eigensolvers of ρ_F, whole runs from the same cold start (reference of |Δm|: $ref)")
+    @info "wrote $(save_figure(fig, pngpath(csv, "eigensolvers_runs")))"
+end
+
+function eigen_step_figure(rows, csv)
+    solvers = [sv for sv in EIGEN_SOLVERS if any(r -> r["solver"] == sv[1], rows)]
+    pt = plot(; title = "time of one P_c (s), fastest of the repetitions", xlabel = "F = χenv χpeps² D", ylabel = "time (s)", xscale = :log10, yscale = :log10, legend = :topleft, titlefontsize = 10)
+    pn = plot(; title = "products ρ_F·v per F", xlabel = "F = χenv χpeps² D", ylabel = "products / F", xscale = :log10, yscale = :log10, legend = false, titlefontsize = 10)
+    for (name, col, mark) in solvers, warm in ("true", "false")
+        rr = sort([r for r in rows if r["solver"] == name && r["warm"] == warm]; by = r -> efloat(r, "F"))
+        isempty(rr) && continue
+        F = efloat.(rr, "F")
+        kw = (; color = col, marker = mark, markersize = 6, markerstrokecolor = col, markerstrokewidth = 1.5, markercolor = warm == "true" ? col : :white,
+              linestyle = warm == "true" ? :solid : :dash, linealpha = 0.5)
+        plot!(pt, F, efloat.(rr, "time_s"); label = "$name, " * (warm == "true" ? "warm" : "cold"), kw...)
+        plot!(pn, F, efloat.(rr, "products") ./ F; label = "", kw...)
+    end
+    fig = plot(pt, pn; layout = (1, 2), size = (1500, 650), left_margin = 8mm, bottom_margin = 8mm,
+               plot_title = "CTMRG3DOctant, eigensolvers of ρ_F: one step on the same environment (filled = warm start, open = cold)")
+    @info "wrote $(save_figure(fig, pngpath(csv, "eigensolvers_step")))"
 end
 
 # check_vbpeps_diff_env: per set f and |m| against β, without (false) and with (true) the extra AD term
@@ -354,7 +434,7 @@ function plot_vbpeps_impls(path)
     end
 end
 
-for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_exponent", plot_exponent), ("check_vbpeps_diff_env", plot_diff_env),
+for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_exponent", plot_exponent), ("check_ctmrg3d_eigensolvers", plot_eigensolvers), ("check_vbpeps_diff_env", plot_diff_env),
                    ("check_ctmrg3d_west_updates", plot_west_updates), ("check_vbpeps_decompositions", plot_decompositions))
     d = data_of(check)
     d === nothing && continue

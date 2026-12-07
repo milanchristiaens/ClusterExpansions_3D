@@ -75,6 +75,15 @@ function main()
     catch err
         @error "$file failed" exception = (err, catch_backtrace())
     end
+    # the time against the RAM budget of the plans, over all run folders (the 3 GiB and the 29 GiB plans come from different runs)
+    file = "all_runs_ram_$(ALLOCATOR)_$(MACHINE).png"
+    try
+        sub = pool_repetitions(rows_of([r for r in everything if startswith(r.env, ENVIRONMENT)], ALLOCATOR))
+        plt = make_ram_figure(sub)
+        plt === nothing ? @info("$file not made: no dimension set has plans for two RAM budgets") : @info("Plot saved: $(save_figure(plt, joinpath(BASE, file)))")
+    catch err
+        @error "$file failed" exception = (err, catch_backtrace())
+    end
     isempty(pooled) && return @warn "no timed plan for the combined figure (MACHINE = $MACHINE, RAM_GIB = $RAM_GIB, ALLOCATOR = $ALLOCATOR, ENVIRONMENT = $ENVIRONMENT)"
 
     # one row per plan: the fastest of the runs that timed it
