@@ -9,7 +9,7 @@ include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # sa
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-const RUNS = nothing          # nothing = every run folder; or a list of names, for example ["20261130_1100", "20261130_1105"]
+const RUNS = nothing          # nothing = every run folder (per RAM budget the newest one is drawn); or a list of names, for example ["20261130_1100", "20261130_1105"]
 const TREE = "current"        # only run folders of this tree (the line TREE = ... of settings.txt)
 const GC_COLORS = Dict(1 => :royalblue, 10 => :darkorange)    # colour of a gc_every (any other value gets gray)
 const RULE = (baseline = 1.4, factor = 2.7)                   # the memory rule of ONESITE_RAM_RULES (reuse): rss = baseline + factor × model peak
@@ -87,11 +87,17 @@ function main()
         dir = joinpath(BASE, name)
         tree, ram = run_setting(dir)
         tree == TREE || (@info "run $name: tree \"$tree\", not \"$TREE\": skipped"; continue)
+        isfinite(ram) || (@info "run $name: no RAM budget in settings.txt: skipped"; continue)
         rows = read_slicing(joinpath(dir, "results.tsv"))
         isempty(rows) && (@info "run $name: no timed plan"; continue)
         push!(get!(bytree, tree, Any[]), (; name, ram, rows))
     end
-    runs = sort(get(bytree, TREE, Any[]); by = r -> r.ram)
+    # one run per RAM budget: the newest run folder (the names are dates)
+    newest = Dict{Float64, Any}()
+    for r in get(bytree, TREE, Any[])
+        (!haskey(newest, r.ram) || r.name > newest[r.ram].name) && (newest[r.ram] = r)
+    end
+    runs = sort(collect(values(newest)); by = r -> r.ram)
     isempty(runs) && return @warn "no run folder of the tree $TREE in $BASE"
     panels = []
     for r in runs

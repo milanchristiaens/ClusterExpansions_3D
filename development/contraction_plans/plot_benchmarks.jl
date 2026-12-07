@@ -10,7 +10,7 @@ include(joinpath(@__DIR__, "tools", "benchmark_plots.jl"))   # read_bench_result
 # ======================================================================================================================
 const RUNS = nothing          # nothing = every run folder; or a list of names, for example ["20261121_0230", "20261121_1700"]
 const MACHINE = "hortense"    # only run folders measured on this machine ("hortense" or "laptop"; the line MACHINE = ... of their settings.txt)
-const RAM_GIB = 3             # the RAM budget of the plans in the combined figure (3 GiB: the budget of the compare runs)
+const RAM_GIBS = nothing      # the RAM budgets of the plans of the combined figures: nothing = every budget in the data (one figure per budget); or a list, for example [3, 29]
 const ALLOCATOR = "reuse"     # the allocator of the plans in the combined figure (reuse: the default of contract_onesite_auto)
 const ENVIRONMENT = "mock"    # "mock" or "real": the environment of the plans in the combined figure (beginning of the column env of results.csv)
 const PER_RUN = true          # false = only the combined figure
@@ -29,7 +29,6 @@ end
 function main()
     isdir(BASE) || error("no folder $BASE: copy the run folders of the benchmark first")
     names = RUNS === nothing ? sort(filter(d -> isfile(joinpath(BASE, d, "results.csv")), readdir(BASE))) : RUNS
-    pooled = NamedTuple[]
     everything = NamedTuple[]     # all timed rows of the selected run folders (every allocator, environment and budget), for part 3
     nruns = 0                     # number of run folders of this machine
     for name in names
@@ -43,7 +42,6 @@ function main()
         nruns += 1
         @info "run $name: $(count(r -> isfinite(r.tmin), rows)) timed plans"
         PER_RUN && make_all_benchmark_plots(rows, dir)
-        append!(pooled, [r for r in rows if isfinite(r.tmin) && r.alloc == ALLOCATOR && startswith(r.env, ENVIRONMENT) && r.ram_gib == RAM_GIB])
         append!(everything, [r for r in rows if isfinite(r.tmin)])
     end
     # part 3: one row per (plan, allocator, environment kind), the fastest of the runs that timed it
@@ -63,18 +61,6 @@ function main()
             @error "$file failed" exception = (err, catch_backtrace())
         end
     end
-    # the times figure of the plans for RAM_GIB with ALLOCATOR and ENVIRONMENT, with all repetitions of all runs
-    file = "all_runs_times_$(ALLOCATOR)_$(MACHINE).png"
-    try
-        sub = pool_repetitions(rows_of([r for r in everything if r.ram_gib == RAM_GIB && startswith(r.env, ENVIRONMENT)], ALLOCATOR))
-        if isempty(sub)
-            @info "$file not made: no plan with allocator $ALLOCATOR"
-        else
-            @info "Plot saved: $(save_figure(make_times_figure(sub; nruns), joinpath(BASE, file))) ($(length(sub)) plans)"
-        end
-    catch err
-        @error "$file failed" exception = (err, catch_backtrace())
-    end
     # the time against the RAM budget of the plans, over all run folders (the 3 GiB and the 29 GiB plans come from different runs)
     file = "all_runs_ram_$(ALLOCATOR)_$(MACHINE).png"
     try
@@ -84,24 +70,40 @@ function main()
     catch err
         @error "$file failed" exception = (err, catch_backtrace())
     end
-    isempty(pooled) && return @warn "no timed plan for the combined figure (MACHINE = $MACHINE, RAM_GIB = $RAM_GIB, ALLOCATOR = $ALLOCATOR, ENVIRONMENT = $ENVIRONMENT)"
-
-    # one row per plan: the fastest of the runs that timed it
-    best = Dict{Any, NamedTuple}()
-    for r in pooled
-        k = plan_id(r)
-        (!haskey(best, k) || r.tmin < best[k].tmin) && (best[k] = r)
-    end
-    rows = collect(values(best))
-    fig = make_slices_figure(rows; ram = RAM_GIB)
-    out = joinpath(BASE, "all_runs_slices_$(MACHINE).png")
-    out = save_figure(fig, out)
-    @info "Plot saved: $out ($(length(rows)) plans of $(length(unique(bench_dims.(rows)))) dimension sets)"
-
-    println("\nslope of log(time) against log(slices) per dimension set (plans for $RAM_GIB GiB, $ALLOCATOR, $ENVIRONMENT, $MACHINE):")
-    println(rpad("(χenv, χpeps, D)", 18), rpad("plans", 7), rpad("slices", 16), "slope")
-    for s in slices_slopes(rows; ram = RAM_GIB)
-        println(rpad("($(dims_label(s.dims)))", 18), rpad(s.n, 7), rpad("$(Int(s.slices[1]))-$(Int(s.slices[2]))", 16), @sprintf("%.2f", s.slope))
+    # per RAM budget: the times figure (all repetitions of all runs) and the slices figure (the fastest of the runs per plan) of the plans of this budget
+    budgets = RAM_GIBS === nothing ? sort(unique(r.ram_gib for r in everything if r.alloc == ALLOCATOR && startswith(r.env, ENVIRONMENT))) : RAM_GIBS
+    isempty(budgets) && return @warn "no timed plan for the combined figures (MACHINE = $MACHINE, ALLOCATOR = $ALLOCATOR, ENVIRONMENT = $ENVIRONMENT)"
+    for ram in budgets
+        tag = "$(MACHINE)_$(fmt_gib(ram))GiB"
+        file = "all_runs_times_$(ALLOCATOR)_$tag.png"
+        try
+            sub = pool_repetitions(rows_of([r for r in everything if r.ram_gib == ram && startswith(r.env, ENVIRONMENT)], ALLOCATOR))
+            if isempty(sub)
+                @info "$file not made: no plan with allocator $ALLOCATOR"
+            else
+                @info "Plot saved: $(save_figure(make_times_figure(sub; nruns), joinpath(BASE, file))) ($(length(sub)) plans)"
+            end
+        catch err
+            @error "$file failed" exception = (err, catch_backtrace())
+        end
+        best = Dict{Any, NamedTuple}()
+        for r in everything
+            (r.alloc == ALLOCATOR && startswith(r.env, ENVIRONMENT) && r.ram_gib == ram) || continue
+            k = plan_id(r)
+            (!haskey(best, k) || r.tmin < best[k].tmin) && (best[k] = r)
+        end
+        rows = collect(values(best))
+        fig = make_slices_figure(rows; ram)
+        if fig === nothing
+            @info "all_runs_slices_$tag not made: no plan with slices"
+        else
+            @info "Plot saved: $(save_figure(fig, joinpath(BASE, "all_runs_slices_$tag.png"))) ($(length(rows)) plans of $(length(unique(bench_dims.(rows)))) dimension sets)"
+        end
+        println("\nslope of log(time) against log(slices) per dimension set (plans for $ram GiB, $ALLOCATOR, $ENVIRONMENT, $MACHINE):")
+        println(rpad("(χenv, χpeps, D)", 18), rpad("plans", 7), rpad("slices", 16), "slope")
+        for s in slices_slopes(rows; ram)
+            println(rpad("($(dims_label(s.dims)))", 18), rpad(s.n, 7), rpad("$(Int(s.slices[1]))-$(Int(s.slices[2]))", 16), @sprintf("%.2f", s.slope))
+        end
     end
     return nothing
 end
