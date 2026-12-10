@@ -195,10 +195,21 @@ function eigen_runs_figure(rows, csv)
     cats = sort(unique((eigen_set(r), efloat(r, "beta")) for r in rows); by = c -> (c[1], c[2]))
     xpos = Dict(c => i for (i, c) in enumerate(cats))
     ticks = (1:length(cats), ["$(c[1]) β=$(c[2])" for c in cats])
-    common = (; xticks = ticks, xrotation = 40, xlims = (0.5, length(cats) + 0.5), titlefontsize = 10, legend = :topleft)
-    pt = plot(; title = "time per iteration (s)", ylabel = "s / iteration", yscale = :log10, common...)
-    pn = plot(; title = "products ρ_F·v per iteration", ylabel = "products / iteration", yscale = :log10, common...)
-    pm = plot(; title = "|m| − |m| of the reference solver", ylabel = "|Δm| (below 1e-16: drawn at 1e-16)", yscale = :log10, common...)
+        common = (; xticks = ticks, xrotation = 40, xlims = (0.5, length(cats) + 0.5), titlefontsize = 10)
+    # log axis with ticks at 1, 2, ..., 9 × 10^k written as plain numbers, limits just around the data
+    plainticks(lo, hi) = (t = [m * 10.0^e for e in floor(Int, log10(lo)):ceil(Int, log10(hi)) for m in 1:9 if lo <= m * 10.0^e <= hi];
+                          (t, [x >= 1 ? string(round(Int, x)) : string(round(x; sigdigits = 2)) for x in t]))
+    tvals = [efloat(r, "time_s") / efloat(r, "iterations") for r in rows]
+    nvals = [efloat(r, "products") / efloat(r, "iterations") for r in rows]
+    # top of the range: rounded up to the next tick (1, 2, ..., 9 × 10^k)
+    snapup(x) = (e = floor(Int, log10(x)); ceil(x / 10.0^e) * 10.0^e)
+    yl(v) = (minimum(filter(isfinite, v)) / 1.25, snapup(maximum(filter(isfinite, v)) * 1.1))
+    pt = plot(; title = "time per iteration (s)", ylabel = "s / iteration", yscale = :log10, ylims = yl(tvals), yticks = plainticks(yl(tvals)...),
+              legend = :right, common...)
+    pn = plot(; title = "products ρ_F·v per iteration", ylabel = "products / iteration", yscale = :log10, ylims = yl(nvals), yticks = plainticks(yl(nvals)...),
+              legend = :right, common...)
+    pm = plot(; title = "|m| − |m| of the reference solver", ylabel = "|Δm| (below 1e-16: drawn at 1e-16)", yscale = :log10, legend = :bottomright, common...)
+    dmall = Float64[]
     ref = any(r -> r["solver"] == EIGEN_REFERENCE, rows) ? EIGEN_REFERENCE : first(rows)["solver"]
     solvers = [sv for sv in EIGEN_SOLVERS if any(r -> r["solver"] == sv[1], rows)]
     for (k, (name, col, mark)) in enumerate(solvers)
@@ -212,9 +223,10 @@ function eigen_runs_figure(rows, csv)
             q = [z for z in rows if z["solver"] == ref && eigen_set(z) == eigen_set(r) && efloat(z, "beta") == efloat(r, "beta")]
             push!(dm, isempty(q) ? NaN : max(abs(abs(efloat(r, "m")) - abs(efloat(q[1], "m"))), 1e-16))
         end
-        name == ref || scatter!(pm, x, dm; color = col, marker = mark, markersize = 6, markerstrokewidth = 0, label = name)
+                name == ref || (scatter!(pm, x, dm; color = col, marker = mark, markersize = 6, markerstrokewidth = 0, label = name); append!(dmall, filter(isfinite, dm)))
     end
-    fig = plot(pt, pn, pm; layout = (1, 3), size = (2100, 650), left_margin = 8mm, bottom_margin = 22mm,
+    isempty(dmall) || plot!(pm; ylims = (minimum(dmall) / 3, maximum(dmall) * 3))
+    fig = plot(pt, pn, pm; layout = (1, 3), size = (2100, 650), left_margin = 16mm, bottom_margin = 22mm,
                plot_title = "CTMRG3DOctant, eigensolvers of ρ_F, whole runs from the same cold start (reference of |Δm|: $ref)")
     @info "wrote $(save_figure(fig, pngpath(csv, "eigensolvers_runs")))"
 end
