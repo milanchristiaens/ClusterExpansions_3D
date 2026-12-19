@@ -13,8 +13,9 @@ if !@isdefined(PLOT_FORMAT)
     THESIS_PANEL_WIDTH in ("half", "full") || error("CE_THESIS_PANEL_WIDTH = $THESIS_PANEL_WIDTH: use half or full")
     const THESIS_ASPECT = Dict("full" => 0.62, "half" => 0.85)      # height / width
     const THESIS_FONTS = Dict("full" => (; guidefontsize = 9, tickfontsize = 8, legendfontsize = 7),
-                              "half" => (; guidefontsize = 8, tickfontsize = 7, legendfontsize = 6))
-
+                              "half" => (; guidefontsize = 7, tickfontsize = 6, legendfontsize = 5))
+    const THESIS_LINE_SCALE = 0.7     # line widths of the thesis version, relative to the screen version
+    const THESIS_MARKER_SCALE = 0.6   # marker sizes of the thesis version, relative to the screen version
     # the panels of a figure made with panel_figure, kept for the thesis version (filled by panel_figure, emptied by save_figure)
     const THESIS_PANELS = IdDict{Any, Vector{Any}}()
 
@@ -49,6 +50,9 @@ if !@isdefined(PLOT_FORMAT)
               bottom_margin = 2Plots.mm, THESIS_FONTS[kind]...)
         for sp in t.subplots, s in sp.series_list
             s[:label] isa AbstractString && (s[:label] = thesis_label(s[:label]))
+            s[:linewidth] isa Real && (s[:linewidth] *= THESIS_LINE_SCALE)
+            s[:markersize] isa Real && (s[:markersize] *= THESIS_MARKER_SCALE)
+            s[:markerstrokewidth] isa Real && (s[:markerstrokewidth] *= THESIS_LINE_SCALE)
         end
         return t
     end

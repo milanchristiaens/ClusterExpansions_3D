@@ -112,7 +112,8 @@ function main()
             ylims!(p_m, (-ZOOM_PAD * hi, (1 + ZOOM_PAD) * hi))
         end
         out = save_figure(compare_figure([p_m, p_d], "bond-dimension scan, $method, exact PEPO, cold start; cross = not converged"; height = 520),
-                joinpath(OUT_DIR, "scan_$method.png"); thesis_label = l -> replace(l, "(χenv, χpeps) = " => ""))
+                joinpath(OUT_DIR, "scan_$method.png");
+                thesis_label = l -> l in ("Talapov-Blöte", "BP") ? "" : replace(l, "(χenv, χpeps) = " => "", " core h" => " c.h."))
         @info "Plot saved: $out"
     end
     return nothing
