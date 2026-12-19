@@ -6,7 +6,7 @@
 ENV["GKSwstype"] = "nul"
 
 using Plots
-include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
+include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
 
 const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_fidelity", "results.csv"))
 const OUT_DIR = dirname(RESULTS_FILE)

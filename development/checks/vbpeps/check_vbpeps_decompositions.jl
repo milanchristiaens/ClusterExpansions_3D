@@ -17,7 +17,7 @@ if IN_FAST_ENV
 else
     using Plots
     using Plots.PlotMeasures
-    include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
+    include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
 end
 
 #   pepo_files.jl:  load_bpeps_tensors, unpack_tensor (the PEPO file of stage 1)

@@ -11,7 +11,7 @@ using ClusterExpansions
 using Plots
 using LinearAlgebra
 
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
 include(joinpath(@__DIR__, "..", "tools", "compare_tools.jl"))
 include(joinpath(@__DIR__, "..", "..", "reference", "ising_3d_reference.jl"))
 
@@ -112,7 +112,7 @@ function main()
             ylims!(p_m, (-ZOOM_PAD * hi, (1 + ZOOM_PAD) * hi))
         end
         out = save_figure(compare_figure([p_m, p_d], "bond-dimension scan, $method, exact PEPO, cold start; cross = not converged"; height = 520),
-                joinpath(OUT_DIR, "scan_$method.png"))
+                joinpath(OUT_DIR, "scan_$method.png"); thesis_label = l -> replace(l, "(χenv, χpeps) = " => ""))
         @info "Plot saved: $out"
     end
     return nothing

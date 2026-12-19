@@ -3,7 +3,7 @@
 
 using Plots
 using Plots.PlotMeasures # for `mm`, used for plot margins
-include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
+include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
 
 # ======================================================================================================================
 # Where the data of a script goes: data/contraction_plans/<script name>/<run>/

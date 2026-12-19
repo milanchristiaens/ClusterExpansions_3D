@@ -9,7 +9,7 @@ ENV["GKSwstype"] = "nul"
 
 using Plots
 using Printf
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: PDF and PNG
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
 
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))   # beta_c of the models
 
@@ -230,7 +230,7 @@ function main()
                 annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
             end
         end
-        plt = plot(p1, p2; layout = (1, 2), size = (1400, 520), margin = 5Plots.mm, left_margin = 12Plots.mm)
+        plt = panel_figure([p1, p2]; layout = (1, 2), size = (1400, 520), margin = 5Plots.mm, left_margin = 12Plots.mm)
         @info "Plot saved: $(save_figure(plt, joinpath(OUT_DIR, "$model.png")))"
     end
     return nothing

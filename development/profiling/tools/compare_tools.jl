@@ -20,12 +20,14 @@ function Logging.handle_message(l::FlushingLogger, args...; kwargs...)
 end
 Logging.global_logger() isa FlushingLogger || Logging.global_logger(FlushingLogger(Logging.global_logger()))
 
+include(joinpath(@__DIR__, "save_figure.jl"))   # save_figure and panel_figure
+
 # A figure of the compare scripts: the panels next to each other (a panel that is nothing is left out), 800 px wide per panel (at least 1100 px), with the title above it.
-# The title may have two lines ("\n"); plot_titlevspan gives them room, so that they do not run into the titles of the panels.
+# The title may have two lines ("\n"); plot_titlevspan gives them room, so that they do not run into the titles of the panels. The thesis version saves every panel on its own.
 function compare_figure(panels, title; height = 560, titlefontsize = 11)
     ps = filter(!isnothing, panels)
-    return plot(ps...; layout = (1, length(ps)), size = (max(800 * length(ps), 1100), height), margin = 6Plots.mm, bottom_margin = 8Plots.mm, left_margin = 8Plots.mm,
-                plot_title = title, plot_titlefontsize = titlefontsize, plot_titlevspan = (count(==('\n'), title) + 1) * 2.2 * titlefontsize / height)
+    return panel_figure(ps; layout = (1, length(ps)), size = (max(800 * length(ps), 1100), height), margin = 6Plots.mm, bottom_margin = 8Plots.mm, left_margin = 8Plots.mm,
+                        plot_title = title, plot_titlefontsize = titlefontsize, plot_titlevspan = (count(==('\n'), title) + 1) * 2.2 * titlefontsize / height)
 end
 
 # Memory of this Julia process: on Hortense Julia sees the whole node, so its garbage collector lets garbage grow far past the job limit.
