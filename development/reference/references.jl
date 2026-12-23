@@ -1,16 +1,18 @@
 # The reference of every model that has one, for all plots: the fit of Talapov and Blöte for the classical Ising model (ising/ising_3d_reference.jl) and our quantum Monte Carlo
-# for the transverse-field Ising models (tfim/tfim_3d_qmc.jl) and for xxz_d2 and heis_af (xxz/xxz_3d_qmc.jl). model_reference(m) gives nothing for a model without a reference.
+# for the transverse-field Ising models (tfim/tfim_3d_qmc.jl) and for xxz_d2, heis_af and bh_b (xxz/xxz_3d_qmc.jl). model_reference(m) gives nothing for a model without a reference.
 include(joinpath(@__DIR__, "ising", "ising_3d_reference.jl"))
 
 const REFERENCE_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "reference")
 # m∞ from ⟨m²⟩_L = m∞² + c / L^p (L ≥ QMC_L_MIN, at least three L), only further than the margin above βc; 0 below βc
 const QMC_L_MIN = 16
-# For the Ising order of the tfim models and xxz_d2 p = 3. In heis_af the order may point in any direction: the spin waves give p = 1, and the script measures one of the three components, so m² = 3⟨m_z²⟩.
-# The reference of heis_af has no field, while the model has the small field δ: near βc they differ.
+# For the Ising order of the tfim models and xxz_d2 p = 3. In heis_af and bh_b the order may point in any direction (of space, or of the plane): the spin waves give p = 1, and the script measures
+# one of the three or two components, so m² = 3⟨m_z²⟩ or 2⟨m_z²⟩. Their reference has no field, while the models have the small field δ: near βc they differ.
 function qmc_settings(m)
-    m.kind === :ising && !is_layered(m) && return (; file = "tfim3d_qmc.csv", params = (; g = m.g), column = :m_rms, second = :sx, components = 1, p = 3, margin = 0.005)
+    m.kind === :ising && return (; file = is_layered(m) ? "tfim3d_jz$(m.Jz)_qmc.csv" : "tfim3d_qmc.csv", params = (; g = m.g), column = :m_rms, second = :sx, components = 1, p = 3, margin = 0.005)
     m.kind === :xxz && return (; file = "xxz3d_qmc.csv", params = (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0), column = :m_rms_stag_z, second = nothing,
                                components = m.Jz == m.Jxy ? 3 : 1, p = m.Jz == m.Jxy ? 1 : 3, margin = 0.02 * m.beta_c)
+    # bh_b as spins: b† = S⁺, so the hopping t is Jxy = 2t
+    m.kind === :xy && return (; file = "xxz3d_qmc.csv", params = (; Jxy = 2 * m.t, Jz = 0.0, h = 0.0), column = :m_rms_stag_z, second = nothing, components = 2, p = 1, margin = 0.02 * m.beta_c)
     return nothing
 end
 

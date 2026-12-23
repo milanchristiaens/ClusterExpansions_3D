@@ -2,6 +2,8 @@
 # On the cubic lattice the sign of Jxy can be changed by a sublattice rotation, so this is also the antiferromagnet (Jxy = Jz = 1: Heisenberg).
 # We use the stochastic series expansion with directed loops. L·ρs (the spin stiffness) crosses at βc for the XY and Heisenberg
 # models, the Binder cumulant of the staggered magnetization along z crosses at βc for the easy-axis model (Jz > Jxy). references.jl makes the order parameter of the plots from m_rms_stag_z = √⟨m²⟩.
+# With Jz = h = 0 (bh_b) the order lies in the xy plane. We then rotate the axes, H = -Jxy Σ (SᶻSᶻ + SˣSˣ), so m_z is one of the two components of the order. It is uniform there, and the
+# stiffness is not measured (NaN), because this H also has S⁺S⁺ and S⁻S⁻.
 using Random, Printf, Statistics
 
 const JXY    = parse(Float64, get(ENV, "QMC_JXY", "1.0"))
@@ -16,12 +18,14 @@ const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "..", "data",
 const NBINS  = 20
 
 # The bond operator is C - H_bond ≥ 0 with the field split over the 6 bonds of a site. A vertex is (s1, s2, s1', s2') below and above the operator (spins ±1).
-const SHIFT = 0.25
-diag_energy(s1, s2) = JZ * s1 * s2 / 4 - HZ * (s1 + s2) / 12
+const PLANAR = JZ == 0 && HZ == 0
+const SHIFT = PLANAR ? 0.0 : 0.25
+diag_energy(s1, s2) = (PLANAR ? -JXY : JZ) * s1 * s2 / 4 - HZ * (s1 + s2) / 12
 const CDIAG = maximum(diag_energy(a, b) for a in (-1, 1), b in (-1, 1)) + SHIFT
 vertex_index(s1, s2, s3, s4) = 1 + (s1 + 1) ÷ 2 + (s2 + 1) + 2 * (s3 + 1) + 4 * (s4 + 1)
 function vertex_weight(s1, s2, s3, s4)
     s1 == s3 && s2 == s4 && return CDIAG - diag_energy(s1, s2)
+    PLANAR && s1 == -s3 && s2 == -s4 && return JXY / 4
     s1 == s4 && s2 == s3 && return JXY / 2
     return 0.0
 end
@@ -51,7 +55,8 @@ mutable struct Sse
     n::Int
     bonds::Matrix{Int}       # sites of the bonds; bond b points along direction (b - 1) % 3 + 1
 end
-staggered(L) = [Int8(iseven((i - 1) % L + ((i - 1) ÷ L) % L + (i - 1) ÷ L^2) ? 1 : -1) for i in 1:L^3]
+# the sign of every site in the order parameter
+order_signs(L) = [Int8(PLANAR || iseven((i - 1) % L + ((i - 1) ÷ L) % L + (i - 1) ÷ L^2) ? 1 : -1) for i in 1:L^3]
 function Sse(L, β)
     site(x, y, z) = 1 + mod(x, L) + L * mod(y, L) + L^2 * mod(z, L)
     bonds = zeros(Int, 2, 3L^3)
@@ -62,7 +67,7 @@ function Sse(L, β)
         bonds[2, b] = site(x + (d == 1), y + (d == 2), z + (d == 3))
     end
     # we start from the ordered state with room for all operators, because a random start can freeze into domains deep in the ordered phase
-    return Sse(L, β, staggered(L), zeros(Int, ceil(Int, 1.5 * β * CDIAG * 3L^3) + 20), 0, bonds)
+    return Sse(L, β, order_signs(L), zeros(Int, ceil(Int, 1.5 * β * CDIAG * 3L^3) + 20), 0, bonds)
 end
 
 function diagonal_update!(c, rng)
@@ -181,7 +186,7 @@ end
 function run_point(L, β, seed)
     rng = Xoshiro(seed)
     c = Sse(L, β)
-    stag = Int.(staggered(L))
+    stag = Int.(order_signs(L))
     link, vtx, first, last = Int[], Int[], zeros(Int, L^3), zeros(Int, L^3)
     nloops, loops, len = 5, 0, 0
     for k in 1:THERM
@@ -200,7 +205,7 @@ function run_point(L, β, seed)
     err(x) = std([mean(@view x[(b-1)*bl+1:b*bl]) for b in 1:NBINS]) / sqrt(NBINS)
     m2, m4 = mean(r[2, :]), mean(r[3, :])
     # the winding number counts S⁺S⁻ hops, ρs = <W²>/(β L)
-    ρL = r[5, :] ./ β
+    ρL = PLANAR ? fill(NaN, SWEEPS) : r[5, :] ./ β
     return (; ms = mean(r[1, :]), dms = err(r[1, :]), mrms = sqrt(m2), binder = 1 - m4 / (3 * m2^2), mz = mean(r[4, :]), dmz = err(r[4, :]), rhoL = mean(ρL), drhoL = err(ρL))
 end
 

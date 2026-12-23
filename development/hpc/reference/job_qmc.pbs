@@ -1,6 +1,6 @@
 #!/bin/bash
 # Quantum Monte Carlo reference of one model on CORES cores, as submitted by submit_qmc.sh: the (L, β) points run in parallel threads.
-# SCRIPT = tfim (tfim_3d_qmc.jl with G, data/reference/tfim3d_qmc.csv) or xxz (xxz_3d_qmc.jl with JXY and JZ, data/reference/xxz3d_qmc.csv).
+# SCRIPT = tfim (tfim_3d_qmc.jl with G and JZ, data/reference/tfim3d_qmc.csv or tfim3d_jz<JZ>_qmc.csv) or xxz (xxz_3d_qmc.jl with JXY and JZ, data/reference/xxz3d_qmc.csv).
 #PBS -A starting_2026_079
 #PBS -N qmc
 #PBS -l nodes=1:ppn=8
