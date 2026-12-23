@@ -4,6 +4,8 @@
 # models, the Binder cumulant of the staggered magnetization along z crosses at βc for the easy-axis model (Jz > Jxy). references.jl makes the order parameter of the plots from m_rms_stag_z = √⟨m²⟩.
 # With Jz = h = 0 (bh_b) the order lies in the xy plane. We then rotate the axes, H = -Jxy Σ (SᶻSᶻ + SˣSˣ), so m_z is one of the two components of the order. It is uniform there, and the
 # stiffness is not measured (NaN), because this H also has S⁺S⁺ and S⁻S⁻.
+# With a field (xy_h1.5) the order also lies in the xy plane, but the axes cannot be rotated. The two ends of a loop under construction are an S⁺ and an S⁻, so from how often they are at the same
+# imaginary time we get Σ ⟨S⁺ᵢS⁻ⱼ⟩, and from this m_rms_xy = √⟨m_x² + m_y²⟩ (Dorneich and Troyer, PRE 64, 066701 (2001)). These results have their own file.
 using Random, Printf, Statistics
 
 const JXY    = parse(Float64, get(ENV, "QMC_JXY", "1.0"))
@@ -14,7 +16,8 @@ const BETAS  = parse.(Float64, split(get(ENV, "QMC_BETAS", "1.02,1.057,1.09"), r
 const SWEEPS = parse(Int, get(ENV, "QMC_SWEEPS", "20000"))
 const THERM  = parse(Int, get(ENV, "QMC_THERM", "2000"))
 const SEED   = parse(Int, get(ENV, "QMC_SEED", "1"))
-const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "..", "data", "reference", "xxz3d_qmc.csv"))
+const FIELD = HZ != 0
+const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "..", "data", "reference", FIELD ? "xxz3d_field_qmc.csv" : "xxz3d_qmc.csv"))
 const NBINS  = 20
 
 # The bond operator is C - H_bond ≥ 0 with the field split over the 6 bonds of a site. A vertex is (s1, s2, s1', s2') below and above the operator (spins ±1).
@@ -96,7 +99,16 @@ function diagonal_update!(c, rng)
     return nothing
 end
 
-# one sweep of directed loops: nloops loops, returns the total length
+# The levels (states between two operators) of the segment that starts at leg a and ends at leg b: from the operator below it, slot p, to the next one on this site. Returns (p, number of levels)
+function segment(a, b, M)
+    top = (a - 1) % 4 >= 2                            # a is above its operator: the segment goes up from a to b
+    lo, hi = (a - 1) ÷ 4 + 1, (b - 1) ÷ 4 + 1
+    top || ((lo, hi) = (hi, lo))
+    return lo, mod(hi - lo - 1, M) + 1
+end
+
+# one sweep of directed loops: nloops loops, returns the total length and (only with a field) the mean number of times that the head of a loop is at the imaginary time of its tail, on another site.
+# The tail should be uniform over all sites and levels; we choose a leg, so a loop has the weight 2n × (levels of its segment) / (sites × levels)
 function loop_update!(c, rng, nloops, link, vtx, first, last)
     M = length(c.op)
     resize!(link, 4M); resize!(vtx, M); fill!(first, 0); fill!(last, 0)
@@ -123,7 +135,7 @@ function loop_update!(c, rng, nloops, link, vtx, first, last)
         first[i] == 0 && continue
         link[first[i]] = last[i]; link[last[i]] = first[i]
     end
-    len = 0
+    len, visits = 0, 0.0
     if c.n > 0
         for _ in 1:nloops
             leg0 = 0
@@ -132,6 +144,8 @@ function loop_update!(c, rng, nloops, link, vtx, first, last)
                 c.op[p] == 0 || (leg0 = 4(p - 1) + rand(rng, 1:4); break)
             end
             leg = leg0
+            lo, levels = FIELD ? segment(leg0, link[leg0], M) : (0, 0)
+            tail, crossings = FIELD ? lo + rand(rng, 1:levels) : 0, 0
             while true
                 p, l = (leg - 1) ÷ 4 + 1, (leg - 1) % 4 + 1
                 v, u, x = vtx[p], rand(rng), 1
@@ -144,7 +158,12 @@ function loop_update!(c, rng, nloops, link, vtx, first, last)
                 out == leg0 && break
                 leg = link[out]
                 leg == leg0 && break
+                if FIELD
+                    lo, k = segment(out, leg, M)
+                    crossings += mod(tail - lo - 1, M) < k
+                end
             end
+            visits += crossings * 2 * c.n * levels / (length(c.s) * M)
         end
     end
     # back to operators and spins
@@ -161,7 +180,7 @@ function loop_update!(c, rng, nloops, link, vtx, first, last)
             c.s[i] = ((vtx[p] - 1) >> (l - 1)) & 1 == 1 ? 1 : -1
         end
     end
-    return len
+    return len, visits / nloops
 end
 
 # (staggered magnetization averaged over the operators, uniform magnetization, (W_x² + W_y² + W_z²)/3 of the winding numbers)
@@ -191,37 +210,42 @@ function run_point(L, β, seed)
     nloops, loops, len = 5, 0, 0
     for k in 1:THERM
         diagonal_update!(c, rng)
-        len += loop_update!(c, rng, nloops, link, vtx, first, last); loops += nloops
-        # enough loops to visit about 2n legs per sweep
-        k % 50 == 0 && (nloops = clamp(round(Int, 2 * c.n * loops / max(len, 1)), 1, 2 * L^3); loops = len = 0)
+        len += loop_update!(c, rng, nloops, link, vtx, first, last)[1]; loops += nloops
+        # enough loops to visit about 2n legs per sweep; at most twice as many as before, because the first loops are short
+        k % 50 == 0 && (nloops = clamp(round(Int, 2 * c.n * loops / max(len, 1)), 1, 2 * nloops); loops = len = 0)
     end
-    r = zeros(5, SWEEPS)
+    r = zeros(6, SWEEPS)
     for k in 1:SWEEPS
         diagonal_update!(c, rng)
-        loop_update!(c, rng, nloops, link, vtx, first, last)
-        r[:, k] .= measure(c, stag)
+        _, visits = loop_update!(c, rng, nloops, link, vtx, first, last)
+        r[1:5, k] .= measure(c, stag)
+        r[6, k] = (1 + visits) / (2 * L^3)              # m_x² + m_y²; the 1 is the part of i = j
     end
     bl = SWEEPS ÷ NBINS
     err(x) = std([mean(@view x[(b-1)*bl+1:b*bl]) for b in 1:NBINS]) / sqrt(NBINS)
     m2, m4 = mean(r[2, :]), mean(r[3, :])
     # the winding number counts S⁺S⁻ hops, ρs = <W²>/(β L)
     ρL = PLANAR ? fill(NaN, SWEEPS) : r[5, :] ./ β
-    return (; ms = mean(r[1, :]), dms = err(r[1, :]), mrms = sqrt(m2), binder = 1 - m4 / (3 * m2^2), mz = mean(r[4, :]), dmz = err(r[4, :]), rhoL = mean(ρL), drhoL = err(ρL))
+    return (; ms = mean(r[1, :]), dms = err(r[1, :]), mrms = sqrt(m2), binder = 1 - m4 / (3 * m2^2), mz = mean(r[4, :]), dmz = err(r[4, :]), rhoL = mean(ρL), drhoL = err(ρL),
+            mxy = sqrt(mean(r[6, :])), dmxy = err(r[6, :]) / (2 * sqrt(mean(r[6, :]))))
 end
 
 function main()
     mkpath(dirname(OUT_CSV))
-    isfile(OUT_CSV) || open(io -> println(io, "Jxy,Jz,h,L,beta,sweeps,therm,seed,m_stag_z,dm_stag_z,m_rms_stag_z,binder_stag_z,mz,dmz,rho_s_L,drho_s_L,time_s"), OUT_CSV, "w")
+    header = FIELD ? "Jxy,Jz,h,L,beta,sweeps,therm,seed,m_rms_xy,dm_rms_xy,mz,dmz,rho_s_L,drho_s_L,time_s" :
+             "Jxy,Jz,h,L,beta,sweeps,therm,seed,m_stag_z,dm_stag_z,m_rms_stag_z,binder_stag_z,mz,dmz,rho_s_L,drho_s_L,time_s"
+    isfile(OUT_CSV) || open(io -> println(io, header), OUT_CSV, "w")
     points = [(L, β) for L in sort(LS; rev = true) for β in BETAS]
     lk = ReentrantLock()
     Threads.@threads :dynamic for k in eachindex(points)
         L, β = points[k]
         t = @elapsed r = run_point(L, β, SEED + 1000 * k)
-        @printf("Jxy %.2f Jz %.2f h %.2f L %3d β %.4f: ρs·L %.4f ± %.4f  staggered |mz| %.5f ± %.5f  U %.4f  mz %.5f ± %.5f  (%.0f s)\n",
-                JXY, JZ, HZ, L, β, r.rhoL, r.drhoL, r.ms, r.dms, r.binder, r.mz, r.dmz, t)
+        @printf("Jxy %.2f Jz %.2f h %.2f L %3d β %.4f: ρs·L %.4f ± %.4f  staggered |mz| %.5f ± %.5f  U %.4f  mz %.5f ± %.5f  m_xy %.5f ± %.5f  (%.0f s)\n",
+                JXY, JZ, HZ, L, β, r.rhoL, r.drhoL, r.ms, r.dms, r.binder, r.mz, r.dmz, FIELD ? r.mxy : NaN, FIELD ? r.dmxy : NaN, t)
+        values = FIELD ? (r.mxy, r.dmxy, r.mz, r.dmz, r.rhoL, r.drhoL) : (r.ms, r.dms, r.mrms, r.binder, r.mz, r.dmz, r.rhoL, r.drhoL)
         flush(stdout)
         lock(lk) do
-            open(io -> println(io, join((JXY, JZ, HZ, L, β, SWEEPS, THERM, SEED, r.ms, r.dms, r.mrms, r.binder, r.mz, r.dmz, r.rhoL, r.drhoL, round(t; digits = 1)), ",")), OUT_CSV, "a")
+            open(io -> println(io, join((JXY, JZ, HZ, L, β, SWEEPS, THERM, SEED, values..., round(t; digits = 1)), ",")), OUT_CSV, "a")
         end
     end
     return nothing
