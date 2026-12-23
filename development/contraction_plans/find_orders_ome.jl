@@ -12,7 +12,7 @@ const CE = ClusterExpansions
 const DEFAULT_DIMS = [
     # D = 3: chi_peps = 4 and 5 (1.5*3 = 4.5), chi_env = 2, 3, 4 times chi_peps
     (8, 4, 3),      # 0.5%    the low set of the validation of the benchmark (profile :validate of benchmark_contract_onesite.jl)
-    (12, 4, 3),     # 3.7%    (12,4,3), (16,4,3), (10,5,3), (12,5,3): the plan benchmark on Hortense (development/hpc/job_plans.pbs)
+    (12, 4, 3),     # 3.7%    (12,4,3), (16,4,3), (10,5,3), (12,5,3): the plan benchmark on Hortense (development/hpc/contraction_plans/job_plans.pbs)
     (16, 4, 3),     # 27.3%
     (10, 5, 3),     # 7.9%
     (11, 5, 3),     # 13.8%   laptop (CTMRG3D compare, profile :laptop)

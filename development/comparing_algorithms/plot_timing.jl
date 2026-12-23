@@ -1,4 +1,4 @@
-# Where does the time go? Figures of the timing files that run_ctmrg.jl and run_vbpeps.jl write in every run folder (timing_<case>_<dims>.csv), and pepos.jl next to every PEPO file.
+# Where does the time go? Figures of the timing files that run_ctmrg.jl and run_vbpeps.jl write in every run folder (timing_<case>_<dims>.csv), and make_pepos.jl next to every PEPO file.
 # Per run folder: the main phases and the sections with the largest self time, one bar per case. For the files of DETAILS also the five figures of make_timing_plots.
 
 ENV["GKSwstype"] = "nul"

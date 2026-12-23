@@ -1,0 +1,22 @@
+#!/bin/bash
+# Everything that writes the plan file on Hortense, one after the other in one job: find_orders_ome.jl for the new dimension sets (FIND = false: skip it), then the plan benchmark of the
+# 3 GiB plans (PROFILE = hpc), or of the 29 GiB plans on a quarter node: qsub -l nodes=1:ppn=16 -v FIND=false,PROFILE=hpc29,THREADS=16.
+# By default it uses 8 cores for the memory, but times the plans with THREADS Julia and BLAS threads, the cores of the CTMRG3D jobs.
+#PBS -A starting_2026_079
+#PBS -N plans
+#PBS -l nodes=1:ppn=8
+#PBS -l walltime=18:00:00
+#PBS -j oe
+
+# ---------------- settings ----------------
+THREADS=${THREADS:-4}                          # Julia and BLAS threads of the benchmark = the cores of the CTMRG3D jobs
+NEW_DIMS=8_4_3,10_5_3,12_4_3,12_5_3,16_4_3,16_5_3,16_6_3,18_6_3   # sets that get new plans; qsub -v cannot pass commas: change it here
+# ------------------------------------------
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+export OPENBLAS_NUM_THREADS=$THREADS     # the child processes of the benchmark take their BLAS threads from here
+cd "$REPO"
+if [ "${FIND:-true}" = true ]; then
+    CE_ORDERS_DIMS=$NEW_DIMS julia -t $THREADS --project=. development/contraction_plans/find_orders_ome.jl
+fi
+CE_BENCH_PROFILE=${PROFILE:-hpc} CE_BENCH_ENV=mock julia -O1 -t $THREADS --project=. development/contraction_plans/benchmark_contract_onesite.jl

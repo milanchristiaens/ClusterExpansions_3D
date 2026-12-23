@@ -3,7 +3,7 @@
 `fast_bpeps.jl` is the vbPEPS of ClusterExpansions (`src/bpeps/`) on BetterPEPSKit (Lander Burgelman e.a., not registered; see the top of
 `fast_bpeps.jl` for what is faster). BetterPEPSKit needs MPSKit 0.14 and OptimKit 0.5 and ClusterExpansions MPSKit 0.13 and OptimKit 0.4, so this
 environment runs WITHOUT ClusterExpansions: the vbPEPS runs (`development/comparing_algorithms/run_vbpeps.jl`) and the checks of the vbPEPS (`development/checks/vbpeps/`) are run in it
-and read the PEPOs from the PEPO files that ClusterExpansions made first (`development/initial_pepos/pepos.jl`, in the environment of the clone), for example
+and read the PEPOs from the PEPO files that ClusterExpansions made first (`development/initial_pepos/make_pepos.jl`, in the environment of the clone), for example
 
     julia +1.12 -t 4 --project=development/fast_vbpeps development/comparing_algorithms/run_vbpeps.jl
 

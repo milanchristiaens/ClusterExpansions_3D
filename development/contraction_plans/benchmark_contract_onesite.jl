@@ -33,8 +33,8 @@ haskey(PROFILES, PROFILE) || error("unknown profile :$PROFILE (CE_BENCH_PROFILE)
 const P = PROFILES[PROFILE]
 const MACHINE    = P.machine                  # written into the column machine of every row that gets a time
 const PLAN_FILE  = CE.ONESITE_PLAN_FILE   # plan file that is read and updated (the same constant is in find_orders_ome.jl)
-# nothing = mock environment (time_s); env_loader_example.jl or env_loader_pepo.jl in development/contraction_plans = real environment (time_real_s)
-const ENV_LOADER = get(ENV, "CE_BENCH_ENV", "mock") == "real" ? "development/contraction_plans/env_loader_pepo.jl" : nothing
+# nothing = mock environment (time_s); env_loader_pepo.jl in development/contraction_plans/tools = real environment (time_real_s)
+const ENV_LOADER = get(ENV, "CE_BENCH_ENV", "mock") == "real" ? "development/contraction_plans/tools/env_loader_pepo.jl" : nothing
 const MOCK_SEED  = 1                      # seed of the random mock environment: the same seed gives the same environment for all plans of the same dimensions
 const T_MOCK     = Float64                # element type of the mock environment (the CE Ising PEPOs are Float64); only the plans made for it (column eltype) are timed
 const REPS       = 2                      # timed repetitions of the contraction after the warm-up (the fastest is used; all are in results.csv)
@@ -43,7 +43,7 @@ const FORCE      = true                   # true = run also if the estimated mem
 const RAM_MIN_GIB = P.ram_min             # only plans made for a RAM budget (column ram_gib of the plan file) of at least RAM_MIN_GIB ...
 const RAM_BUDGET_GIB = P.ram_max          # ... and at most RAM_BUDGET_GIB are timed (laptop 0-3, Hortense 3)
 const DIMS = P.dims                       # nothing = all dimensions of the plan file; or a list such as [(8, 4, 3), (12, 4, 3)] for (chi_env, chi_peps, D)
-const SOURCES = P.sources                 # nothing = all tree kinds; or a list such as ["current", "ome-sc"] (tree_kind of tools/benchmark_plots.jl)
+const SOURCES = P.sources                 # nothing = all tree kinds; or a list such as ["current", "ome-sc"] (tree_kind of plot_contraction_plans.jl)
 const MAX_FLOPS  = 1.0e15                 # plans whose model flops (all slices together) exceed this are not timed (Inf = no limit)
 const MAX_SLICES = 20_000                 # plans with more slices than this are not timed (Inf = no limit)
 const MAX_HOURS  = P.max_hours            # no new group of dimensions is started if it is predicted not to finish within this many hours after the start (see above)
@@ -51,7 +51,7 @@ const RUN_DIR    = P.run_dir              # "" = new run folder; the NAME of an 
 # ======================================================================================================================
 
 # The plots and the results.csv functions are only needed by the parent process (loading Plots takes long: the children do not do it)
-any(==("--child"), ARGS) || include(joinpath(@__DIR__, "tools", "benchmark_plots.jl"))
+any(==("--child"), ARGS) || include(joinpath(@__DIR__, "plot_contraction_plans.jl"))
 
 # WHAT IS MEASURED (the plan file gets: time, machine, rss_gib, pool_gib, sys_s, minflt, check, note; results.csv has all repetitions and more)
 #   time: wall time of the whole sliced contraction (fastest of REPS, GC.gc() before each), without compilation
@@ -94,7 +94,7 @@ function load_env(dims)
         # And we run it in Main, and retrieve the answer (the binding is looked up AND called with invokelatest: Julia 1.12 warns about
         # a binding that was defined after this function started running)
         f = Base.invokelatest(getproperty, Main, :onesite_load_env)
-        # a loader for any dimensions (env_loader_pepo.jl) takes them; a loader of one environment (env_loader_example.jl) takes nothing
+        # a loader for any dimensions (env_loader_pepo.jl) takes them; a loader of one environment takes nothing
         return loader_takes_dims(f) ? Base.invokelatest(f, Tuple(dims)) : Base.invokelatest(f)
     end
     # If no real env was given, we build a random mock env (seeded: the same dims and the same MOCK_SEED always give the same tensors)

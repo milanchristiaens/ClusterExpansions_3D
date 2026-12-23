@@ -1,22 +1,29 @@
-# The reference of every model that has one, for all plots: the fit of Talapov and Blöte for the classical Ising model (ising_3d_reference.jl) and the quantum Monte Carlo of tfim_3d_qmc.jl for the
-# transverse-field Ising models. model_reference(m) gives nothing for a model without a reference.
-include(joinpath(@__DIR__, "ising_3d_reference.jl"))
+# The reference of every model that has one, for all plots: the fit of Talapov and Blöte for the classical Ising model (ising/ising_3d_reference.jl) and our quantum Monte Carlo
+# for the transverse-field Ising models (tfim/tfim_3d_qmc.jl) and for xxz_d2 and heis_af (xxz/xxz_3d_qmc.jl). model_reference(m) gives nothing for a model without a reference.
+include(joinpath(@__DIR__, "ising", "ising_3d_reference.jl"))
 
-const TFIM_QMC_CSV = joinpath(@__DIR__, "..", "..", "data", "reference", "tfim3d_qmc.csv")
-# m∞ from ⟨m²⟩_L = m∞² + c / L³ (L ≥ QMC_L_MIN, at least three L), only further than QMC_MARGIN above βc; 0 below βc
+const REFERENCE_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "reference")
+# m∞ from ⟨m²⟩_L = m∞² + c / L^p (L ≥ QMC_L_MIN, at least three L), only further than the margin above βc; 0 below βc
 const QMC_L_MIN = 16
-const QMC_MARGIN = 0.005
+# For the Ising order of the tfim models and xxz_d2 p = 3. In heis_af the order may point in any direction: the spin waves give p = 1, and the script measures one of the three components, so m² = 3⟨m_z²⟩.
+# The reference of heis_af has no field, while the model has the small field δ: near βc they differ.
+function qmc_settings(m)
+    m.kind === :ising && !is_layered(m) && return (; file = "tfim3d_qmc.csv", params = (; g = m.g), column = :m_rms, second = :sx, components = 1, p = 3, margin = 0.005)
+    m.kind === :xxz && return (; file = "xxz3d_qmc.csv", params = (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0), column = :m_rms_stag_z, second = nothing,
+                               components = m.Jz == m.Jxy ? 3 : 1, p = m.Jz == m.Jxy ? 1 : 3, margin = 0.02 * m.beta_c)
+    return nothing
+end
 
-# QMC rows of g: (L, β) => row, of several rows with the same L and β the last one in the file
-function tfim_qmc_rows(g)
-    best = Dict{Tuple{Int, Float64}, Dict{Symbol, Float64}}()
-    isfile(TFIM_QMC_CSV) || return best
-    lines = readlines(TFIM_QMC_CSV)
+# QMC rows with these parameters: (L, β) => row, of several rows with the same L and β the last one in the file
+function qmc_rows(s)
+    best, path = Dict{Tuple{Int, Float64}, Dict{Symbol, Float64}}(), joinpath(REFERENCE_DATA_DIR, s.file)
+    isfile(path) || return best
+    lines = readlines(path)
     names = Symbol.(split(lines[1], ','))
     for l in lines[2:end]
         (isempty(strip(l)) || l == lines[1]) && continue
-        r = Dict(k => something(tryparse(Float64, s), NaN) for (k, s) in zip(names, split(l, ',')))
-        isapprox(r[:g], g) && (best[(round(Int, r[:L]), r[:beta])] = r)
+        r = Dict(k => something(tryparse(Float64, x), NaN) for (k, x) in zip(names, split(l, ',')))
+        all(isapprox(r[k], v) for (k, v) in pairs(s.params)) && (best[(round(Int, r[:L]), r[:beta])] = r)
     end
     return best
 end
@@ -26,17 +33,18 @@ function model_reference(m)
     if m.kind === :ising && m.g == 0
         return (; label = "Talapov-Blöte", value = talapov_blote_magnetization, second = Tuple{Float64, Float64}[], points = nothing)
     end
-    (m.kind === :ising && !is_layered(m)) || return nothing
-    qmc = tfim_qmc_rows(m.g)
+    s = qmc_settings(m)
+    s === nothing && return nothing
+    qmc = qmc_rows(s)
     isempty(qmc) && return nothing
     points, second = Tuple{Float64, Float64}[], Tuple{Float64, Float64}[]
     for β in sort(unique(last.(keys(qmc))))
         Ls = sort([k[1] for k in keys(qmc) if k[2] == β])
-        push!(second, (β, qmc[(last(Ls), β)][:sx]))          # σˣ hardly depends on L
-        β < m.beta_c + QMC_MARGIN && continue
+        s.second === nothing || push!(second, (β, qmc[(last(Ls), β)][s.second]))          # σˣ hardly depends on L
+        β < m.beta_c + s.margin && continue
         filter!(>=(QMC_L_MIN), Ls)
         length(Ls) >= 3 || continue
-        a = ([ones(length(Ls)) [1 / L^3 for L in Ls]] \ [qmc[(L, β)][:m_rms]^2 for L in Ls])[1]
+        a = ([ones(length(Ls)) [1 / L^s.p for L in Ls]] \ [s.components * qmc[(L, β)][s.column]^2 for L in Ls])[1]
         push!(points, (β, sqrt(max(a, 0.0))))
     end
     value(β) = β < m.beta_c ? 0.0 : (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), points); i === nothing ? nothing : points[i][2])

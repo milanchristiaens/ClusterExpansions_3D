@@ -1,0 +1,14 @@
+#!/bin/bash
+# Makes the PEPO files of the models of MODELS (make_pepos.jl), as submitted by submit_pepos.sh. It uses 4 cores for the memory.
+#PBS -A starting_2026_079
+#PBS -N pepos
+#PBS -l nodes=1:ppn=4
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+export CE_MODELS=$MODELS
+[ -n "${TRUNCATION:-}" ] && export CE_PEPO_TRUNCATION=$TRUNCATION
+[ -n "${BETAS:-}" ] && export CE_PEPO_BETAS=$BETAS
+cd "$REPO"
+julia -t 4 --project=. development/initial_pepos/make_pepos.jl

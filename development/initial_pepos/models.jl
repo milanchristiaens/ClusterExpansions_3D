@@ -1,6 +1,6 @@
 # All models of our simulations: the Hamiltonian (cluster expansion), the two observables, the β lists, βc, the universality class and the bond dimension D_CE of the PEPO.
 # Every script reads its model from here by name, so a new model is one new entry of MODELS. The classical Ising model (tfim_g0) is a model as the others; only its PEPO is known exactly.
-# The PEPOs themselves are made and read in pepos.jl.
+# The PEPOs themselves are made and read with pepos.jl.
 
 # kind :ising: H = -J Σ σᶻσᶻ - g J Σ σˣ (ising_operators); observables σᶻ and σˣ.
 # With Jz the bonds along z have the coupling Jz instead of J (layers coupled along z): no cube symmetry, so every plane has its own 2D cluster expansion and the PEPO keeps the symmetry of a
@@ -52,7 +52,7 @@ const MODELS = Dict(
 # (β, ν) of m ~ (β - βc)^β and ξ ~ |β - βc|^-ν in three dimensions: Ising (conformal bootstrap), XY and Heisenberg (Campostrini e.a., cond-mat/0010360 and cond-mat/0110336)
 const EXPONENTS = Dict(:ising => (0.326419, 0.629971), :xy => (0.3485, 0.67155), :heisenberg => (0.3689, 0.7112))
 
-# The PEPO of the long runs for a model at a given D_CE, chosen from the figures of plot_pepo_methods.jl: the truncation method (PEPO_METHODS below, trace with its weight) and Δβ.
+# The PEPO of the long runs for a model at a given D_CE, chosen from the figures of plot_imaginary_time_evolution.jl: the truncation method (PEPO_METHODS below, trace with its weight) and Δβ.
 # A model and D_CE that are not in the table use the method of the model (otherwise "once") and its dbeta.
 const PEPO_CHOICE = Dict{Tuple{String, Int}, @NamedTuple{method::String, dbeta::Float64}}(
     # ("tfim_g4.5", 3) => (; method = "trace_w0.1", dbeta = 0.005),

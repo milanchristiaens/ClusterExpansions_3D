@@ -80,6 +80,7 @@ end
 # ----------------------------------------------------------------------------------------------------------------------
 # The checks with one results file for all models
 # ----------------------------------------------------------------------------------------------------------------------
+const ITE = "check_imaginary_time_evolution"            # the old check pepo_methods
 function split_check(check, file, model_of; new_check = check, header = identity, line = (r, l) -> l)
     path = joinpath(OLD_CHECKS, check, file)
     isfile(path) || return nothing
@@ -91,7 +92,6 @@ function split_check(check, file, model_of; new_check = check, header = identity
         add(joinpath(model_data_dir("checks/$new_check", model_of(r)), "results.csv"), header(lines[1]), line(r, l))
     end
 end
-tfim_name(g) = (g = parse(Float64, g); "tfim_g" * (isinteger(g) ? string(Int(g)) : string(g)))
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Files that only change place
@@ -99,7 +99,7 @@ tfim_name(g) = (g = parse(Float64, g); "tfim_g" * (isinteger(g) ? string(Int(g))
 function copy_files()
     copies = Pair{String, String}[]
     here(dir) = isdir(dir) ? readdir(dir) : String[]
-    # PEPO files (the exact one is made again by pepos.jl: it now has both observables)
+    # PEPO files (the exact one is made again by make_pepos.jl: it now has both observables)
     for f in here(joinpath(DATA_DIR, "pepos"))
         k = match(r"^model_3D_(.+)_D(\d+)_dbeta([0-9.]+?)(?:_([a-z].*))?\.jld2$", f)
         (k === nothing || k[1] == "ising_g0" || !haskey(MODELS, k[1]) || k[4] == "bp") && continue
@@ -135,7 +135,7 @@ function put_away()
     away(path) = ispath(path) && (to = joinpath(base(n), relpath(path, DATA_DIR)); mkpath(dirname(to)); mv(path, to))
     away(joinpath(DATA_DIR, "profiling"))
     isdir(joinpath(DATA_DIR, "pepos")) && foreach(f -> endswith(f, ".jld2") && away(joinpath(DATA_DIR, "pepos", f)), readdir(joinpath(DATA_DIR, "pepos")))
-    away(joinpath(OLD_CHECKS, "vbpeps")); away(joinpath(OLD_CHECKS, "vbpeps_implementations"))
+    foreach(c -> away(joinpath(OLD_CHECKS, c)), ("vbpeps", "vbpeps_implementations", "pepo_methods", "pepo_fidelity", "pepo_high_beta", "check_vbpeps_fresh_env"))
     # in the folder of a check only the folders of the models stay
     for check in (isdir(OLD_CHECKS) ? readdir(OLD_CHECKS) : String[]), f in (isdir(joinpath(OLD_CHECKS, check)) ? readdir(joinpath(OLD_CHECKS, check)) : String[])
         haskey(MODELS, f) || away(joinpath(OLD_CHECKS, check, f))
@@ -150,12 +150,11 @@ function main()
     convert_ising(joinpath(OLD, "ising_model_3D_CE_results.csv"), RESULTS_NAME, xi)
     convert_ising(joinpath(OLD, "hortense_results.csv"), "results.csv", xi)
     convert_models(joinpath(OLD, "models_3D_CE_results.csv"), "results.csv")
-    split_check("pepo_methods", "results.csv", r -> split_model(r[:model])[1])
+    split_check("pepo_methods", "results.csv", r -> split_model(r[:model])[1]; new_check = ITE)
+    # and those that already had one file per model
+    foreach(m -> split_check(joinpath("pepo_methods", m), "results.csv", _ -> m; new_check = ITE), filter(m -> haskey(MODELS, m), isdir(joinpath(OLD_CHECKS, "pepo_methods")) ? readdir(joinpath(OLD_CHECKS, "pepo_methods")) : String[]))
     split_check("check_ctmrg3d_exponent", "results.csv", r -> split_model(r[:model])[1]; header = _ -> EXPONENT_HEADER,
                 line = (r, l) -> ((base, method) = split_model(r[:model]); join((r[:run], base, pepo_of(base, method), (r[k] for k in (:D_CE, :chi_env, :chi_peps, :beta, :P, :obs1, :obs2, :iterations, :eps_last, :converged, :time_s, :cores, :check))...), ",")))
-    split_check("pepo_fidelity", "results.csv", r -> tfim_name(r[:g]))
-    split_check("pepo_high_beta", "results.csv", r -> tfim_name(r[:g]))
-    split_check("vbpeps", "fresh_env.csv", r -> split_model(r[:model])[1]; new_check = "check_vbpeps_fresh_env")
     for (path, (header, lines)) in sort(collect(NEW); by = first)
         mkpath(dirname(path))
         isfile(path) || write(path, header * "\n")

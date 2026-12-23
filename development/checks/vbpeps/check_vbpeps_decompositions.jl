@@ -29,7 +29,7 @@ const CHECK_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "ch
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-# Profile: :laptop (default) or :hpc (Hortense; set by development/hpc/job_decompositions.pbs): the threads on that machine
+# Profile: :laptop (default) or :hpc (Hortense; set by development/hpc/checks/job_check_vbpeps.pbs): the threads on that machine
 const PROFILE = Symbol(get(ENV, "CE_DECOMP_PROFILE", "laptop"))
 const PROFILES = Dict(:laptop => (; julia_threads = 4), :hpc => (; julia_threads = 2))
 haskey(PROFILES, PROFILE) || error("unknown profile :$PROFILE (CE_DECOMP_PROFILE): use laptop or hpc")

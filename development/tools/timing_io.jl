@@ -1,4 +1,4 @@
-# The data side of the timings: TimerOutput -> rows -> CSV file -> rows. The run scripts and pepos.jl write these files; the plots are in timing_plots.jl.
+# The data side of the timings: TimerOutput -> rows -> CSV file -> rows. The run scripts and make_pepos.jl write these files; the plots are in timing_plots.jl.
 
 ## Reading the TimerOutput back (TimerOutputs only prints it, so we extract our own rows)
 # TimerOutputs.todict(to) returns nested dictionaries, one per section:

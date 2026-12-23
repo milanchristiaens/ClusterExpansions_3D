@@ -1,18 +1,9 @@
 # The PEPOs of all models: how we make them, save them and read them, and the start of the vbPEPS from the BP messages. The models are in models.jl.
-# Run as a script it makes the PEPO files of the models of CE_MODELS, data/pepos/<model>/D<D_CE>_<method>_dbeta<Δβ>.jld2, so that all algorithms contract exactly the same PEPOs.
+# The PEPO files data/pepos/<model>/D<D_CE>_<method>_dbeta<Δβ>.jld2 are made by make_pepos.jl, so that all algorithms contract exactly the same PEPOs.
 # Every tensor is stored as plain data (pack_tensor), because the BetterPEPSKit environment has another TensorKit version than ClusterExpansions.
 
-const MAKE_PEPOS = abspath(PROGRAM_FILE) == @__FILE__
-if MAKE_PEPOS
-    using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions
-    using JLD2, LinearAlgebra, Random, TimerOutputs
-    include(joinpath(@__DIR__, "models.jl"))
-    include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
-    include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
-end
-
 # ======================================================================================================================
-# Settings (a Hortense job may pass CE_MODELS (names separated by +), CE_PEPO_TRUNCATION (models.jl) and CE_PEPO_BETAS (more β))
+# Settings
 # ======================================================================================================================
 # χpeps of the random and power-method start states of the vbPEPS, only for the checks of the starts (the BP start needs nothing from the file)
 const START_CHIPEPS = Dict("tfim_g0" => [2, 3, 4, 5, 6], "tfim_g4.5" => [5])
@@ -153,12 +144,12 @@ unpack_tensor(p) = TensorMap(p.data, _pf_prodspace(p.cod) ← _pf_prodspace(p.do
 # ======================================================================================================================
 function read_pepo_file(name)
     path = pepo_file(name)
-    isfile(path) || error("no PEPO file $path: run development/initial_pepos/pepos.jl first with CE_MODELS = $name" * (isempty(PEPO_TRUNCATION) ? "" : ", CE_PEPO_TRUNCATION = $PEPO_TRUNCATION"))
+    isfile(path) || error("no PEPO file $path: run development/initial_pepos/make_pepos.jl first with CE_MODELS = $name" * (isempty(PEPO_TRUNCATION) ? "" : ", CE_PEPO_TRUNCATION = $PEPO_TRUNCATION"))
     return JLD2.load(path)
 end
 function pepo_index(f, β)
     i = findfirst(b -> isapprox(b, β; atol = 1.0e-10), f["beta"])
-    i === nothing && error("β = $β is not in the PEPO file of $(f["model"]) (β = $(f["beta"])): run pepos.jl again with CE_MODELS = $(f["model"]), CE_PEPO_BETAS = $β")
+    i === nothing && error("β = $β is not in the PEPO file of $(f["model"]) (β = $(f["beta"])): run make_pepos.jl again with CE_MODELS = $(f["model"]), CE_PEPO_BETAS = $β")
     return i
 end
 
@@ -260,52 +251,3 @@ end
 psi0_seed(β, dbeta) = PSI0_SEED_BASE + round(Int, β / dbeta)
 bpeps_start_states(O, chipeps, seed) =
     [[(Random.seed!(seed); pack_tensor(ClusterExpansions.bpeps_initial_state(O, InfinitePEPO(O), ℂ^χ; maxiter_init = s)[1, 1])) for χ in chipeps] for s in START_STEPS]
-
-# ======================================================================================================================
-# The PEPO files (only when this file runs as a script)
-# ======================================================================================================================
-# the largest relative change of O under the permutations of its six legs of the symmetry of the model (the cube, or a square layer and UP <-> DOWN)
-function lattice_asymmetry(PEPO, m)
-    x = convert(Array, PEPO)
-    o = sum(x[p, p, :, :, :, :, :, :] for p in axes(x, 1))
-    perms = [(1, 3, 2, 4, 6, 5), (4, 5, 6, 1, 2, 3), (4, 2, 3, 1, 5, 6), (1, 5, 3, 4, 2, 6)]
-    is_layered(m) || append!(perms, [(2, 1, 3, 5, 4, 6), (3, 2, 1, 6, 5, 4)])
-    return maximum(norm(permutedims(o, p) - o) / norm(o) for p in perms)
-end
-
-function make_pepo_file(name)
-    m, path = model_settings(name), pepo_file(name)
-    # the β of the model, those of CE_PEPO_BETAS and those already in the file
-    betas = vcat(pepo_betas(m), env_override("CE_PEPO_BETAS", parse_betas, Float64[]), isfile(path) ? JLD2.load(path, "beta") : Float64[])
-    betas = sort(unique(round.(betas; digits = 8)))
-    reset_timer!(ClusterExpansions.to)
-    t0 = time()
-    Os = TimerOutputs.timeit(() -> build_pepos(m; truncation = pepo_truncation(m), betas), ClusterExpansions.to, "PEPOs of all β")
-    asym = maximum(O -> lattice_asymmetry(O, m), Os)
-    eltypes = unique(string(scalartype(O)) for O in Os)
-    # a complex PEPO (bh_a, xy_h1.5): we save its real part (all we need for the traces) and the real PEPO without cube symmetry
-    nosym = any(O -> scalartype(O) <: Complex, Os) ? (; pepo3d_nosym = [pack_tensor(nosym_pepo(O)) for O in Os]) : (;)
-    Os = map(real_part_pepo, Os)
-    O2 = map(ClusterExpansions.bpeps_pepo_tensor, Os)
-    M2 = [[pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O, obs)) for obs in model_observables(m)] for O in Os]
-    data = (; model = m.name, beta = betas, D_CE = m.D_CE, dbeta = m.dbeta, pepo = pepo_name(m), pepo3d = map(pack_tensor, Os), nosym..., O = map(pack_tensor, O2), M = M2)
-    chipeps = get(START_CHIPEPS, m.name, Int[])
-    if !isempty(chipeps)
-        starts = [bpeps_start_states(O, chipeps, psi0_seed(β, m.dbeta)) for (β, O) in zip(betas, O2)]
-        psi_start = [[[starts[i][j][k] for i in eachindex(Os)] for k in eachindex(chipeps)] for j in eachindex(START_STEPS)]
-        data = (; data..., psi_start, chipeps, start_steps = START_STEPS)
-    end
-    # first a temporary file and then a new name, so a job that reads the file never sees half of one
-    mkpath(dirname(path))
-    tmp = replace(path, r"\.jld2$" => "_tmp.jld2")
-    jldsave(tmp; data...)
-    mv(tmp, path; force = true)
-    write_timer_csv(replace(path, r"\.jld2$" => "_timing.csv"), timer_rows(ClusterExpansions.to))
-    @info "$name: $(length(Os)) PEPOs in $(round(time() - t0; digits = 1)) s, element type $(join(eltypes, ", ")), largest lattice asymmetry $asym, saved to $path"
-    asym < 1.0e-10 || @warn "$name: O does not have the symmetry of its lattice ($asym)"
-    return nothing
-end
-
-if MAKE_PEPOS
-    foreach(make_pepo_file, split(get(ENV, "CE_MODELS", join(sort(collect(keys(MODELS))), "+")), '+'))
-end
