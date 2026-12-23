@@ -1,7 +1,7 @@
 #!/bin/bash
 # Submits the BP comparison (models_3D_CE_bp_compare.jl) and its vbPEPS part (models_3D_CE_vbpeps_compare.jl): one job per model and case, cold start
 # at every β, 64 core hours each. Needs the model PEPO files (job_models_pepos.pbs).
-# bh_a only gets the :svd cases and no vbPEPS (its O is not cube symmetric, see model_pepos.jl).
+# bh_a has its own part (dims of BH_A).
 set -euo pipefail
 
 # ---------------- settings ----------------
@@ -18,9 +18,8 @@ SVD_DIMS=16_6_3                                # χenv/χpeps between 2 and 3; a
 OCTANT_CASES="octantunweighted+octantsigmaweighted"
 OCTANT_DIMS=16_5_3                             # these two variants already used 70–95 % of the budget at (16,5,3)
 OCTANT_LEAD_DIMS=17_5_3                        # octantleadweighted converges in about half the time of the other two: a larger χenv ((16,6,3) needs about 7 GiB and more than its budget)
-# bh_a: D_CE = 4 makes a CTMRG step expensive; (15,5,4) used about 25 of its 64 core hours and 5.2 GiB, (16,6,4) was far too slow.
-# (16,5,4) has χenv/χpeps 3.2, just above our rule; if 4 cores (7.4 GiB) are not enough memory, 5 cores. All three can be given on the command line.
-BH_A=${BH_A:-"bh_a:16_5_4:svd_P05+svdclass_P0"}
+# bh_a: D_CE = 3 (see model_pepos.jl), so the dims of the other models. All three can be given on the command line.
+BH_A=${BH_A:-"bh_a:16_6_3:svd_P05+svdclass_P0"}
 BH_A_CORES=${BH_A_CORES:-4}
 BH_A_WALLTIME=${BH_A_WALLTIME:-18:00:00}
 # vbPEPS (BetterPEPSKit, fixed environment, the BP start or the start rule of compare_tools.jl); walltime 1.5 × the budget (every β gets at least half its fair share)

@@ -75,7 +75,10 @@ function takagi_trunc(mat; trunc, tol::Real = 1.0e-10)
     # Now substitute: M = U S V† = U S V̄ᵀ = U S Zᵀ Uᵀ = U S Z Uᵀ
     # And now we split Z symmetrically: S Z = √Z S √Z (S and Z commute)
     # M = (U√Z) S (U√Z)ᵀ = W S Wᵀ
-    W = U * sqrt(Z)
+    # The eigenvalues of Z are often exactly -1 (a negative eigenvalue of mat), on the branch cut of the square root, where rounding picks +i or -i and √Z is no longer
+    # symmetric. So we turn the cut away: √Z = e^{iφ/2} √(e^{-iφ} Z).
+    φ = real(scalartype(mat))(1)
+    W = U * (cis(φ / 2) * sqrt(cis(-φ) * Z))
     return W, S, ϵ
 end
 

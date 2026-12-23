@@ -30,9 +30,11 @@ end
 check_start_steps(f, path) = issubset([0, 1], get(f, "start_steps", Int[])) ||
     error("the vbPEPS start states of $path are not those of START_STEPS = $START_STEPS (an older file): make the PEPO file again")
 
-# The BP start of the vbPEPS (start :bp): the BP message on the UP leg of the 2D tensor O (a product state, bond dimension 1), embedded in the χpeps of
-# the file's start states (zeros) plus Gaussian noise of relative size BP_START_NOISE. We make it from O when we need it, so the PEPO files stay the same.
-const BP_START_NOISE = 1.0e-3
+# The BP start of the vbPEPS (start :bp): O with its UP leg closed by the BP message, so the boundary PEPS after one layer; the same tensor as the face of the BP start of CTMRG3D.
+# χpeps > D_CE: the new directions of the virtual legs get Gaussian noise of relative size BP_START_NOISE (with too little noise the optimization can stop at
+# the best state with bond D_CE, because the gradient in the new directions is almost zero); χpeps < D_CE: we keep the χpeps largest directions of every bond.
+# We make it from O when we need it, so the PEPO files stay the same.
+const BP_START_NOISE = 0.1
 const BP_START_SEED = 1
 const BP_MAXITER = 10_000
 const BP_TOL = 1.0e-12
@@ -61,14 +63,35 @@ function bp_messages(o; maxiter = BP_MAXITER, tol = BP_TOL)
     return μs
 end
 
+# ψ[p, N, E, S, W] with the bond of axis k (1 = N-S, 2 = E-W) cut to its χ largest directions: the top eigenvectors Q of the sum of the Gram matrices of both ends
+function cut_start_bond(ψ, k, χ)
+    n, s = k + 1, k + 3
+    size(ψ, n) <= χ && return ψ
+    first_leg(leg) = (leg, (j for j in 1:5 if j != leg)...)
+    unfold(leg) = reshape(permutedims(ψ, first_leg(leg)), size(ψ, leg), :)
+    X, Y = unfold(n), unfold(s)
+    Q = eigen(Hermitian(conj(X * X') + Y * Y')).vectors[:, (end - χ + 1):end]
+    # the bond is Σ_i ψ[.. i on N ..] ψ[.. i on S ..], so Q on one end and conj(Q) on the other end give the projector Q Q†
+    function apply(ψ, leg, M)
+        rest = [size(ψ, j) for j in 1:5 if j != leg]
+        x = reshape(transpose(M) * reshape(permutedims(ψ, first_leg(leg)), size(ψ, leg), :), χ, rest...)
+        return permutedims(x, invperm(collect(first_leg(leg))))
+    end
+    return apply(apply(ψ, n, Q), s, conj(Q))
+end
+
 # input: a row of load_bpeps_tensors / load_model_bpeps_tensors; O is packed with the legs (DOWN, UP; N, E, S, W)
 function bp_start_state(input)
-    o = permutedims(input.O.data, (2, 3, 4, 1, 5, 6))
+    o = permutedims(input.O.data, (2, 3, 4, 1, 5, 6))          # [U, N, E, D, S, W]
     μ = bp_messages(o)[1]
+    # DOWN is the leg to the next layer: [D, N, E, S, W]
+    ψ = dropdims(sum(reshape(μ, :, 1, 1, 1, 1, 1) .* o; dims = 1); dims = 1)
+    ψ = permutedims(ψ, (3, 1, 2, 4, 5))
     ref = input.starts[1]
-    arr = zeros(eltype(μ), size(ref.data))
-    arr[:, 1, 1, 1, 1] .= μ
-    arr .+= BP_START_NOISE * maximum(abs, μ) .* randn(Random.Xoshiro(BP_START_SEED), eltype(arr), size(arr))
+    χ = size(ref.data, 2)
+    ψ = cut_start_bond(cut_start_bond(ψ, 1, χ), 2, χ)
+    arr = BP_START_NOISE * maximum(abs, ψ) .* randn(Random.Xoshiro(BP_START_SEED), eltype(ψ), size(ref.data))
+    arr[map(n -> 1:n, size(ψ))...] = ψ                         # noise only in the directions that ψ does not fill
     return (; cod = ref.cod, dom = ref.dom, data = arr / norm(arr))
 end
 

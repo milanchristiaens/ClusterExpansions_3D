@@ -46,7 +46,23 @@ function construct_cubic_CE(O_2D)
     return Dict(zip(keys_3D, tensors_3D))
 end
 
+# The same for three 2D cluster expansions, one per plane: (NORTH, EAST), (UP, EAST) and (UP, NORTH). A line along one axis is in two planes, and its tensors must be the same in both.
+function construct_cubic_CE(O_2Ds::Tuple; tol = 1e-10)
+    PEPO = Dict()
+    for (plane, O_2D) in enumerate(O_2Ds)
+        TS = domain(O_2D[(0,0,0,0)])[1]
+        for (key, tens) in O_2D
+            key3, tens3 = construct_levels(key)[plane], construct_tensors(tens, TS)[plane]
+            haskey(PEPO, key3) && norm(PEPO[key3] - tens3) > tol * norm(tens3) &&
+                error("construct_cubic_CE: the tensors of level $key3 differ between two planes (the bond terms of an anisotropic model must give positive bond matrices)")
+            PEPO[key3] = tens3
+        end
+    end
+    return PEPO
+end
+
 # SUPER IMPORTANT: this runs the 2D cluster expansion, embeds it into 3D, assmebles one tensor and converts it to plain ComplexF64
+# For an anisotropic model ce_alg.twosite_op is the tuple of the bond terms along (UP, NORTH, EAST), and every plane has its own 2D cluster expansion.
 function evolution_operator_cubic(ce_alg::ClusterExpansion, β::Number; T_conv = ComplexF64)
     pspace = domain(ce_alg.onesite_op)[1]
     if β == 0.0
@@ -54,8 +70,15 @@ function evolution_operator_cubic(ce_alg::ClusterExpansion, β::Number; T_conv =
         t = id(T_conv, pspace ⊗ vspace ⊗ vspace ⊗ vspace)
         return permute(t, ((1,5),(6,7,8,2,3,4)))
     end
-    PEPO_2D, = @timeit to "CE: clusterexpansion (2D PEPO)" clusterexpansion(ce_alg.T, ce_alg.p, β, ce_alg.twosite_op, ce_alg.onesite_op; nn_term = ce_alg.nn_term, spaces = ce_alg.spaces, verbosity = ce_alg.verbosity, symmetry = (ce_alg.symmetry == "Oh") ? "C4v" : nothing , solving_loops = ce_alg.solving_loops, svd = ce_alg.svd)
-    PEPO_3D = @timeit to "CE: construct_cubic_CE (embed in 3 planes)" construct_cubic_CE(PEPO_2D)
+    PEPO_2D(twosite_op) = @timeit to "CE: clusterexpansion (2D PEPO)" clusterexpansion(ce_alg.T, ce_alg.p, β, twosite_op, ce_alg.onesite_op; nn_term = ce_alg.nn_term, spaces = ce_alg.spaces, verbosity = ce_alg.verbosity, symmetry = (ce_alg.symmetry == "Oh") ? "C4v" : nothing , solving_loops = ce_alg.solving_loops, svd = ce_alg.svd)[1]
+    PEPO_3D = @timeit to "CE: construct_cubic_CE (embed in 3 planes)" if ce_alg.twosite_op isa Tuple
+        (; symmetry, p) = ce_alg
+        (isnothing(symmetry) && p <= 3) || error("an anisotropic model needs symmetry = nothing and p <= 3")
+        U, N, E = ce_alg.twosite_op
+        construct_cubic_CE((PEPO_2D((N, E)), PEPO_2D((U, E)), PEPO_2D((U, N))))
+    else
+        construct_cubic_CE(PEPO_2D(ce_alg.twosite_op))
+    end
     
     # This function creates the real 3D Block tensor O from the DICT PEPO
     O_clust_full = @timeit to "CE: get_PEPO_cubic (SumSpace tensor)" get_PEPO_cubic(ce_alg.T, pspace, PEPO_3D, ce_alg.spaces)

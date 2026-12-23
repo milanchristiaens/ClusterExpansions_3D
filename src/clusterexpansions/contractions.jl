@@ -1,9 +1,13 @@
+# The term of the bond between two sites of a 2D cluster: twosite_op itself, or for an anisotropic model twosite_op = (vertical, horizontal)
+bond_op(twosite_op, site₁, site₂) = twosite_op
+bond_op(twosite_op::Tuple, site₁, site₂) = twosite_op[site₁[1] == site₂[1] ? 2 : 1]
+
 function exponentiate_hamiltonian(twosite_op, onesite_op, cluster, β; nn_term = nothing)
     N = cluster.N
-    pspace = domain(twosite_op)[1]
+    pspace = domain(onesite_op)[1]
     H = []
     for (i,j) = cluster.bonds_indices
-        term = ncon([twosite_op, [id(pspace) for _ = 1:N-2]...], [[-i, -j, -N-i, -N-j], [[-k, -N-k] for k = setdiff(1:N, (i,j))]...], [false for _ = 1:N-1])
+        term = ncon([bond_op(twosite_op, cluster.cluster[i], cluster.cluster[j]), [id(pspace) for _ = 1:N-2]...], [[-i, -j, -N-i, -N-j], [[-k, -N-k] for k = setdiff(1:N, (i,j))]...], [false for _ = 1:N-1])
         push!(H, permute(term, (Tuple(1:N), Tuple(N+1:2*N))))
     end
     for site = 1:N

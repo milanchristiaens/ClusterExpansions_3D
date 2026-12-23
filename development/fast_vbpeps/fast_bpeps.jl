@@ -298,6 +298,13 @@ function bpeps_fresh_cost(O, psi, χenv::Int; boundary_c4v::Bool = true, sparse:
     end
 end
 
+# The leading eigenvalues λ_k / λ_1 of the transfer matrix of the boundary (the edge tensors) of ⟨ψ|ψ⟩ (env2) and of ⟨ψ|O|ψ⟩ (env3).
+# The correlation length is ξ = -1 / ln|λ_2| and the gap δ = ln|λ_2 / λ_3| (the transfer-matrix extrapolation uses both).
+function bpeps_transfer_spectra(result; num_vals::Int = 6)
+    spectrum(env) = ComplexF64.(first(correlation_length(result.psi, env; num_vals)[3]))
+    return (; λ2 = spectrum(result.env2), λ3 = spectrum(result.env3))
+end
+
 # ----------------------------------------------------------------------------------------------------------------------
 # The interface for the scripts (the tensors come packed from the PEPO file)
 # ----------------------------------------------------------------------------------------------------------------------
@@ -305,9 +312,10 @@ const STATES = Dict{String, Any}()     # (psi, env2, env3) of the last observati
 
 # One observation: optimize (warm start from STATES[warm_from] if warm, otherwise from psi0p, the packed start tensor) and measure M; the state is kept
 # in STATES[key]. Mp is one packed tensor or a vector of them; m is then one value or the vector of values. fresh_check = true also gives f_fresh,
-# the cost of the final psi with new environments (bpeps_fresh_cost; NaN otherwise).
-# Returns (; cost, numfg, timed_out, normgrad, m, f_fresh).
-function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; warm::Bool, seed::Int, warm_from::String = key, fresh_check::Bool = false, kwargs...)
+# the cost of the final psi with new environments (bpeps_fresh_cost; NaN otherwise). spectra = true also gives the spectra of bpeps_transfer_spectra and psi as a plain array.
+# Returns (; cost, numfg, timed_out, normgrad, m, f_fresh, ...).
+function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; warm::Bool, seed::Int, warm_from::String = key, fresh_check::Bool = false,
+                         spectra::Bool = false, kwargs...)
     Random.seed!(seed)
     O = unpack_tensor(Op)
     Ms = Mp isa AbstractVector ? map(unpack_tensor, Mp) : [unpack_tensor(Mp)]
@@ -319,9 +327,10 @@ function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; wa
     end
     STATES[key] = (result.r.psi, result.r.env2, result.r.env3)
     f_fresh = fresh_check ? bpeps_fresh_cost(O, result.r.psi, χenv; kwargs...) : NaN
+    sp = spectra ? (; bpeps_transfer_spectra(result.r)..., psi = convert(Array, result.r.psi[1, 1])) : (;)
     return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, normgrad = result.r.normgrad,
             m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh, guard_checks = result.r.guard_checks, guard_stopped = result.r.guard_stopped,
-            guard_good_iter = result.r.guard_good_iter)
+            guard_good_iter = result.r.guard_good_iter, sp...)
 end
 
 # The state of the kept start becomes the warm start of the next observation

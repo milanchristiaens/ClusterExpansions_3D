@@ -12,7 +12,7 @@ function _bp_contract_except(O::AbstractArray, μs, f::Int)
 end
 
 # Σ O Π_k μ[k]
-_bp_contract_all(O::AbstractArray, μs) = dot(reduce(kron, (μs[j] for j in 6:-1:1)), vec(O))
+_bp_contract_all(O::AbstractArray, μs) = transpose(reduce(kron, (μs[j] for j in 6:-1:1))) * vec(O)
 
 function _bp_array(O::AbstractTensorMap)
     sectortype(O) == Trivial || throw(ArgumentError("bp_fixed_point: O must have no symmetry sectors (ComplexSpace/CartesianSpace)"))
@@ -20,7 +20,7 @@ function _bp_array(O::AbstractTensorMap)
 end
 
 # BP fixed point of the network of O.
-#   init = :random (seed init_seed, breaks the Z2 symmetry), :ones, or μ0 = the messages of an earlier run (warm start, e.g. the previous β)
+#   init = :random (seed init_seed, breaks the Z2 symmetry; for a complex O the first basis vector on every leg), :ones, :first (the first basis vector), or μ0 = the messages of an earlier run (warm start, e.g. the previous β)
 #   damping α: μ ← (1-α) μ_new + α μ_old (0 = no damping)
 # returns (μs, ϵs): the messages (a vector of 6 vectors) and the change per iteration (max over k of ‖μ_new[k] - μ_old[k]‖, messages normalized)
 function bp_fixed_point(O::AbstractTensorMap; init = :random, init_seed = 1, μ0 = nothing, maxiter = 10_000, tol = 1e-12, damping = 0.0, verbosity = 0)
@@ -28,13 +28,19 @@ function bp_fixed_point(O::AbstractTensorMap; init = :random, init_seed = 1, μ0
     T = promote_type(eltype(o), Float64)
     μs = if μ0 !== nothing
         [T.(copy(μ)) for μ in μ0]
+    elseif init == :random && T <: Complex && norm(imag(o)) > 1e-12 * norm(o)
+        # a complex O of a real Hamiltonian (its legs are real or purely imaginary operators): random phases would give a complex order parameter, so we start
+        # from the first basis vector (the leading, real one) and let the small symmetry-breaking field of the model choose the direction
+        [ComplexF64.(1:size(o, k) .== 1) for k in 1:6]
     elseif init == :random
         rng = Random.Xoshiro(init_seed)
         [randn(rng, T, size(o, k)) for k in 1:6]
+    elseif init == :first
+        [T.(1:size(o, k) .== 1) for k in 1:6]
     elseif init == :ones
         [ones(T, size(o, k)) for k in 1:6]
     else
-        throw(ArgumentError("bp_fixed_point: init must be :random or :ones (or give μ0)"))
+        throw(ArgumentError("bp_fixed_point: init must be :random, :first or :ones (or give μ0)"))
     end
     μs = [μ / norm(μ) for μ in μs]
     ϵs = Float64[]

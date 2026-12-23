@@ -50,10 +50,11 @@ const CASES_ALL = ["svd_cold_auto", "svd_warm_auto", "oblique_cold_auto", "obliq
 #     octantunweighted_*: face_projector = :unweighted (no weight)
 #     octantsigmaweighted_*: face_projector = :sigma_weighted (corner legs weighted with σ)
 #     octantleadweighted_*: face_projector = :lead_weighted (corner legs closed with the leading corner state)
+#     octantfull_cold: P_c and P_f from the whole cube of eight octants (ctmrg3D_full.jl); octantfullcorner_cold: only P_c, with the P_f of octantleadweighted
 const CASES_EXTRA = ["svdclass_cold_auto", "svdclass_warm_auto", "obliqueclass_cold_auto", "obliqueclass_warm_auto",
                      "svdclass_cold_w1", "svdclass_warm_w1", "obliqueclass_cold_w1", "obliqueclass_warm_w1",
                      "octantunweighted_cold", "octantunweighted_warm", "octantsigmaweighted_cold", "octantsigmaweighted_warm",
-                     "octantleadweighted_cold", "octantleadweighted_warm"]
+                     "octantleadweighted_cold", "octantleadweighted_warm", "octantfull_cold", "octantfullcorner_cold"]
 # Hortense: the number of cores of the job (job_ctmrg_compare.pbs passes CORES as CE_COMPARE_CORES).
 # Julia and BLAS threads = cores; the full run keeps 64 core hours per case, at most a third per observation.
 const HPC_CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "5"))
@@ -113,7 +114,7 @@ const STAGNATION_FACTOR = 0.5
 # fewest cuts (plan_file = false); CE_COMPARE_RAM changes it for one job
 const RAM_GIB = env_override("CE_COMPARE_RAM", s -> parse(Float64, s), P.ram_gib)
 const MACHINE = P.machine         # contract_onesite_auto only uses the plan times measured on this machine
-const INIT = :random              # cold start: :ones (all ones), :random (random tensors) or :nishino_okunishi, the same for all cases
+const INIT = env_override("CE_COMPARE_INIT", Symbol, :bp)   # cold start: bp (the cube of O tensors closed with the BP messages), random (random tensors), ones (all ones) or nishino_okunishi, the same for all cases
 const BETA_C = 0.2217             # warm cases: a β closer than WARM_WINDOW to BETA_C starts cold (nothing = always warm)
 const WARM_WINDOW = 0.02
 const INIT_SEED = 1               # seed of the random numbers of the cold start
@@ -155,6 +156,8 @@ const CASES = filter(c -> c[1] in RUN_CASES, [
     ("octantsigmaweighted_warm", :octantsigmaweighted, true, :auto),
     ("octantleadweighted_cold", :octantleadweighted, false, :auto),
     ("octantleadweighted_warm", :octantleadweighted, true, :auto),
+    ("octantfull_cold", :octantfull, false, :auto),
+    ("octantfullcorner_cold", :octantfullcorner, false, :auto),
 ])
 
 # If REPLOT_DIR is the NAME of a run folder (for example "20261116_1500") in data/profiling/comparing/ising_model_3D_CE_CTMRG_compare/,
@@ -175,7 +178,8 @@ const CASE_COLORS = Dict("svd_cold_auto" => :steelblue, "svd_warm_auto" => :ligh
                          "svdclass_cold_auto" => :purple, "svdclass_warm_auto" => :plum, "obliqueclass_cold_auto" => :darkorange, "obliqueclass_warm_auto" => :gold,
                          "svdclass_cold_w1" => :indigo, "svdclass_warm_w1" => :orchid, "obliqueclass_cold_w1" => :chocolate, "obliqueclass_warm_w1" => :khaki,
                          "octantsigmaweighted_cold" => :teal, "octantsigmaweighted_warm" => :turquoise,
-                         "octantunweighted_cold" => :olive, "octantunweighted_warm" => :yellowgreen, "octantleadweighted_cold" => :navy, "octantleadweighted_warm" => :cornflowerblue)
+                         "octantunweighted_cold" => :olive, "octantunweighted_warm" => :yellowgreen, "octantleadweighted_cold" => :navy, "octantleadweighted_warm" => :cornflowerblue,
+                         "octantfull_cold" => :black, "octantfullcorner_cold" => :gray)
 
 # The timer sections of one observation (the inner names are those of MPSKit.expectation_value in ctmrg3D_main.jl)
 const SEC_OBS = "expectation_value (CTMRG3D and observable)"
@@ -195,7 +199,9 @@ function section_s(t::TimerOutput, path...)
 end
 contract_s(t) = sum(section_s(t, SEC_OBS, s) for s in SEC_CONTRACT)
 
-const FACE_PROJECTOR = Dict(:octantunweighted => :unweighted, :octantsigmaweighted => :sigma_weighted, :octantleadweighted => :lead_weighted)
+const FACE_PROJECTOR = Dict(:octantunweighted => :unweighted, :octantsigmaweighted => :sigma_weighted, :octantleadweighted => :lead_weighted,
+                            :octantfull => :full, :octantfullcorner => :lead_weighted)
+const CORNER_PROJECTOR = Dict(:octantfull => :full, :octantfullcorner => :full)
 const OCTANT_KINDS = Tuple(keys(FACE_PROJECTOR))
 # (the pilot slices the current tree itself: plans = nothing)
 # projectors of a case: :svd, :oblique, :svdclass, :obliqueclass (class_projectors = true), or an octant kind (ctm_alg = CTMRG3DOctant):
@@ -204,7 +210,7 @@ case_tol(projectors) = projectors in OCTANT_KINDS ? octant_tol : ctm_tol
 ctm_kwargs(projectors, west_updates) = (; miniter = ctm_miniter, maxiter = ctm_maxiter, tol = case_tol(projectors), verbosity = ctm_verbosity, west_updates,
                            projectors = projectors in (:oblique, :obliqueclass) ? :oblique : :svd, class_projectors = projectors in (:svdclass, :obliqueclass),
                            ctm_alg = projectors in OCTANT_KINDS ? CTMRG3DOctant : CTMRG3D,
-                           face_projector = get(FACE_PROJECTOR, projectors, :lead_weighted), eigensolver = OCTANT_EIGENSOLVER,
+                           face_projector = get(FACE_PROJECTOR, projectors, :lead_weighted), corner_projector = get(CORNER_PROJECTOR, projectors, :octant), eigensolver = OCTANT_EIGENSOLVER,
                            stagnation_window = projectors in (:oblique, :obliqueclass) ? STAGNATION_WINDOW : projectors in OCTANT_KINDS ? OCTANT_STAGNATION_WINDOW : 0,
                            stagnation_factor = STAGNATION_FACTOR,
                            ram_gib = RAM_GIB, init = INIT, init_seed = INIT_SEED, onesite_kwargs = P.plan_file ? (; machine = MACHINE) : (; machine = MACHINE, plans = nothing))
@@ -215,7 +221,7 @@ function run_case(name, projectors, warm, west_updates, Os, pepsspace, envspace,
     ClusterExpansions.reset_max_alloc!()
     env_prev = nothing          # the converged environment of the previous β (warm start)
     # the columns of the results file that are the same for every observation of this case 
-    row_settings = (; algorithm = "CTMRG3D", run, case = name, setting = "$(projectors)_west$(west_updates)" * (PEPO_KIND === :exact ? "_exactpepo" : ""), warm, D_CE, chipeps, chienv, dβ = Δβ_iter, budget_s = RUN_BUDGET_S)
+    row_settings = (; algorithm = "CTMRG3D", run, case = name, setting = "$(projectors)_west$(west_updates)" * (PEPO_KIND === :exact ? "_exactpepo" : "") * (INIT === :random ? "" : "_init$INIT"), warm, D_CE, chipeps, chienv, dβ = Δβ_iter, budget_s = RUN_BUDGET_S)
     t_case = time()
 
     for i in eachindex(Os)

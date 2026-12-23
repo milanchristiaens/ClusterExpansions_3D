@@ -65,6 +65,14 @@ function ising_operators(J, g, z; spin_symmetry = Trivial, T = Complex{BigFloat}
     return ClusterExpansion(twosite_op, onesite_op; T, spaces, envspace, kwargs...)
 end
 
+# The anisotropic transverse-field Ising model H = -Σ_a J_a Σ σᶻσᶻ (bonds along a) - g Σ σˣ with J = (J_x, J_y, J_z) and g in absolute units.
+# x = EAST, y = NORTH and z = UP in the 3D PEPO, and twosite_op is the tuple of the bond terms along (UP, NORTH, EAST).
+function ising_operators(J::NTuple{3,Real}, g; T = BigFloat, kwargs...)
+    onesite_op = rmul!(PEPSKit.σˣ(T), -T(g))
+    spaces, envspace = spaces_ising(Trivial, g == 0)
+    return ClusterExpansion(Tuple(rmul!(PEPSKit.σᶻᶻ(T, Trivial), -T(J[a])) for a in (3, 2, 1)), onesite_op; T, spaces, envspace, kwargs...)
+end
+
 function spinless_fermion_operators(t, V, μ; b = 0.0, δ = 0.0, T = Complex{BigFloat}, loop_space = Vect[fℤ₂](0 => 2, 1 => 2), kwargs...)
     pspace = Vect[fℤ₂](0 => 1, 1 => 1)
 

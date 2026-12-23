@@ -141,6 +141,28 @@ const base_kwargs = (;
 
 # (name, warm_start, differentiate_environment); the order matters: the `true` cases come last, because their compilation takes very long.
 # The profile (or CE_COMPARE_CASES) chooses which of them we run.
+# CE_COMPARE_XI = true (only betterpepskit): also the transfer spectra of the boundary of ⟨ψ|ψ⟩ and ⟨ψ|O|ψ⟩ (correlation length, for the extrapolation in χ) and the final ψ,
+# one row per observation in XI_RESULTS_PATH and one file per observation in XI_STATES_DIR
+const XI = get(ENV, "CE_COMPARE_XI", "false") == "true"
+XI && !IN_FAST_ENV && error("CE_COMPARE_XI = true needs CE_COMPARE_IMPL = betterpepskit")
+const XI_RESULTS_PATH = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "ising_model_3D_CE_vbpeps_xi.csv"))
+const XI_STATES_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "profiling", "comparing", "vbpeps_states"))
+const XI_HEADER = "run,case,beta,D_CE,chi_peps,chi_env,m,f,converged,grad,xi_psipsi,delta_psipsi,xi_psiOpsi,delta_psiOpsi,lambda_psipsi,lambda_psiOpsi"
+
+# ξ = -1/ln|λ2|, δ = ln|λ2/λ3| of a spectrum λ (normalized, λ[1] = 1)
+xi_delta(λ) = (-1 / log(abs(λ[2])), length(λ) > 2 ? log(abs(λ[2]) / abs(λ[3])) : NaN)
+function append_xi_row(run, name, β, res, converged)
+    mkpath(dirname(XI_RESULTS_PATH)); mkpath(joinpath(XI_STATES_DIR, run))
+    with_results_lock(XI_RESULTS_PATH) do
+        (isfile(XI_RESULTS_PATH) && filesize(XI_RESULTS_PATH) > 0) || open(io -> println(io, XI_HEADER), XI_RESULTS_PATH, "a")
+        ξ2, δ2 = xi_delta(res.λ2); ξ3, δ3 = xi_delta(res.λ3)
+        spec(λ) = join(string.(round.(abs.(λ); sigdigits = 10)), ";")
+        open(io -> println(io, join((run, name, β, D_CE, chipeps, chienv, real(res.m), res.cost, converged, res.normgrad, ξ2, δ2, ξ3, δ3, spec(res.λ2), spec(res.λ3)), ",")), XI_RESULTS_PATH, "a")
+    end
+    jldsave(joinpath(XI_STATES_DIR, run, "$(name)_beta$(β).jld2"); psi = res.psi, β, chipeps, chienv, D_CE)
+    return nothing
+end
+
 const RUN_CASES = compare_cases(P.cases, CASES_ALL)
 const CASES = filter(c -> c[1] in RUN_CASES, [
     ("false_cold_bp", false, false),    # the default: one start from the BP start state (vbpeps_bp_start in ../tools/compare_tools.jl)
@@ -219,6 +241,7 @@ function run_case(name, warm, diff, Os, pepsspace, envspace, obs, resultspath, o
 
             append_ising_row(resultspath; row_settings..., β, m = ComplexF64(res.m), f = res.cost, iters = res.numfg, timed_out = res.timed_out,
                              converged = !res.timed_out && res.normgrad <= kwargs.optimizer_tol, eps = res.normgrad, allowed_s = allowed, time_s = dt, check)
+            XI && append_xi_row(run, name, β, res, !res.timed_out && res.normgrad <= kwargs.optimizer_tol)
         # Runs if anything inside the try block threw an error
         catch err
             # Time untill failure
@@ -297,7 +320,7 @@ function observe(name, i, input, pepsspace, envspace, obs, start, state, allowed
     key = "$name#$(start_name(start))"
     psi0 = cold ? start_state(input, start) : nothing
     res = FastBpeps.run_observation(key, input.O, input.M, psi0, dim(pepsspace), dim(envspace);
-                                    warm = !cold, warm_from = name, seed = rand(1:typemax(Int32)), fresh_check = !k20_case(name), fast_kw...)
+                                    warm = !cold, warm_from = name, seed = rand(1:typemax(Int32)), fresh_check = !k20_case(name), spectra = XI, fast_kw...)
     return res, key
 end
 

@@ -29,8 +29,11 @@ const LABELS = Dict("bp" => "BP", "svd_P05" => "SVD (P = 0.5)", "svd_P0" => "SVD
                     "vbpeps_bp" => "VbPEPS (BP start)", "vbpeps_guard" => "VbPEPS (guard)", "vbpeps_cold" => "VbPEPS (unguard)", "vbpeps_warm" => "VbPEPS (warm)", "vbpeps_k20" => "VbPEPS (k = 20)")
 const CASE_ORDER = ["bp", "svd_P05", "svd_P0", "svdclass_P0", "octantleadweighted", "octantsigmaweighted", "octantunweighted",
                     "vbpeps_bp", "vbpeps_guard", "vbpeps_cold", "vbpeps_warm", "vbpeps_k20"]
+const SPLIT_CASES = ["octantfold", "octantfull", "octantgeneral"]   # one curve per (χenv, χpeps) for these cases
+const EXTRA_COLORS = [:deeppink, :orangered, :gold3, :steelblue, :black]   # cases without a colour in COLORS
+const MODEL_FROM_RUN = Dict("bh_a" => "20261222_1200")   # older rows of these models are left out (another PEPO)
 const LEGEND_FONTSIZE = 7
-const CASE_DIMS = Dict("octantleadweighted" => ("17", "5"))   # (χenv, χpeps) we plot for these cases instead of the dims of their newest run
+const CASE_DIMS = Dict("octantleadweighted" => ("17", "5", "3"))   # (χenv, χpeps, D_CE) we plot for these cases instead of the dims of their newest run
 # runs from this run name on replace the older runs of these cases completely (other β); a case without such a run keeps its older rows
 const FROM_RUN = Dict(c => "20261202_1500" for c in ("octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_cold"))
 # a cross: a failed check, "stopped (no progress)", or not converged with ϵ (CTMRG3D) or the gradient (vbPEPS) above these
@@ -69,7 +72,7 @@ end
 
 # per case: the rows from FROM_RUN on (if there are any), the dims of its newest run (or of CASE_DIMS), and per β the newest row with those dims
 function newest(rows)
-    dims(r) = (r[:chi_env], r[:chi_peps])
+    dims(r) = (r[:chi_env], r[:chi_peps], r[:D_CE])
     recent = Set(r[:case] for r in rows if haskey(FROM_RUN, r[:case]) && r[:run] >= FROM_RUN[r[:case]])
     rows = filter(r -> !(r[:case] in recent) || r[:run] >= FROM_RUN[r[:case]], rows)
     last_run = Dict{String, Any}()
@@ -78,7 +81,9 @@ function newest(rows)
     end
     best = Dict{Tuple{String, Float64}, Any}()
     for r in rows
-        dims(r) == get(CASE_DIMS, r[:case], dims(last_run[r[:case]])) || continue
+        d = get(CASE_DIMS, r[:case], nothing)
+        d in Set(dims(x) for x in rows if x[:case] == r[:case]) || (d = dims(last_run[r[:case]]))
+        dims(r) == d || continue
         k = (r[:case], num(r[:beta]))
         (!haskey(best, k) || r[:run] > best[k][:run]) && (best[k] = r)
     end
@@ -116,11 +121,14 @@ function qmc_points(g, βc)
             Ls = sort(unique(maximum(k[1] for k in keys(best) if k[2] == β) for β in βs)), ref_β, ref_m)
 end
 
+# the settings of a model name of the results file (nothing: not in MODELS): tfim_g4.5_once has those of tfim_g4.5
+row_settings(model) = (m = replace(replace(model, Regex("_($(join(PEPO_METHODS, "|")))(_w[0-9.]+)?\$") => ""), r"_D\d+$" => ""); haskey(MODELS, m) ? model_settings(m) : nothing)
+
 # Compressed x axis: β up to the largest observation β of the model (betas, betas_octvb) as they are, the betas_high squeezed into XBREAK_SHARE of
 # the width. Returns the map, the ticks (positions, labels) and the position of the break (nothing: no break).
 function x_axis(model)
-    haskey(MODELS, model) || return (; f = identity, ticks = :auto, xbreak = nothing, lims = :auto)
-    m = model_settings(model)
+    m = row_settings(model)
+    m === nothing && return (; f = identity, ticks = :auto, xbreak = nothing, lims = :auto)
     obs = vcat(m.betas, get(m, :betas_octvb, Float64[]))
     lo, b = minimum(obs), maximum(obs)
     high = m.betas_high
@@ -144,18 +152,21 @@ function cut_at(xb, x, y)
 end
 
 function main()
-    rows = filter(r -> !(r[:case] in HIDE_CASES), read_csv(RESULTS_FILE))
+    rows = filter(r -> !(r[:case] in HIDE_CASES) && !startswith(r[:run], "0_pscan"), read_csv(RESULTS_FILE))   # the P scan has its own figures (models_3D_CE_pscan_plots.jl)
     for r in rows
         r[:case] == "vbpeps_cold" && startswith(r[:run], OLD_VBPEPS_RUN) && (r[:case] = SubString("vbpeps_k20"))
+        r[:case] in SPLIT_CASES && (r[:case] = SubString("$(r[:case]) ($(r[:chi_env]), $(r[:chi_peps]))"))
     end
+    filter!(r -> r[:run] >= get(MODEL_FROM_RUN, r[:model], ""), rows)
     mkpath(OUT_DIR)
     for model in sort(unique(r[:model] for r in rows))
         rs = newest(filter(r -> r[:model] == model && isfinite(num(r[:obs1])), rows))
         kind = rs[1][:obs1_name]           # sz (Ising), Sz (hard-core bosons as spins), n (Bose-Hubbard)
         ising = kind == "sz"
+        spins = kind == "Sz" && !startswith(model, "bh_b")      # the spin models: ⟨S⟩² instead of |⟨b⟩|²
         X = x_axis(model)
-        p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : "ρs = |⟨b⟩|²", title = model, legend = :bottomright, legendfontsize = LEGEND_FONTSIZE)
-        p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
+        p1 = plot(; xlabel = "β", ylabel = ising ? "|⟨σᶻ⟩|" : spins ? "⟨Sᶻ⟩² + ⟨Sˣ⟩²" : "ρs = |⟨b⟩|²", title = model, legend = :bottomright, legendfontsize = LEGEND_FONTSIZE)
+        p2 = plot(; xlabel = "β", ylabel = ising ? "⟨σˣ⟩" : spins ? "angle of ⟨S⟩ to the Sᶻ axis (°)" : kind == "Sz" ? "angle of ⟨b⟩ to the field axis (°), δ = 0.002" : "ρ = ⟨n⟩",
                   title = model, legend = false)
         # the two plotted quantities of a set of rows
         function quantities(c)
@@ -187,6 +198,8 @@ function main()
                 plot!(p2, cut_at(X.xbreak, X.f.(num.(getindex.(c, :beta))), o2)...; color = :black, linestyle = :dashdot, label = "")
             end
         end
+        others = sort(filter(c -> !haskey(COLORS, c) && !(c in BAND_CASES), unique(String(r[:case]) for r in rs)))
+        color(case) = get(COLORS, case, EXTRA_COLORS[mod1(something(findfirst(==(case), others), 1), end)])
         for case in sort(unique(r[:case] for r in rs); by = c -> (something(findfirst(==(c), CASE_ORDER), length(CASE_ORDER) + 1), c))
             case in BAND_CASES && continue
             c = sort(filter(r -> r[:case] == case, rs); by = r -> num(r[:beta]))
@@ -195,26 +208,27 @@ function main()
             style = case == "bp" ? (; linestyle = :dash, marker = :none) : case == "vbpeps_k20" ? (; linestyle = :dot, marker = :utriangle, markersize = 3) :
                     (; marker = :circle, markersize = 3)
             # the methods may have their own dims (equal budgets): (χenv, χpeps, D_CE) of the rows in the legend; BP its D_CE
-            dims = case == "bp" ? "($(c[1][:D_CE]))" : join(unique("($(r[:chi_env]), $(r[:chi_peps]), $(r[:D_CE]))" for r in c), "; ")
+            dims = case == "bp" ? "($(c[1][:D_CE]))" : startswith(case, r"octantfold|octantfull|octantgeneral") ? "D_CE $(c[1][:D_CE])" : join(unique("($(r[:chi_env]), $(r[:chi_peps]), $(r[:D_CE]))" for r in c), "; ")
             label = "$(get(LABELS, case, case)): $dims"
-            plot!(p1, cut_at(X.xbreak, β, o1)...; color = get(COLORS, case, :black), label, style...)
-            plot!(p2, cut_at(X.xbreak, β, o2)...; color = get(COLORS, case, :black), label, style...)
+            plot!(p1, cut_at(X.xbreak, β, o1)...; color = color(case), label, style...)
+            plot!(p2, cut_at(X.xbreak, β, o2)...; color = color(case), label, style...)
             # crosses and open markers in both panels
             bad = findall(crossed, c)
             open = findall(open_marker, c)
             for (p, o) in ((p1, o1), (p2, o2))
-                isempty(bad) || scatter!(p, β[bad], o[bad]; color = get(COLORS, case, :black), markershape = :xcross, markersize = 5, label = "")
-                isempty(open) || scatter!(p, β[open], o[open]; markershape = :circle, markercolor = :white, markerstrokecolor = get(COLORS, case, :black),
+                isempty(bad) || scatter!(p, β[bad], o[bad]; color = color(case), markershape = :xcross, markersize = 5, label = "")
+                isempty(open) || scatter!(p, β[open], o[open]; markershape = :circle, markercolor = :white, markerstrokecolor = color(case),
                                           markersize = 5, label = "")
             end
         end
-        βc = haskey(MODELS, model) ? model_settings(model).beta_c : nothing
+        m = row_settings(model)
+        βc = m === nothing ? nothing : m.beta_c
         if βc !== nothing
             vline!(p1, [X.f(βc)]; color = :black, linestyle = :dot, label = "βc")
             vline!(p2, [X.f(βc)]; color = :black, linestyle = :dot, label = "")
         end
-        if ising && βc !== nothing
-            q = qmc_points(parse(Float64, replace(model, "tfim_g" => "")), βc)
+        if ising && βc !== nothing && !is_layered(m)
+            q = qmc_points(m.g, βc)
             if q !== nothing
                 lo, hi = q.ref_β .< βc, q.ref_β .> βc
                 any(lo) && plot!(p1, X.f.([minimum(q.ref_β[lo]), βc]), [0.0, 0.0]; color = :black, linewidth = 1.5, label = "QMC reference")

@@ -1,15 +1,16 @@
-# Quantum Monte Carlo reference for the 3D transverse-field Ising model H = -J Σ σᶻσᶻ - g Σ σˣ (simple cubic L×L×L, periodic, J = 1) at inverse temperature β.
+# Quantum Monte Carlo reference for the 3D transverse-field Ising model H = -J Σ σᶻσᶻ - g Σ σˣ (simple cubic L×L×L, periodic, J = 1, along z QMC_JZ) at inverse temperature β.
 # We use the continuous-imaginary-time Swendsen-Wang cluster algorithm: every world line is cut into segments (at its kinks and at new cuts with rate g),
 # neighbouring segments with equal spins are joined with rate 2J, and every cluster is flipped with probability 1/2. At g = 0 this is the classical SW algorithm.
 using Random, Printf, Statistics
 
 const G      = parse(Float64, get(ENV, "QMC_G", "2.0"))
+const JZ     = parse(Float64, get(ENV, "QMC_JZ", "1.0"))       # coupling along z (between the layers); along x and y it is J = 1
 const LS     = parse.(Int, split(get(ENV, "QMC_LS", "8,12,16"), r"[,_ ]+"; keepempty = false))
 const BETAS  = parse.(Float64, split(get(ENV, "QMC_BETAS", "0.22,0.23,0.24"), r"[,_ ]+"; keepempty = false))
 const SWEEPS = parse(Int, get(ENV, "QMC_SWEEPS", "20000"))     # measured sweeps (one sweep = one Swendsen-Wang update of all segments)
 const THERM  = parse(Int, get(ENV, "QMC_THERM", "2000"))       # sweeps thrown away
 const SEED   = parse(Int, get(ENV, "QMC_SEED", "1"))
-const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "data", "reference", "tfim3d_qmc.csv"))
+const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "data", "reference", JZ == 1 ? "tfim3d_qmc.csv" : "tfim3d_jz$(JZ)_qmc.csv"))
 const NBINS  = 20
 const J = 1.0
 
@@ -82,8 +83,8 @@ function sweep!(c::Config, rng, cuts, offs, spin, parent)
     seg(i, τ) = (a = searchsortedlast(cuts[i], τ); offs[i] + (a == 0 ? max(length(cuts[i]), 1) : a))
     for z in 0:L-1, y in 0:L-1, x in 0:L-1
         i = site(x, y, z, L)
-        for j in (site(x + 1, y, z, L), site(x, y + 1, z, L), site(x, y, z + 1, L))
-            for τ in poisson_times(rng, 2J, β)
+        for (j, Jb) in ((site(x + 1, y, z, L), J), (site(x, y + 1, z, L), J), (site(x, y, z + 1, L), JZ))
+            for τ in poisson_times(rng, 2Jb, β)
                 a, b = seg(i, τ), seg(j, τ)
                 spin[a] == spin[b] && union!(parent, a, b)
             end

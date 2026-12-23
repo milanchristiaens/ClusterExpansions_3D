@@ -33,6 +33,7 @@ include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_MODEL", "tfim_g2")
 const MS = model_settings(MODEL)
+const ROW_MODEL = model_row_name(MODEL)
 MS.vbpeps || error("$MODEL has vbpeps = false in model_pepos.jl (its O is not cube symmetric, the C4v CTMRG of vbPEPS needs that)")
 # dims = (chienv, chipeps, D_CE); chienv ≥ 0.64 chipeps² as in the Ising runs
 const chienv, chipeps, D_CE = compare_dims((16, 5, MS.D_CE))
@@ -42,7 +43,7 @@ const CORES = parse(Int, get(ENV, "CE_COMPARE_CORES", "4"))
 # 64 core hours per case; CE_COMPARE_BUDGET_PER_BETA_S gives the budget per β instead (times the number of β)
 const RUN_BUDGET_S = haskey(ENV, "CE_COMPARE_BUDGET_PER_BETA_S") ? parse(Float64, ENV["CE_COMPARE_BUDGET_PER_BETA_S"]) * length(β_obs) :
                      env_override("CE_COMPARE_BUDGET_S", s -> parse(Float64, s), 64 * 3600.0 / CORES)
-const MAX_OBS_FACTOR = 1.2
+const MAX_OBS_FACTOR = 2.0        # one β gets at most this times its equal share of the budget (near βc we need more time than elsewhere)
 const MAX_SECONDS_OBS = MAX_OBS_FACTOR * RUN_BUDGET_S / length(β_obs)
 const MIN_OBS_FACTOR = 0.5
 const MIN_SECONDS_OBS = max(60.0, MIN_OBS_FACTOR * RUN_BUDGET_S / length(β_obs))
@@ -119,11 +120,11 @@ function run_case(name, warm, inputs, obss, names, run)
                     (get(res, :guard_checks, 0) > 0 ? "; guard: $(res.guard_checks) checks" * (res.guard_stopped ? ", stopped" : "") : "")
             println("OBS $name β = $β: $(names[1]) = $(real(res.m[1])), $(names[2]) = $(real(res.m[2])), f = $(res.cost), calls = $(res.numfg), ",
                     "$(round(dt; digits = 1)) s, $check; ", memory_note())
-            append_models_row((MODEL, "vbPEPS", run, name, β, D_CE, chipeps, chienv, names[1], real(res.m[1]), names[2], real(res.m[2]), res.numfg, conv,
+            append_models_row((ROW_MODEL, "vbPEPS", run, name, β, D_CE, chipeps, chienv, names[1], real(res.m[1]), names[2], real(res.m[2]), res.numfg, conv,
                                res.normgrad, res.timed_out, dt, CORES, check))
         catch err
             @error "OBS $name β = $β failed" exception = (err, catch_backtrace())
-            append_models_row((MODEL, "vbPEPS", run, name, β, D_CE, chipeps, chienv, names[1], NaN, names[2], NaN, 0, false, NaN, false, time() - t0, CORES,
+            append_models_row((ROW_MODEL, "vbPEPS", run, name, β, D_CE, chipeps, chienv, names[1], NaN, names[2], NaN, 0, false, NaN, false, time() - t0, CORES,
                                "ERROR: " * first(sprint(showerror, err), 120)))
         end
         GC.gc()

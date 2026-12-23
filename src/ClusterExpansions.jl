@@ -49,10 +49,13 @@ include("ctmrg3D/ctmrg3D_main.jl")
 include("ctmrg3D/ctmrg3D_helpers.jl")
 include("ctmrg3D/belief_propagation3D.jl")
 include("ctmrg3D/ctmrg3D_octant.jl")
+include("ctmrg3D/ctmrg3D_full.jl")
+include("ctmrg3D/ctmrg3D_octant_general.jl")
 include("utility/contract_onesite_slicing.jl")
 
 include("time_evolution/local_truncation.jl")
 include("time_evolution/local_truncation_cubic.jl")
+include("time_evolution/bp_truncation.jl")
 include("time_evolution/simple_update_cubic.jl")
 
 include("models/models.jl")
@@ -96,8 +99,9 @@ export UniformGroundStateTimeEvolution
 export time_evolve
 
 export evolution_operator_cubic, time_evolve_cubic
-export CTMRG3D, CTMRG3DOctant
+export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral, boundary_free_energy, fold_scan
 export bp_fixed_point, bp_expectation_value, bethe_ising_magnetization
+export BPEnvTruncation, truncate_bp
 
 export SUWeight3D, InfiniteWeightPEPS3D, InfinitePEPS3D, product_peps3D
 export CubicHamiltonian, SimpleUpdate3D, simpleupdate3D, su_iter3D
