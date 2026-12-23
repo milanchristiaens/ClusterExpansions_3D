@@ -1,4 +1,4 @@
-# Which way of building the PEPO of ρ(β) is best for a model, a bond dimension D_CE and a time step Δβ? We build it with every method of PEPO_METHODS (model_pepos.jl),
+# Which way of building the PEPO of ρ(β) is best for a model, a bond dimension D_CE and a time step Δβ? We build it with every method of PEPO_METHODS (models.jl),
 # contract it with BP and compare the order parameter and the second observable with those of a reference: the PEPO evolved at the large bond dimension D_REF with the smallest Δβ.
 # The method "evolved" is the evolution at D_evolve before any cut: its error shows what the methods that cut only once can reach.
 # All values have the same contraction error, so the differences come from the truncation and the time step. BP favours a cut that is built on its own messages (trace, and there a small weight),
@@ -15,8 +15,9 @@ using Random
 using Printf
 using Dates
 
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_MODELS (names separated by +), CE_PM_DCES and CE_PM_BETAS (separated by _), CE_PM_METHODS (separated by +), CE_PM_FACTORS, CE_PM_OCTANT, CE_PM_CORES)
@@ -44,12 +45,11 @@ octant_dims(m) = small_octant(m) ? SMALL_DIMS : OCTANT_DIMS
 const CORES = parse(Int, get(ENV, "CE_PM_CORES", string(Threads.nthreads())))
 const BP_TOL = 1.0e-11
 const BP_MAXITER = 50_000
-const OUT_CSV = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_methods", "results.csv"))
 # ======================================================================================================================
 
 # the β of the model, rounded to multiples of the largest Δβ
 function check_betas(m, dbetas)
-    βs = isempty(BETAS) ? pepo_betas(m) : parse.(Float64, split(BETAS, '_'))
+    βs = isempty(BETAS) ? compare_betas(m) : parse.(Float64, split(BETAS, '_'))
     db = maximum(dbetas)
     return sort(unique(round.(round.(βs ./ db) .* db; digits = 6)))
 end
@@ -80,10 +80,13 @@ function observe(m, PEPO; contraction = "BP")
     end
 end
 
+# one row of the results file of the model
 function record(row)
-    mkpath(dirname(OUT_CSV))
-    isfile(OUT_CSV) || open(io -> println(io, join(keys(row), ",")), OUT_CSV, "w")
-    open(io -> println(io, join(values(row), ",")), OUT_CSV, "a")
+    path = joinpath(mkpath(model_data_dir("checks/pepo_methods", row.model)), "results.csv")
+    with_results_lock(path) do
+        isfile(path) || open(io -> println(io, join(keys(row), ",")), path, "w")
+        open(io -> println(io, join(values(row), ",")), path, "a")
+    end
 end
 
 function run_model(name, run)
@@ -91,9 +94,7 @@ function run_model(name, run)
     dbetas = sort(round.(DBETA_FACTORS .* m.dbeta; digits = 6))
     βs = check_betas(m, dbetas)
     Ds = filter(<(m.D_evolve), DCES)
-    ce_alg = model_ce(m)
-    layer(dβ) = ClusterExpansions.evolution_operator_cubic(ce_alg, dβ; T_conv = model_scalar(ce_alg))
-    one_layer = layer(0.0)
+    layer = time_layers(m)
     near = findall(>=(OCTANT_FROM * m.beta_c), βs)
     octant_i = isempty(OCTANT_DIMS) ? Int[] : unique(vcat(first(near, OCTANT_NEAR), argmin(abs.(βs .- OCTANT_HIGH * m.beta_c))))
     Dref = max(DREF > 0 ? DREF : D_REF[name], m.D_evolve)
@@ -118,8 +119,7 @@ function run_model(name, run)
     end
     for dbeta in dbetas
         t0 = time()
-        ΔO = layer(dbeta)
-        evolved(D) = evolve_pepos(m, βs, ΔO, one_layer, NoEnvTruncation(truncrank(D)); dbeta)
+        evolved(D) = evolve_pepos(m, βs, layer, NoEnvTruncation(truncrank(D)); dbeta)
         if refs === nothing
             high = rows("reference", Dref, dbeta, () -> evolved(Dref))
             refs = Dict((contraction, i) => observe(m, high[i]; contraction)[1:2] for (contraction, is) in (("BP", eachindex(βs)), ("octant", octant_i)) for i in is)
@@ -135,9 +135,9 @@ function run_model(name, run)
         @info @sprintf("%s: evolution at D %d with Δβ %g done after %.0f s", name, m.D_evolve, dbeta, time() - t0)
         for method in METHODS, D in Ds
             occursin("_w", method) && !(D in WEIGHT_DCES) && continue
-            rows(method, D, dbeta, () -> method == "double" ? [double_pepo(m, β, ΔO, D; dbeta) for β in βs] :
-                                         step_alg(m, method, D) === nothing ? [cut_pepo(m, O, method, D, one_layer) for O in high] :
-                                         evolve_pepos(m, βs, ΔO, one_layer, step_alg(m, method, D); dbeta))
+            rows(method, D, dbeta, () -> method == "double" ? [double_pepo(m, β, layer, D; dbeta) for β in βs] :
+                                         step_alg(m, method, D) === nothing ? [cut_pepo(m, O, method, D, layer(0.0)) for O in high] :
+                                         evolve_pepos(m, βs, layer, step_alg(m, method, D); dbeta))
         end
         @info @sprintf("%s: all methods with Δβ %g done after %.0f s", name, dbeta, time() - t0)
     end

@@ -1,17 +1,19 @@
-# The figures of the checks, written next to the data of each check: the init, exponent, eigensolvers, west_updates, diff_env and decompositions checks, and PEPSKit against BetterPEPSKit (vbPEPS compare).
-# The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
+# The figures of the checks, written next to the data of each check: the init, eigensolvers, west_updates, diff_env and decompositions checks, the starts of the vbPEPS, and PEPSKit against BetterPEPSKit.
+# The checks of the exponent P and of the PEPOs have their own plot scripts. The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
-include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
-# Settings: the data per check, in data/checks/<check>/:
+# Settings: the data per check, in data/checks/<check>/tfim_g0/:
 #   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
 #   ""     = only the newest file (decompositions: the newest run folder); "<name>" = that file (without .csv) or run folder; nothing = skip this check
 # The figures are written next to the newest file that was used.
 const RUNS = Dict(
     "check_ctmrg3d_init"          => "all",
-    "check_ctmrg3d_exponent"      => "all",
     "check_ctmrg3d_eigensolvers"  => "all",
     "check_vbpeps_diff_env"       => "all",
     "check_ctmrg3d_west_updates"  => "all",
@@ -20,21 +22,13 @@ const RUNS = Dict(
 # The columns that identify one run of a check (for "all": the same values = the same run, the newest file wins)
 const RUN_KEYS = Dict(
     "check_ctmrg3d_init"          => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "init", "seed"],
-    "check_ctmrg3d_exponent"      => ["chi_env", "chi_peps", "D_CE", "beta", "P"],
     "check_ctmrg3d_eigensolvers"  => ["part", "chi_env", "chi_peps", "D", "beta", "solver", "warm"],
     "check_vbpeps_diff_env"       => ["chi_env", "chi_peps", "D_CE", "beta", "diff_env"],
     "check_ctmrg3d_west_updates"  => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "west_updates", "case"],
     "check_vbpeps_decompositions" => ["chi_env", "chi_peps", "D_CE", "network", "method"],
 )
-const DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "checks"))
 const INIT_PROJECTORS = ["svd"]   # the projectors shown in the two init figures: ["svd"], ["oblique"] or ["svd", "oblique"]
 const WEST_PROJECTORS = ["svd"]   # the projectors shown in the west_updates figure: ["svd"], ["oblique"] or ["svd", "oblique"]
-# The results file of the vbPEPS compare with the rows of PEPSKit and BetterPEPSKit (profiles :timing and :equal); nothing = skip this figure.
-# The Hortense rows: copy the Hortense results file to the laptop under another name (it must not overwrite the laptop file).
-const IMPL_RESULTS = normpath(joinpath(@__DIR__, "..", "..", "data", "profiling", "comparing", "hortense_results.csv"))
-
-include(joinpath(@__DIR__, "..", "reference", "ising_3d_reference.jl"))   # talapov_blote_magnetization, plot_ising_references!
-
 # A small CSV reader (no CSV.jl in the environment): a vector of rows (Dict column => string); the fields have no commas
 function read_rows(path)
     lines = filter(!isempty, readlines(path))
@@ -47,7 +41,7 @@ num(r, k) = parse(Float64, r[k])
 function data_of(check)
     run = RUNS[check]
     run === nothing && return nothing
-    dir = joinpath(DATA_DIR, check)
+    dir = model_data_dir("checks/$check", "tfim_g0")
     isdir(dir) || (@warn "$check: no folder $dir (copy it from Hortense first)"; return nothing)
     folders = check == "check_vbpeps_decompositions"     # this check has one run folder per run, with results.csv in it
     files = folders ? [joinpath(d, "results.csv") for d in readdir(dir; join = true) if isfile(joinpath(d, "results.csv"))] :
@@ -77,16 +71,16 @@ end
 setname(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D_CE"]))"
 pngpath(csv, tag) = replace(csv, r"\.csv$" => "_$tag.png")
 
-# check_ctmrg3d_init: one panel per (set, β), x = the start (ones, random, Nishino-Okunishi): every seed is a point, a bar from the smallest to the largest seed; :svd left, :oblique right of each start.
+# check_ctmrg3d_init: one panel per (set, β), x = the start (INIT_STARTS): every seed is a point, a bar from the smallest to the largest seed; :svd left, :oblique right of each start.
 # Two figures: <run>_init.png (y = |m|, with the Bethe and Talapov-Blöte values) and <run>_init_iterations.png (y = the CTMRG3D iterations).
-const INIT_STARTS = [("ones", "ones"), ("random", "random"), ("nishino_okunishi", "N-O")]   # N-O = Nishino-Okunishi
+const INIT_STARTS = [("bp", "BP"), ("warm", "warm"), ("ones", "ones"), ("random", "random"), ("nishino_okunishi", "N-O")]   # N-O = Nishino-Okunishi
 
 function init_figure(rows, yof, ylabel; references = false)
     panels = []
     for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta")))
         sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] in INIT_PROJECTORS]
         ys = [yof(r) for r in sel]
-        p = plot(; title = "$s, β = $β", xticks = (1:3, last.(INIT_STARTS)), xlims = (0.5, 3.5), ylabel, legend = :outerright, titlefontsize = 9,
+        p = plot(; title = "$s, β = $β", xticks = (eachindex(INIT_STARTS), last.(INIT_STARTS)), xlims = (0.5, length(INIT_STARTS) + 0.5), ylabel, legend = :outerright, titlefontsize = 9,
                  ylims = references ? :auto : (0, 1.1 * maximum(ys)))
         shown = [(proj, col, dx) for (proj, col, dx) in (("svd", :blue, -0.12), ("oblique", :red, 0.12)) if proj in INIT_PROJECTORS]
         for (proj, col, dx) in shown
@@ -120,60 +114,18 @@ function plot_init(rows, csv)
     init_table(rows)
 end
 
-# The table of check_ctmrg3d_init: per (set, β, projectors) the iterations and the time of :ones, and the mean (min-max) of the seeds of the other starts
+# The table of check_ctmrg3d_init: per (set, β, projectors) the iterations and the time of the BP start, the warm start and :ones, and the mean (min-max) of the seeds of the other starts
 function init_table(rows)
     stat(v) = isempty(v) ? "-" : length(v) == 1 ? @sprintf("%.0f", v[1]) : @sprintf("%.1f (%.0f-%.0f)", sum(v) / length(v), minimum(v), maximum(v))
     println("\n===== check_ctmrg3d_init: CTMRG3D iterations [time of the run in s, including the contraction of m] per start; * = not all converged =====")
-    println(rpad("set", 12), rpad("β", 7), rpad("projectors", 11), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
+    println(rpad("set", 12), rpad("β", 7), rpad("projectors", 11), rpad("BP", 18), rpad("warm", 18), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
     for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta"))), proj in ("svd", "oblique")
         sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] == proj]
         isempty(sel) && continue
         col(init) = (rr = [r for r in sel if r["init"] == init];
                      isempty(rr) ? "-" : stat(num.(rr, "iterations")) * " [" * stat(num.(rr, "time_s")) * "]" * (all(r -> r["status"] == "converged", rr) ? "" : " *"))
-        println(rpad(s, 12), rpad(β, 7), rpad(proj, 11), rpad(col("ones"), 18), rpad(col("random"), 34), col("nishino_okunishi"))
+        println(rpad(s, 12), rpad(β, 7), rpad(proj, 11), rpad(col("bp"), 18), rpad(col("warm"), 18), rpad(col("ones"), 18), rpad(col("random"), 34), col("nishino_okunishi"))
     end
-end
-
-# check_ctmrg3d_exponent: per set |m| against β per P (+ references), the ϵ history per (β, P) and, for the P that stop on the change of m (P = 1), m at every check
-# against the iteration (the lines of the Bethe values mark where the corners become rank one). A converged run has a status that starts with "converged".
-const EXPONENT_M_MINITER = 20     # the first iteration at which check_ctmrg3d_exponent.jl computes m (M_MINITER)
-const EXPONENT_M_EVERY = 5        # and the distance between two of these iterations (M_EVERY)
-
-function plot_exponent(rows, csv)
-    panels = []
-    has_m_history = any(r -> !isempty(r["m_all"]), rows)
-    for s in unique(setname.(rows))
-        sel = [r for r in rows if setname(r) == s]
-        βs = sort(unique(num.(sel, "beta")))
-        p1 = plot(; title = "$s: |m| against β", xlabel = "β", ylabel = "|m|", legend = :topleft, titlefontsize = 9)
-        plot_ising_references!(p1, minimum(βs) - 0.01, maximum(βs) + 0.01)
-        p2 = plot(; title = "$s: ϵ per iteration (P without the m stop)", xlabel = "iteration", ylabel = "ϵ", yscale = :log10, legend = :outerright, titlefontsize = 9)
-        p3 = plot(; title = "$s: |m| at every check (P with the m stop)", xlabel = "iteration", ylabel = "|m|", legend = :outerright, titlefontsize = 9)
-        for (k, P) in enumerate(sort(unique(num.(sel, "P"))))
-            rr = sort([r for r in sel if num(r, "P") == P]; by = r -> num(r, "beta"))
-            conv = [startswith(r["status"], "converged") for r in rr]
-            plot!(p1, num.(rr, "beta"), abs.(num.(rr, "m")); color = k, marker = :circle, label = "P = $P")
-            any(.!conv) && scatter!(p1, num.(rr[.!conv], "beta"), abs.(num.(rr[.!conv], "m")); color = k, markershape = :xcross, markersize = 5, markerstrokewidth = 1, label = "")
-            for (j, r) in enumerate(rr)
-                ls = (:solid, :dash, :dot)[mod1(j, 3)]
-                if isempty(r["m_all"])
-                    ϵ = parse.(Float64, split(r["eps_all"], ";"))
-                    plot!(p2, 1:length(ϵ), max.(ϵ, 1e-16); color = k, linestyle = ls, label = "P = $P, β = $(r["beta"])")
-                else
-                    m = abs.(parse.(Float64, split(r["m_all"], ";")))
-                    x = EXPONENT_M_MINITER .+ EXPONENT_M_EVERY .* (0:length(m) - 1)
-                    β = num(r, "beta")
-                    plot!(p3, x, m; color = k, linestyle = ls, label = "P = $P, β = $β")
-                    hline!(p3, [ClusterExpansions.bethe_ising_magnetization(β)]; color = :gray, linestyle = :dot, label = "")
-                end
-            end
-        end
-        push!(panels, p1, p2)
-        has_m_history && push!(panels, p3)
-    end
-    ncol = has_m_history ? 3 : 2
-    fig = plot(panels...; layout = (length(panels) ÷ ncol, ncol), size = (700 * ncol, 420 * length(panels) ÷ ncol), left_margin = 6mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, pngpath(csv, "exponent")))"
 end
 
 # check_ctmrg3d_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures next to the newest file:
@@ -357,26 +309,57 @@ function plot_decompositions(rows, csv)
     @info "wrote $(save_figure(fig, out))"
 end
 
-# PEPSKit (Sander's vbPEPS, slow) against BetterPEPSKit (Lander's, fast): the vbPEPS rows of the results file whose setting ends in the implementation (fixed_env_pepskit, fixed_env_betterpepskit).
-# Two rows are the same observation if case, setting, β and (χenv, χpeps, D_CE) agree; per implementation we take the newest run. Panels: |m| of both, time per cost-function call, and |Δf| and |Δ|m|| between them.
-function plot_vbpeps_impls(path)
-    isfile(path) || return @warn "vbPEPS implementations: no file $path (copy the Hortense results file first, see the Hortense guide)"
-    lines = filter(!isempty, readlines(path))
-    header = split(lines[1], ",")
-    rows = [Dict(zip(header, split(l, ","; limit = length(header)))) for l in lines[2:end] if l != lines[1]]
-    impl_of(r) = (m = match(r"_(pepskit|betterpepskit)(_exactpepo)?$", r["setting"]); m === nothing ? nothing : m.captures[1])
-    rows = [r for r in rows if r["algorithm"] == "vbPEPS" && impl_of(r) !== nothing && !isempty(r["f"]) && !isempty(r["m_re"])]
-    key(r) = (r["case"], replace(r["setting"], r"_(pepskit|betterpepskit)" => ""), num(r, "beta"), r["chi_env"], r["chi_peps"], r["D_CE"])
-    newest(rr) = rr[argmax([r["run"] for r in rr])]
-    pairs = []
-    for k in unique(key.(rows))
-        a = [r for r in rows if key(r) == k && impl_of(r) == "pepskit"]
-        b = [r for r in rows if key(r) == k && impl_of(r) == "betterpepskit"]
-        (isempty(a) || isempty(b)) && continue
-        push!(pairs, (k, newest(a), newest(b)))
+# check_vbpeps_starts: per model, PEPO and (χenv, χpeps) with at least two starts the order parameter, its difference with the reference and the time per β, one curve per start
+const START_CASES = [("bp", "BP", :darkgreen), ("cold", "k0 / k1", :royalblue), ("cold_guard", "k0 / k1, guard", :darkred), ("k20", "k20", :gray40), ("warm", "warm", :darkorange)]
+function plot_vbpeps_starts(model)
+    rows = filter(r -> isfinite(r.obs1), vcat(read_results("checks/check_vbpeps_starts", model), map(r -> merge(r, (; case = "bp")), filter(r -> r.case == "vbpeps_bp",
+                  vcat(read_results("comparing_algorithms", model), read_results("scan_algorithms", model))))))
+    for (D, pepo, χenv, χpeps) in sort(unique((r.D_CE, r.pepo, r.chi_env, r.chi_peps) for r in rows))
+        set = filter(r -> (r.D_CE, r.pepo, r.chi_env, r.chi_peps) == (D, pepo, χenv, χpeps), rows)
+        curves = [(label, color, sort(newest_rows(r -> r.beta, filter(r -> r.case == case, set)); by = r -> r.beta)) for (case, label, color) in START_CASES]
+        curves = filter(c -> length(c[3]) >= 3, curves)
+        length(curves) >= 2 || continue
+        m = model_settings("$(model)_D$D")
+        ref = model_reference(m)
+        value(β) = ref === nothing ? NaN : something(ref.value(β), NaN)
+        order(r) = order_parameter(m, r.obs1, r.obs2)
+        p1 = plot(; title = "$model, (χenv, χpeps, D_CE) = ($χenv, $χpeps, $D)", xlabel = "β", ylabel = order_label(m), legend = :topleft)
+        p2 = ref === nothing ? nothing : plot(; title = "Difference with $(ref.label)", xlabel = "β", ylabel = "$(order_label(m)) - $(ref.label)", legend = false)
+        p3 = plot(; title = "Time per observation", xlabel = "β", ylabel = "time (s)", yscale = :log10, legend = false)
+        ref === nothing || plot!(p1, reference_line(m, ref, extrema(r.beta for c in curves for r in c[3])...)...; color = :black, label = ref.label)
+        for (label, color, rs) in curves
+            βs = [r.beta for r in rs]
+            for (p, y) in ((p1, order.(rs)), (p2, order.(rs) .- value.(βs)), (p3, [max(r.time_s, 0.1) for r in rs]))
+                p === nothing || plot!(p, βs, y; color, label, marker = :circle, markersize = 3)
+                bad = findall(r -> r.converged !== true || occursin("check failed", r.check), rs)
+                p === nothing || isempty(bad) || scatter!(p, βs[bad], y[bad]; color, markershape = :xcross, markersize = 5, label = "")
+            end
+        end
+        foreach(p -> p === nothing || vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2, p3))
+        fig = panel_figure([p1, p2, p3]; layout = (1, ref === nothing ? 2 : 3), size = (ref === nothing ? 1300 : 1900, 500), left_margin = 8mm, bottom_margin = 8mm)
+        @info "wrote $(save_figure(fig, joinpath(mkpath(model_data_dir("checks/check_vbpeps_starts", model)), "starts_$(χenv)_$(χpeps)_D$(D)_$pepo.png")))"
     end
-    isempty(pairs) && return @warn "vbPEPS implementations: no observation with rows of both PEPSKit and BetterPEPSKit in $path"
-    sort!(pairs; by = p -> (parse.(Int, (p[1][4], p[1][5], p[1][6])), p[1][3]))
+end
+
+# check_vbpeps_implementations: PEPSKit (Sander's vbPEPS, slow) against BetterPEPSKit (Lander's, fast). Two rows are the same observation if the PEPO, β and (χenv, χpeps, D_CE) agree;
+# per implementation we take the newest run. Panels: |m| of both, time per cost-function call, and |Δf| and |Δ|m|| between them.
+function plot_vbpeps_impls(model)
+    task = "checks/check_vbpeps_implementations"
+    fields = (; iterations = :iterations, time_s = :time_s, f = :f, m_re = :obs1, timed_out = :timed_out)
+    all = filter(r -> isfinite(r.f) && isfinite(r.obs1), read_results(task, model))
+    # rows as the plot below reads them: column => text
+    asdict(r) = Dict(String(k) => string(getfield(r, c)) for (k, c) in Base.pairs(fields))
+    key(r) = ("", r.pepo == "exact" ? "_exactpepo" : "", r.beta, string(r.chi_env), string(r.chi_peps), string(r.D_CE))
+    newest(rr) = asdict(rr[argmax([r.run for r in rr])])
+    pairs_ = []
+    for k in unique(key.(all))
+        a = [r for r in all if key(r) == k && r.case == "pepskit"]
+        b = [r for r in all if key(r) == k && r.case == "betterpepskit"]
+        (isempty(a) || isempty(b)) && continue
+        push!(pairs_, (k, newest(a), newest(b)))
+    end
+    isempty(pairs_) && return @warn "vbPEPS implementations: no observation with rows of both PEPSKit and BetterPEPSKit for $model"
+    pairs = sort!(pairs_; by = p -> (parse.(Int, (p[1][4], p[1][5], p[1][6])), p[1][3]))
     labels = ["($(k[4]),$(k[5]),$(k[6])) β=$(k[3])" * (endswith(k[2], "_exactpepo") ? " ex" : "") for (k, _, _) in pairs]
     percall(r) = num(r, "time_s") / max(num(r, "iterations"), 1)
     done(r) = r["timed_out"] != "true"
@@ -430,7 +413,7 @@ function plot_vbpeps_impls(path)
         hline!(p, [floor_d]; color = :gray, linestyle = :dot, label = "")
         annotate!(p, maximum(betas), 5 * floor_d, text("▼ = identical (below $(floor_d))", 7, :gray, :right))
     end
-    outdir = mkpath(joinpath(DATA_DIR, "vbpeps_implementations"))
+    outdir = mkpath(model_data_dir(task, model))
     out = joinpath(outdir, "pepskit_vs_betterpepskit.png")
     fig = plot(p_m, p_t, p_dm, p_df; layout = @layout([a b [c; d]]), size = (1900, 620), left_margin = 8mm, bottom_margin = 18mm,
                plot_title = "vbPEPS: PEPSKit against BetterPEPSKit, the same observation and start state")
@@ -446,7 +429,7 @@ function plot_vbpeps_impls(path)
     end
 end
 
-for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_exponent", plot_exponent), ("check_ctmrg3d_eigensolvers", plot_eigensolvers), ("check_vbpeps_diff_env", plot_diff_env),
+for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_eigensolvers", plot_eigensolvers), ("check_vbpeps_diff_env", plot_diff_env),
                    ("check_ctmrg3d_west_updates", plot_west_updates), ("check_vbpeps_decompositions", plot_decompositions))
     d = data_of(check)
     d === nothing && continue
@@ -456,10 +439,10 @@ for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_exponent",
         @error "$check: the plot failed (we continue with the next check)" exception = (err, catch_backtrace())
     end
 end
-if IMPL_RESULTS !== nothing
+for (check, f) in (("check_vbpeps_starts", plot_vbpeps_starts), ("check_vbpeps_implementations", plot_vbpeps_impls)), model in models_with_results("checks/$check")
     try
-        plot_vbpeps_impls(IMPL_RESULTS)
+        f(model)
     catch err
-        @error "vbPEPS implementations: the plot failed" exception = (err, catch_backtrace())
+        @error "$check, $model: the plot failed" exception = (err, catch_backtrace())
     end
 end

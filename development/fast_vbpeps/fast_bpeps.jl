@@ -15,7 +15,7 @@ const PEPSKit = BetterPEPSKit   # the PEPSKit-qualified names of ClusterExpansio
 const to = TimerOutput()
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Tensors as plain data (pack_tensor of development/initial_pepos/pepo_files.jl): (; cod, dom, data) with cod/dom = [(dimension, isdual) per leg] and the dense array
+# Tensors as plain data (pack_tensor of development/initial_pepos/pepos.jl): (; cod, dom, data) with cod/dom = [(dimension, isdual) per leg] and the dense array
 # (legs: codomain first, then domain). Only for spaces without symmetry (ComplexSpace), as the Ising PEPOs.
 # ----------------------------------------------------------------------------------------------------------------------
 _space(v) = v[2] ? ComplexSpace(v[1])' : ComplexSpace(v[1])

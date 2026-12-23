@@ -6,10 +6,10 @@
 ENV["GKSwstype"] = "nul"
 
 using Plots
-include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
+include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 
-const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_fidelity", "results.csv"))
-const OUT_DIR = dirname(RESULTS_FILE)
+const CHECK = "checks/pepo_fidelity"
 const BETA_C = Dict(0.0 => 0.2217, 4.5 => 0.3845)
 const FLOOR = 1.0e-16                  # |1 - F| below this is drawn at FLOOR
 const DBETA_BASE = "0.005"             # Δβ of the D_CE ladder (solid lines)
@@ -78,17 +78,18 @@ function plot_dbeta_differences(g, rg, newest)
 end
 
 function main()
-    rows = read_rows(RESULTS_FILE)
-    for g in sort(unique(num(rows, :g)))
-        rg = filter(r -> parse(Float64, r[:g]) == g, rows)
+    for name in models_with_results(CHECK)
+        out = model_data_dir(CHECK, name)
+        rg = read_rows(joinpath(out, "results.csv"))
+        g = parse(Float64, rg[1][:g])
         newest = maximum(getindex.(rg, :run))
         rg = filter(r -> r[:run] == newest, rg)
-        path = joinpath(OUT_DIR, "pepo_fidelity_g$(g).png")
+        path = joinpath(out, "pepo_fidelity.png")
         path = save_figure(plot_infidelity(g, rg, newest), path)
         println("saved $path")
         pd = plot_dbeta_differences(g, rg, newest)
         pd === nothing && continue
-        path = joinpath(OUT_DIR, "pepo_fidelity_dbeta_g$(g).png")
+        path = joinpath(out, "pepo_fidelity_dbeta.png")
         path = save_figure(pd, path)
         println("saved $path")
     end

@@ -1,5 +1,5 @@
-# Check of the cold start of CTMRG3D: init = :ones against :random and :nishino_okunishi (several seeds each), for both projector kinds (:svd and :oblique), on the 3D Ising PEPOs of the PEPO file; prints numbers, tests nothing.
-# For every set in DIMS, every β in BETAS and every projector kind it stores m, the iterations, the last ϵ and the corner spectrum per start in data/checks/check_ctmrg3d_init/<date>_<time>.csv.
+# Check of the start of CTMRG3D: the cold starts init = :bp (the cube of O closed with the BP messages, the default), :ones, :random and :nishino_okunishi (several seeds each) and the warm start from the previous β, for both projector kinds (:svd and :oblique), on the PEPOs of the classical Ising model; prints numbers, tests nothing.
+# For every set in DIMS, every β in BETAS and every projector kind it stores m, the iterations, the last ϵ and the corner spectrum per start in data/checks/check_ctmrg3d_init/tfim_g0/<date>_<time>.csv.
 
 using TensorKit
 using TensorKitTensors
@@ -11,19 +11,19 @@ using Random
 using JLD2
 const CE = ClusterExpansions
 
-# load_pepos, pepo_file (the PEPO file of stage 1)
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
 
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-const DIMS = [(8, 4, 3), (11, 5, 3)]     # (χenv, χpeps, D_CE); (11, 5, 3) is the laptop set of the CTMRG3D compare
+const DIMS = [(8, 4, 3), (11, 5, 3)]     # (χenv, χpeps, D_CE); (11, 5, 3) is a laptop set
 const BETAS = [0.19, 0.21, 0.25]         # below, near and above βc ≈ 0.2217 (must be in the PEPO file)
 const PROJECTORS = [:svd, :oblique]
 const SEEDS = [1, 2, 3]                  # init_seed of the random starts
-const BLAS_THREADS = 4                   # CTMRG3D gets its parallelism from BLAS (as the CTMRG3D compare on the laptop)
+const BLAS_THREADS = 4                   # CTMRG3D gets its parallelism from BLAS (as run_ctmrg.jl)
 
-# CTMRG3D settings: those of the CTMRG3D compare (ising_model_3D_CE_CTMRG_compare.jl)
+# CTMRG3D settings
 const ctm_miniter = 3
 const ctm_maxiter = 80
 const ctm_tol = 1e-7
@@ -38,9 +38,7 @@ const ONESITE_KWARGS = USE_PLANS ? (; machine = MACHINE) : (; machine = MACHINE,
 const RANK_TOL = 1e-12                   # a corner singular value (relative to the largest) above this counts for the rank
 const NSPEC = 4                          # number of corner singular values written into the CSV
 
-const J = 1.0
-const g = 0.0
-const Δβ_iter = 0.0025
+model_of(D_CE) = "tfim_g0_D$D_CE"     # D_CE = 2: the exact PEPO
 const T = Float64
 const spin_symmetry = Trivial
 
@@ -53,18 +51,19 @@ function corner_values(env)
     return s ./ s[1]
 end
 
-function run_one(PEPO, obs, dims, β, projectors, init, seed)
+# init = :warm: from the environment env0 of the previous β (at the first β the BP start)
+function run_one(PEPO, obs, dims, β, projectors, init, seed, env0)
     chienv, chipeps, _ = dims
     t0 = time()
     expvals, env, ϵs, timed_out = MPSKit.expectation_value(PEPO, [obs], ℂ^chipeps, ℂ^chienv; miniter = ctm_miniter, maxiter = ctm_maxiter, tol = ctm_tol,
-                                                            verbosity = 0, west_updates = WEST_UPDATES, projectors, init, init_seed = seed,
+                                                            verbosity = 0, west_updates = WEST_UPDATES, projectors, init = init === :warm ? :bp : init, init_seed = seed, env0,
                                                             max_seconds = MAX_SECONDS, return_env = true, ram_gib = RAM_GIB,
                                                             onesite_kwargs = ONESITE_KWARGS)
     dt = time() - t0
     s = corner_values(env)
     conv = ϵs[end] < ctm_tol
     return (; m = real(expvals[1]), iters = length(ϵs), eps = ϵs[end], status = conv ? "converged" : timed_out ? "timed out" : "not converged",
-            time_s = dt, rank = count(>(RANK_TOL), s), spec = [i <= length(s) ? s[i] : 0.0 for i in 1:NSPEC])
+            time_s = dt, rank = count(>(RANK_TOL), s), spec = [i <= length(s) ? s[i] : 0.0 for i in 1:NSPEC], env)
 end
 
 # ======================================================================================================================
@@ -110,7 +109,7 @@ end
 # ======================================================================================================================
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_init"))
+    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_init", "tfim_g0"))
     mkpath(outdir)
     path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
     write(path, HEADER * "\n")
@@ -118,7 +117,7 @@ function main()
     obs = SpinOperators.σᶻ(T, spin_symmetry)
 
     # Warm-up (compilation, not stored): the smallest β, the first set, both projector kinds, a few iterations
-    let PEPO = only(load_pepos([BETAS[1]], Δβ_iter, DIMS[1][3], J, g)), t0 = time()
+    let PEPO = only(load_pepos(model_of(DIMS[1][3]), [BETAS[1]])), t0 = time()
         for projectors in PROJECTORS
             MPSKit.expectation_value(PEPO, [obs], ℂ^DIMS[1][2], ℂ^DIMS[1][1]; miniter = 1, maxiter = 2, tol = ctm_tol, projectors, init = :random,
                                      return_env = true, ram_gib = RAM_GIB, onesite_kwargs = ONESITE_KWARGS)
@@ -128,17 +127,20 @@ function main()
 
     rows = NamedTuple[]
     for dims in DIMS
-        PEPOs = load_pepos(BETAS, Δβ_iter, dims[3], J, g)
-        for (i, β) in enumerate(BETAS), projectors in PROJECTORS, (init, seed) in [(:ones, 0); [(:random, s) for s in SEEDS]; [(:nishino_okunishi, s) for s in SEEDS]]
+        PEPOs = load_pepos(model_of(dims[3]), BETAS)
+        warm = Dict{Symbol, Any}()      # projectors => the environment of the previous β
+        for (i, β) in enumerate(BETAS), projectors in PROJECTORS, (init, seed) in [(:bp, 0); (:warm, 0); (:ones, 0); [(:random, s) for s in SEEDS]; [(:nishino_okunishi, s) for s in SEEDS]]
             r = try
-                run_one(PEPOs[i], obs, dims, β, projectors, init, max(seed, 1))
+                run_one(PEPOs[i], obs, dims, β, projectors, init, max(seed, 1), init === :warm ? get(warm, projectors, nothing) : nothing)
             catch err
                 @error "$dims β = $β $projectors $init seed $seed failed" exception = (err, catch_backtrace())
-                (; m = NaN, iters = 0, eps = NaN, status = "ERROR: " * first(sprint(showerror, err), 100), time_s = NaN, rank = 0, spec = fill(NaN, NSPEC))
+                (; m = NaN, iters = 0, eps = NaN, status = "ERROR: " * first(sprint(showerror, err), 100), time_s = NaN, rank = 0, spec = fill(NaN, NSPEC), env = nothing)
             end
+            init === :warm && r.env !== nothing && (warm[projectors] = r.env)
+            r = Base.structdiff(r, NamedTuple{(:env,)})
             append_row(path, dims, β, projectors, init, seed, r)
             push!(rows, (; dims, β, projectors, init, seed, r...))
-            println("RUN $dims β = $β $projectors $init", init == :ones ? "" : " seed $seed", ": m = $(r.m), $(r.iters) it, ϵ = $(r.eps), $(r.status), ",
+            println("RUN $dims β = $β $projectors $init", seed == 0 ? "" : " seed $seed", ": m = $(r.m), $(r.iters) it, ϵ = $(r.eps), $(r.status), ",
                     "$(round(r.time_s; digits = 1)) s, corner rank $(r.rank), spectrum $(round.(r.spec; sigdigits = 3))")
             flush(stdout)
         end

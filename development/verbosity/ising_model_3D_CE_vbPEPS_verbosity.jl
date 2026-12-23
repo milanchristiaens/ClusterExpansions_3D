@@ -36,7 +36,7 @@ ce_verbosity = 2         # 2D cluster expansion
 trunc_verbosity = 0      # Not needed (info already printed, see line '        k % 10 == 0 && @info "  time step $k/$nsteps: truncation error = $ϵ, bond dimension = $(dim(domain(O)[1]))"')
 # boundary_verbosity (2D CTMRG of PEPSKit) and optimizer_verbosity (LBFGS of OptimKit) are in bpeps_kwargs below
 
-## Settings of the variational boundary PEPS (the same as in ../profiling/ising_model_3D_CE_vbPEPS_profiling.jl)
+## Settings of the variational boundary PEPS
 # warm_start: false = every observation starts from the power-method PEPS; true = it starts from the optimized PEPS and environments of the previous β
 warm_start = false
 bpeps_kwargs = (;

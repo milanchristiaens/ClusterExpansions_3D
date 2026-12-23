@@ -1,21 +1,22 @@
 # Plots of check_pepo_methods.jl. Per model: the BP value of the order parameter against β with its error and that of the second observable (one column per D_CE, one colour per method),
 # the same errors in one panel per observable (one colour per D_CE), the error against Δβ, and the errors with BP next to those with the octant (_octant).
 # All errors are differences with the reference (D_REF of the check, smallest Δβ) in the same contraction.
-# A table with the rms errors goes to summary.csv and the terminal, with one score per method: the rms error of both observables together. We choose PEPO_CHOICE in model_pepos.jl from the
+# The figures of a model are in the folder of the model. A table with the rms errors goes to summary.csv and the terminal, with one score per method: the rms error of both observables together. We choose PEPO_CHOICE in models.jl from the
 # scores with the octant. The figure pepo_methods_weights shows the score against the weight of trace for all models, with BP and with the octant.
 
 ENV["GKSwstype"] = "nul"
 
 using Plots
 using Printf
-include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))        # beta_c and dbeta of the models
+include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
 
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-const RESULTS_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_methods", "results.csv"))
-const OUT_DIR = dirname(RESULTS_FILE)
+const CHECK = "checks/pepo_methods"
+const OUT_DIR = joinpath(DATA_DIR, "checks", "pepo_methods")
 const HIDE_METHODS = String[]                          # methods we leave out of the figures
 const PLOT_DBETA = Dict{String, Float64}()             # Δβ of the figures against β, for example "tfim_g2" => 0.0025 (otherwise the dbeta of the model)
 const COLORS = Dict("step" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "steptrace" => :limegreen, "double" => :gray40)
@@ -169,13 +170,12 @@ function figure_weights(scores)
 end
 
 function main()
-    all_rows = read_rows(RESULTS_FILE)
     scores = Any[]
     open(joinpath(OUT_DIR, "summary.csv"), "w") do io
         println(io, "model,contraction,D_CE,dbeta,method,score,rms_order,max_order,rms_second,points,failed")
-        for model in sort(unique(r[:model] for r in all_rows))
+        for model in models_with_results(CHECK)
             m = model_settings(model)
-            rs = newest(filter(r -> r[:model] == model, all_rows))
+            rs = newest(read_rows(joinpath(model_data_dir(CHECK, model), "results.csv")))
             methods = filter(a -> !(a in HIDE_METHODS), sorted_methods(rs))
             Ds = sort(unique(parse(Int, r[:D_CE]) for r in rs if !(r[:method] in ("reference", "evolved"))))
             dbeta = get(PLOT_DBETA, model, m.dbeta)
@@ -199,7 +199,7 @@ function main()
             end
             for (name, fig) in (("", figure_methods(model, rs, m, methods, Ds, dbeta)), ("_all", figure_all(model, rs, m, methods, Ds, dbeta)), ("_dbeta", figure_dbeta(model, rs, m, methods, Ds)),
                                 ("_octant", figure_octant(model, rs, methods, Ds, dbeta)))
-                fig === nothing || println("saved $(save_figure(fig, joinpath(OUT_DIR, "pepo_methods_$(model)$name.png")))")
+                fig === nothing || println("saved $(save_figure(fig, joinpath(model_data_dir(CHECK, model), "pepo_methods$name.png")))")
             end
         end
     end

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Times the 3 GiB contraction plans of the CTMRG3D dimension candidates on 4 Hortense cores, the cores of the CTMRG3D compare (PROFILE = hpc),
+# Times the 3 GiB contraction plans of the CTMRG3D dimension candidates on 4 Hortense cores (PROFILE = hpc),
 # or the 29 GiB plans of the same sets (PROFILE = hpc29, on a quarter node: qsub -l nodes=1:ppn=16 with THREADS=16).
 # The times go into src/utility/onesite_plans.csv with machine = hortense.
 #PBS -A starting_2026_079
@@ -9,7 +9,7 @@
 #PBS -j oe
 
 # ---------------- settings ----------------
-JULIA_THREADS=${THREADS:-4}   # the plans are timed with THREADS Julia and BLAS threads (4: as the CTMRG3D compare uses them)
+JULIA_THREADS=${THREADS:-4}   # the plans are timed with THREADS Julia and BLAS threads (4: as run_ctmrg.jl uses them)
 BLAS_THREADS=${THREADS:-4}
 # ------------------------------------------
 

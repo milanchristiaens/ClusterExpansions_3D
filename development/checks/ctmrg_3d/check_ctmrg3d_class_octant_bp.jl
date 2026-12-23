@@ -2,7 +2,8 @@
 # The parts that run are set by PARTS (CE_CHECK_PARTS).
 using ClusterExpansions, TensorKit, MatrixAlgebraKit, MPSKit, LinearAlgebra, Random, Printf, JLD2
 const CE = ClusterExpansions
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
 
 # ---------------- settings ----------------
 const PARTS = Symbol.(split(get(ENV, "CE_CHECK_PARTS", "class,octant,bp"), ","))
@@ -124,14 +125,14 @@ if :bp in PARTS
         return TensorMap(o, spaceO), TensorMap(m, spaceO)
     end
     for β in BP_BETAS
-        # Load the CE PEPOS for D=2 and D=3
-        P2 = only(load_pepos([β], 0.0025, 2, 1.0, 0.0)); P3 = only(load_pepos([β], 0.0025, 3, 1.0, 0.0))
+        # the exact PEPO (D = 2) and the CE PEPO with D = 3
+        P2 = only(load_pepos("tfim_g0", [β])); P3 = only(load_pepos("tfim_g0_D3", [β]))
         Oce, _ = OM(P2, σz)
         Oex, Mex = exact_OM(β, space(Oce))
         # Calculate the exact BP fixed point and obs
         μ, ϵ = bp_fixed_point(Oex)
         mex = bp_expectation_value(Oex, Mex, μ)
-        println(@sprintf("  β %.2f  Bethe (analytic) %.6f | BP exact network %.6f (%d it) | BP CE PEPO D_CE 2: %.6f, D_CE 3: %.6f", β, bethe_ising_magnetization(β),
+        println(@sprintf("  β %.2f  Bethe (analytic) %.6f | BP exact network %.6f (%d it) | BP exact PEPO: %.6f, CE PEPO D_CE 3: %.6f", β, bethe_ising_magnetization(β),
                          abs(mex), length(ϵ), abs(only(bp_expectation_value(P2, [σz]))), abs(only(bp_expectation_value(P3, [σz])))))
     end
     println("  expected: Bethe = BP exact network to 6 digits; the CE PEPO within about 1e-3 of it (CE/Δβ error); sandbox β 0.21: 0.377982 / 0.377320")

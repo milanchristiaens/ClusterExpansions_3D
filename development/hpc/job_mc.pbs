@@ -1,6 +1,6 @@
 #!/bin/bash
 # Monte Carlo reference of the 3D Ising model (ising_3d_mc.jl, Wolff clusters) on 1 Hortense core.
-# It appends to data/reference/ising3d_mc.csv, which the magnetization plots of the compare scripts read.
+# It appends to data/reference/ising3d_mc.csv, the reference of the plots.
 #PBS -A starting_2026_079
 #PBS -N ising_mc
 #PBS -l nodes=1:ppn=1

@@ -1,4 +1,4 @@
-# Dense against block-Krylov decompositions in the CTMRG of the fast vbPEPS (BetterPEPSKit) for a broad grid of (χenv, χpeps, D_CE): the answer chooses FAST_KWARGS.sparse of ising_model_3D_CE_vbPEPS_compare.jl.
+# Dense against block-Krylov decompositions in the CTMRG of the fast vbPEPS (BetterPEPSKit) for a broad grid of (χenv, χpeps, D_CE): the answer chooses sparse of VBPEPS_KWARGS (vbpeps_tools.jl).
 # Only the CTMRG is timed (WARM_STEPS untimed, then TIMED_STEPS steps per network and method); every set is appended to results.csv of a new run folder in data/checks/check_vbpeps_decompositions/.
 
 ENV["GKSwstype"] = "nul"     # no plot window: the plots are only saved to a file
@@ -17,39 +17,37 @@ if IN_FAST_ENV
 else
     using Plots
     using Plots.PlotMeasures
-    include(joinpath(@__DIR__, "..", "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
+    include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
 end
 
-#   pepo_files.jl:  load_bpeps_tensors, unpack_tensor (the PEPO file of stage 1)
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
 
 # The data of this check: one run folder per run, named by the date and time (as the other checks, in data/checks/)
-const CHECK_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_vbpeps_decompositions"))
+const CHECK_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_vbpeps_decompositions", "tfim_g0"))
 
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-# Profile: :laptop (default) or :hpc (Hortense; set by development/hpc/job_decompositions.pbs): the threads of the vbPEPS compare on that machine
+# Profile: :laptop (default) or :hpc (Hortense; set by development/hpc/job_decompositions.pbs): the threads on that machine
 const PROFILE = Symbol(get(ENV, "CE_DECOMP_PROFILE", "laptop"))
 const PROFILES = Dict(:laptop => (; julia_threads = 4), :hpc => (; julia_threads = 2))
 haskey(PROFILES, PROFILE) || error("unknown profile :$PROFILE (CE_DECOMP_PROFILE): use laptop or hpc")
 const JULIA_THREADS = PROFILES[PROFILE].julia_threads
 const BLAS_THREADS = 1
 BLAS.set_num_threads(BLAS_THREADS)
-Threads.nthreads() == JULIA_THREADS || @warn "This benchmark expects julia -t $JULIA_THREADS (as the vbPEPS compare), but Threads.nthreads() = $(Threads.nthreads())"
+Threads.nthreads() == JULIA_THREADS || @warn "This benchmark expects julia -t $JULIA_THREADS, but Threads.nthreads() = $(Threads.nthreads())"
 
 # The grid: every combination of these (the x axis of the plot is sorted by n = χenv · bond of the network)
 const CHIENVS = [8, 16, 24, 32, 48]
-const CHIPEPS = [2, 3, 4]                # needs start states for these χpeps in the PEPO file (CHIPEPS of development/initial_pepos/ising_model_3D_CE_pepos.jl)
+const CHIPEPS = [2, 3, 4]
 const D_CES = [2, 3]
-const BETA = 0.21                        # one β near βc ≈ 0.2217 (as the pilot of the vbPEPS compare)
+const BETA = 0.21                        # one β near βc ≈ 0.2217
 const WARM_STEPS = 3                     # CTMRG steps before the timing (not timed)
 const TIMED_STEPS = 20                   # CTMRG steps in the timed leading_boundary call
 
-const J = 1.0
-const g = 0.0
-const Δβ_iter = 0.0025
-const TRUNCATION_WINDOW = 4              # the gap cut of the vbPEPS compare (FAST_KWARGS there)
+model_of(D_CE) = "tfim_g0_D$D_CE"     # D_CE = 2: the exact PEPO
+const TRUNCATION_WINDOW = 4              # the gap cut of VBPEPS_KWARGS
 const TRUNCATION_RTOL = 1.0e-3
 
 # The two methods: name, value of sparse, colour in the plot; the two networks: name, marker in the plot
@@ -87,7 +85,7 @@ end
 # ======================================================================================================================
 # The CTMRG of one network with one method
 # ======================================================================================================================
-# The C4v CTMRG of the vbPEPS compare (gap cut; sparse: block-Krylov decompositions) with exactly `steps` steps (tol = 0, miniter = maxiter)
+# The C4v CTMRG of the vbPEPS (gap cut; sparse: block-Krylov decompositions) with exactly `steps` steps (tol = 0, miniter = maxiter)
 function ctmrg_alg(χenv, sparse, steps)
     trunc = truncgap(χenv; window = TRUNCATION_WINDOW, margin = sparse ? 1 : 0, rtol = TRUNCATION_RTOL)
     decomposition = sparse ? (; decomposition_alg = (; alg = :BlockKrylov)) : (;)
@@ -199,14 +197,14 @@ function main()
     open(joinpath(outdir, "settings.txt"), "w") do io
         println(io, "PROFILE = $PROFILE, Julia $(VERSION), threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()), host = $(gethostname())")
         println(io, "CHIENVS = $CHIENVS, CHIPEPS = $CHIPEPS, D_CES = $D_CES, BETA = $BETA, WARM_STEPS = $WARM_STEPS, TIMED_STEPS = $TIMED_STEPS")
-        println(io, "J = $J, g = $g, Δβ_iter = $Δβ_iter, start steps = $(START_STEPS[1]), TRUNCATION_WINDOW = $TRUNCATION_WINDOW, TRUNCATION_RTOL = $TRUNCATION_RTOL")
+        println(io, "BP start, TRUNCATION_WINDOW = $TRUNCATION_WINDOW, TRUNCATION_RTOL = $TRUNCATION_RTOL")
     end
     @info "Output directory: $outdir"
 
-    # The two networks of the vbPEPS for (χpeps, D_CE): ψ = the start state of the PEPO file (symmetrized and normalized as in FastBpeps.bpeps_optimize)
+    # The two networks of the vbPEPS for (χpeps, D_CE): ψ = the BP start state (symmetrized and normalized as in FastBpeps.bpeps_optimize)
     function networks(chipeps, D_CE)
-        inp = only(load_bpeps_tensors([BETA], Δβ_iter, D_CE, J, g, chipeps))
-        ψ = BetterPEPSKit.peps_normalize(symmetrize!(InfinitePEPS(unpack_tensor(inp.starts[1])), RotateReflect()))
+        inp = only(load_bpeps_tensors(model_of(D_CE), [BETA]))
+        ψ = BetterPEPSKit.peps_normalize(symmetrize!(InfinitePEPS(unpack_tensor(bp_start_state(inp, chipeps))), RotateReflect()))
         T = InfinitePEPO(unpack_tensor(inp.O))
         return [InfiniteSquareNetwork(ψ), InfiniteSquareNetwork(ψ, T)], [chipeps^2, chipeps^2 * D_CE]
     end

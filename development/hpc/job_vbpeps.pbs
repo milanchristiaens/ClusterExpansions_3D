@@ -1,0 +1,14 @@
+#!/bin/bash
+# Runs run_vbpeps.jl for one model on CORES cores (BetterPEPSKit), as submitted by submit_compare.sh and submit_scan.sh. The settings are the CE_* variables of qsub -v.
+#PBS -A starting_2026_079
+#PBS -N vbpeps
+#PBS -l nodes=1:ppn=3
+#PBS -l walltime=40:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+export CE_CORES=${CE_CORES:-3}      # one Julia thread per core, 1 BLAS thread each
+export OPENBLAS_NUM_THREADS=1
+HEAP_HINT_MIB=$(awk -v c=$CE_CORES 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.6 }')
+cd "$REPO"
+julia -t $CE_CORES --heap-size-hint=${HEAP_HINT_MIB}M --project=development/fast_vbpeps development/comparing_algorithms/run_vbpeps.jl

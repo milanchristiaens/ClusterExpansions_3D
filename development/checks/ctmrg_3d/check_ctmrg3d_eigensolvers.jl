@@ -12,8 +12,8 @@ using Printf
 using JLD2
 const CE = ClusterExpansions
 
-# exact_ising_pepo
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_CHECK_DIMS, for example 16_6_2, CE_CHECK_BETAS, for example 0.21_0.23, CE_CHECK_PARTS and CE_CHECK_MAXITER)
@@ -26,7 +26,7 @@ const SOLVERS = [:subspace, :block_lanczos, :dense_block_lanczos, :dense_eigen]
 const FACE_PROJECTOR = :lead_weighted
 const PRE_STEPS = 40                    # part 1: steps with :subspace before the comparison (the environment of a run near its end)
 const REPS = 3                          # part 1: repetitions per solver (the fastest counts)
-const MINITER = 3                       # part 2: the settings of the octant compare runs
+const MINITER = 3                       # part 2: the settings of the octant in run_ctmrg.jl
 const MAXITER = parse(Int, get(ENV, "CE_CHECK_MAXITER", "150"))
 const TOL = 1e-7
 const INIT = :random
@@ -106,7 +106,7 @@ const OUT = Ref{IO}(stdout)
 
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_eigensolvers"))
+    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_eigensolvers", "tfim_g0"))
     mkpath(outdir)
     path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
     OUT[] = open(path, "w")

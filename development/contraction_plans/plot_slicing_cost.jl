@@ -4,7 +4,7 @@
 ENV["GKSwstype"] = "nul"     # no plot window: the plots are only saved to a file
 using Plots, Printf
 using Plots.PlotMeasures
-include(joinpath(@__DIR__, "..", "profiling", "tools", "save_figure.jl"))   # save_figure: screen and thesis versions (PDF)
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
 
 # ======================================================================================================================
 # Settings

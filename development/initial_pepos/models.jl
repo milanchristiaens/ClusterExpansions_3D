@@ -1,0 +1,146 @@
+# All models of our simulations: the Hamiltonian (cluster expansion), the two observables, the β lists, βc, the universality class and the bond dimension D_CE of the PEPO.
+# Every script reads its model from here by name, so a new model is one new entry of MODELS. The classical Ising model (tfim_g0) is a model as the others; only its PEPO is known exactly.
+# The PEPOs themselves are made and read in pepos.jl.
+
+# kind :ising: H = -J Σ σᶻσᶻ - g J Σ σˣ (ising_operators); observables σᶻ and σˣ.
+# With Jz the bonds along z have the coupling Jz instead of J (layers coupled along z): no cube symmetry, so every plane has its own 2D cluster expansion and the PEPO keeps the symmetry of a
+# square layer (rot_invariance = :layer). CTMRG3D, CTMRG3DOctantGeneral, BP and vbPEPS (layer by layer along z) can use it, CTMRG3DOctant cannot.
+# kind :bose_hubbard: H = -t Σ (b†b + h.c.) + U/2 Σ n(n-1) - μ Σ n + δ Σ (b† + b) with at most `cutoff` bosons per site (bose_hubbard_operators); observables n and
+# (b + b†)/2 (ρ = ⟨n⟩, ρs = ⟨(b + b†)/2⟩², the field δ makes ⟨b⟩ real). The hopping b†b + bb† = (xx + pp)/2 with x = b + b† and p = i(b - b†), so in a cube-symmetric PEPO the x legs are real and
+# the p legs imaginary (symmetry "Oh" with complex numbers). After the trace over the physical legs O is real again (terms with an odd number of p legs cancel), so at D_CE = 3 the
+# contraction only needs the real part of the PEPO (real_part_pepo). A start from random tensors can order in any direction of the phase of b and then turns only slowly, so for these
+# models BP starts from the first basis vector on every leg (model_init). The same PEPO in real numbers without cube symmetry is nosym_pepo: its legs carry b† and b themselves.
+# kind :xy: hard-core bosons at half filling (μ = 0) written as spins: b† = S⁺, so H = -2t Σ (SˣSˣ + SʸSʸ) + 2δ Σ Sˣ; we rotate the axes (x, y, z) -> (z, x, y),
+# which gives H = -2t Σ (SᶻSᶻ + SˣSˣ) + 2δ Σ Sᶻ (heisenberg_operators): real and cube symmetric. Observables Sᶻ = Re⟨b⟩ and Sˣ = -Im⟨b⟩ (ρs = ⟨Sᶻ⟩² + ⟨Sˣ⟩²; ρ = 1/2).
+# kind :xxz: H = Jxy Σ (SˣSˣ + SʸSʸ) + Jz Σ SᶻSᶻ, antiferromagnetic, with a rotation by π around y on one sublattice: H = -Jxy Σ SˣSˣ + Jxy Σ SʸSʸ - Jz Σ SᶻSᶻ + 2δ Σ Sᶻ.
+# Every bond term is then positive in real numbers (SʸSʸ = -(iSʸ)(iSʸ)), so O is real and cube symmetric, and ⟨Sᶻ⟩, ⟨Sˣ⟩ are the staggered magnetizations. D_CE = 4: 1 and the three spin operators.
+# kind :xy_field: H = -J Σ (SˣSˣ + SʸSʸ) - h Σ Sᶻ + 2δ Σ Sˣ, hard-core bosons away from half filling: complex O as :bose_hubbard. Observables Sᶻ (magnetization along the field) and Sˣ (the order).
+# beta_c: our estimate of the true βc (the dotted line of the figures, and the start of the fit of the extrapolation): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24 and 32,
+# for bh_b the QMC value Tc = 2.0169 t (Carrasquilla and Rigol, PRA 86, 043629 (2012)), for bh_a that value for the effective hard-core bosons between
+# n = 1 and n = 2 (hopping 2t at μ = U, corrections of order t/U), for heis_af Tc = 0.946 J (Sandvik, PRL 80, 5196 (1998)), for xxz_d2 and xy_h1.5 the crossings of
+# xxz_3d_qmc.jl at L = 6, 10 and 14; betas: the β of the observations, from just below the BP βc to above beta_c;
+# betas_high: two β deep in the ordered phase (about 1.5 and 2 times beta_c), to see whether BP and the other methods meet again at low temperature;
+# betas_near (optional): the β around βc for the extrapolation, otherwise those of near_betas; class: the universality class (EXPONENTS), for the extrapolation;
+# D_CE, D_evolve: cuts between two groups of equal singular values of the bond (a cut inside a group breaks the symmetry of the model): 1 + 2 + 2 + 3 + 2 for bh_a, bh_b and xy_h1.5,
+# 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. bh_a and xy_h1.5: D_CE = 3, only there the traced O is real
+# exact = true (tfim_g0): the PEPO is exact at D_CE = 2 (no time steps, so any β); betas_pepo: more β in its PEPO file. With another D_CE (tfim_g0_D3) it is evolved as for the other models
+const MODELS = Dict(
+    "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "step", dbeta = 0.0025, beta_c = 0.2216546,
+                    betas = [0.21, 0.22, 0.221, 0.2217, 0.2222, 0.2225, 0.2235, 0.225, 0.23, 0.25], betas_high = [0.30, 0.35],
+                    betas_near = [0.2212, 0.2214, 0.2215, 0.2216, 0.2217, 0.2218, 0.222, 0.2223, 0.2225, 0.223, 0.224, 0.225, 0.2275, 0.23],
+                    betas_pepo = [0.15, 0.19, 0.195, 0.20, 0.205, 0.215, 0.2175, 0.2205, 0.2208, 0.24]),
+    "tfim_g2"   => (; kind = :ising, class = :ising, J = 1.0, g = 2.0, D_CE = 5, D_evolve = 6, dbeta = 0.005, beta_c = 0.2385,
+                    betas = [0.205, 0.215, 0.225, 0.23, 0.235, 0.24, 0.245, 0.25, 0.26, 0.27], betas_high = [0.35, 0.45]),
+    "tfim_g3.5" => (; kind = :ising, class = :ising, J = 1.0, g = 3.5, D_CE = 5, D_evolve = 6, dbeta = 0.005, beta_c = 0.2826,
+                    betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33], betas_high = [0.42, 0.55]),
+    "tfim_g4.5" => (; kind = :ising, class = :ising, J = 1.0, g = 4.5, D_CE = 5, D_evolve = 6, dbeta = 0.005, beta_c = 0.3845,
+                    betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75]),
+    "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 5, D_evolve = 6, dbeta = 0.005, beta_c = 0.42,
+                    betas = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41, 0.42, 0.43, 0.45], betas_high = [0.60, 0.80]),
+    "bh_a"      => (; kind = :bose_hubbard, class = :xy, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 3, D_evolve = 5, dbeta = 0.005, beta_c = 0.248,
+                    betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30], betas_high = [0.40, 0.50]),
+    "bh_b"      => (; kind = :xy, class = :xy, t = 1.0, δ = 0.002, D_CE = 3, D_evolve = 10, dbeta = 0.005, beta_c = 0.496,
+                    betas = [0.42, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.515, 0.525, 0.53], betas_high = [0.70, 0.90]),
+    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, dbeta = 0.01, beta_c = 1.057,
+                    betas = [0.86, 0.90, 0.94, 0.98, 1.01, 1.04, 1.07, 1.10, 1.15, 1.25], betas_high = [1.5, 2.0]),
+    "xxz_d2"    => (; kind = :xxz, class = :ising, Jxy = 1.0, Jz = 2.0, δ = 0.0, D_CE = 4, D_evolve = 10, dbeta = 0.01, beta_c = 0.454,
+                    betas = [0.40, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.49, 0.52], betas_high = [0.70, 0.90]),
+    "xy_h1.5"   => (; kind = :xy_field, class = :xy, J = 1.0, h = 1.5, δ = 0.002, D_CE = 3, D_evolve = 8, dbeta = 0.01, beta_c = 1.148,
+                    betas = [0.95, 1.0, 1.05, 1.08, 1.10, 1.12, 1.15, 1.2, 1.25, 1.35], betas_high = [1.7, 2.2]),
+)
+
+# (β, ν) of m ~ (β - βc)^β and ξ ~ |β - βc|^-ν in three dimensions: Ising (conformal bootstrap), XY and Heisenberg (Campostrini e.a., cond-mat/0010360 and cond-mat/0110336)
+const EXPONENTS = Dict(:ising => (0.326419, 0.629971), :xy => (0.3485, 0.67155), :heisenberg => (0.3689, 0.7112))
+
+# The PEPO of the long runs for a model at a given D_CE, chosen from the figures of plot_pepo_methods.jl: the truncation method (PEPO_METHODS below, trace with its weight) and Δβ.
+# A model and D_CE that are not in the table use the method of the model (otherwise "once") and its dbeta.
+const PEPO_CHOICE = Dict{Tuple{String, Int}, @NamedTuple{method::String, dbeta::Float64}}(
+    # ("tfim_g4.5", 3) => (; method = "trace_w0.1", dbeta = 0.005),
+)
+
+# <model>_D<D>: the same model with another D_CE, for example tfim_g4.5_D3
+base_model(name) = haskey(MODELS, name) ? String(name) : String(replace(name, r"_D\d+$" => ""))
+function model_settings(name)
+    base = base_model(name)
+    haskey(MODELS, base) || error("unknown model $name: the models are $(join(sort(collect(keys(MODELS))), ", ")), with _D<D_CE> behind the name for another D_CE")
+    m = MODELS[base]
+    D_CE = base == name ? m.D_CE : parse(Int, match(r"_D(\d+)$", name)[1])
+    m = (; exact = false, method = "once", m..., D_CE, name = base)
+    m = (; m..., exact = m.exact && D_CE == m.D_CE && D_CE == MODELS[base].D_CE)
+    return (; m..., get(PEPO_CHOICE, (base, D_CE), (;))...)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------
+# The β lists
+# ----------------------------------------------------------------------------------------------------------------------
+# around βc, as fractions of βc: dense where the sets of bond dimensions order, wider above βc
+const NEAR_T = [-0.010, -0.006, -0.004, -0.002, -0.001, 0.0, 0.001, 0.002, 0.004, 0.006, 0.010, 0.016, 0.026, 0.040]
+near_betas(m) = get(m, :betas_near, round.(m.beta_c .* (1 .+ NEAR_T); digits = 4))
+compare_betas(m) = sort(unique(vcat(m.betas, m.betas_high)))
+# all β of the PEPO file
+pepo_betas(m) = sort(unique(vcat(compare_betas(m), near_betas(m), get(m, :betas_pepo, Float64[]))))
+# The β of a job: compare (betas and betas_high), near (around βc), high, or a list separated by _
+function job_betas(m, s)
+    s == "compare" && return compare_betas(m)
+    s == "near" && return near_betas(m)
+    s == "high" && return m.betas_high
+    return sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
+end
+
+# ----------------------------------------------------------------------------------------------------------------------
+# The PEPO of a model: the way it is truncated, its name and its file
+# ----------------------------------------------------------------------------------------------------------------------
+# The ways to get ρ(β) with bond dimension D_CE. All but the first start from the evolution at the larger D_evolve with the local truncation (NoEnvTruncation) or from products of PEPOs.
+#   step:       local truncation to D_CE at every time step
+#   once:       evolution at D_evolve, one local truncation to D_CE at every β that we save
+#   trace:      as once, but the cut uses the BP environment of Tr(O) (truncate_bp), the network of the observables
+#   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
+#   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
+# trace and steptrace may have the weight of the response E behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT)
+const PEPO_METHODS = ("step", "once", "trace", "steptrace", "double")
+const TRACE_WEIGHT = 0.1
+base_method(method) = replace(method, r"^(trace|steptrace)_w[0-9.]+$" => s"\1")
+trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? TRACE_WEIGHT : parse(Float64, w[1]))
+# CE_PEPO_TRUNCATION: one method for all models instead of PEPO_CHOICE (also the runs that read the PEPO file need it)
+const PEPO_TRUNCATION = get(ENV, "CE_PEPO_TRUNCATION", "")
+base_method(PEPO_TRUNCATION) in ("", PEPO_METHODS...) || error("CE_PEPO_TRUNCATION = $PEPO_TRUNCATION: use one of $(join(PEPO_METHODS, ", "))")
+
+pepo_truncation(m) = m.exact ? "exact" : isempty(PEPO_TRUNCATION) ? m.method : PEPO_TRUNCATION
+# The name of the PEPO in the file names and in the column pepo of the results, so that rows of different PEPOs are not mixed; D_CE has its own column
+pepo_name(m) = m.exact ? "exact" : "$(pepo_truncation(m))_dbeta$(m.dbeta)"
+const PEPO_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "pepos"))
+pepo_file(name) = (m = model_settings(name); joinpath(PEPO_DIR, m.name, "D$(m.D_CE)_$(pepo_name(m)).jld2"))
+
+# ----------------------------------------------------------------------------------------------------------------------
+# The Hamiltonian and the observables
+# ----------------------------------------------------------------------------------------------------------------------
+is_layered(m) = m.kind === :ising && haskey(m, :Jz)
+model_rot_invariance(m) = is_layered(m) ? :layer : true
+# every cube-symmetric model uses the symmetry "Oh" in the cluster expansion (all six legs equal); a layered model has one expansion per plane, without it
+
+function model_ce(m)
+    is_layered(m) && return ising_operators((m.J, m.J, m.Jz), m.g * m.J)
+    m.kind === :ising && return ising_operators(m.J, m.g, 0.0; T = BigFloat, symmetry = "Oh")
+    m.kind === :bose_hubbard && return bose_hubbard_operators(m.t, m.U, m.V, m.μ; δ = m.δ, cutoff = m.cutoff, T = Complex{BigFloat}, symmetry = "Oh")
+    m.kind === :xxz && return heisenberg_operators(-m.Jxy, m.Jxy, -m.Jz, 2 * m.δ; T = BigFloat, symmetry = "Oh")
+    if m.kind === :xy_field
+        ce = heisenberg_operators(-m.J, -m.J, 0.0, -m.h; T = Complex{BigFloat}, symmetry = "Oh")
+        onesite = ce.onesite_op + 2 * m.δ * SpinOperators.S_x(Complex{BigFloat}, Trivial)
+        return ClusterExpansion(ce.twosite_op, onesite; ce.T, ce.spaces, ce.symmetry, ce.envspace)
+    end
+    m.kind === :xy && return heisenberg_operators(-2 * m.t, 0.0, -2 * m.t, 2 * m.δ; T = BigFloat, symmetry = "Oh")
+    error("unknown model kind $(m.kind)")
+end
+
+model_observables(m) = m.kind === :ising ? [SpinOperators.σᶻ(Float64, Trivial), SpinOperators.σˣ(Float64, Trivial)] :
+                       m.kind in (:xy, :xxz, :xy_field) ? [SpinOperators.S_z(Float64, Trivial), SpinOperators.S_x(Float64, Trivial)] :
+                       [BosonOperators.n(Float64, Trivial; cutoff = m.cutoff),
+                        (BosonOperators.b⁻(Float64, Trivial; cutoff = m.cutoff) + BosonOperators.b⁺(Float64, Trivial; cutoff = m.cutoff)) / 2]
+model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind in (:xy, :xxz, :xy_field) ? ("Sz", "Sx") : ("n", "b")
+
+# The order parameter from the two observables of a row: |⟨σᶻ⟩|, |⟨b⟩|, |⟨Sˣ⟩|, or the length of ⟨S⟩
+order_parameter(m, a, b) = m.kind === :ising ? abs(a) : m.kind in (:bose_hubbard, :xy_field) ? abs(b) : hypot(a, b)
+order_label(m) = m.kind === :ising ? "|⟨σᶻ⟩|" : m.kind in (:bose_hubbard, :xy) ? "|⟨b⟩|" : m.kind === :xy_field ? "|⟨Sˣ⟩|" : "|⟨S⟩|"
+
+# the start of the BP messages: the first basis vector for the models with a complex PEPO
+model_init(m) = m.kind in (:bose_hubbard, :xy_field) ? :first : :random

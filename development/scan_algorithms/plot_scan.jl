@@ -1,0 +1,106 @@
+# Figures of the bond-dimension scans (submit_scan.sh): per model, PEPO and case the order parameter against β for every (χenv, χpeps), and its difference with the reference (without a reference:
+# with the largest set). The set of the comparison of the algorithms is one more point of the scan. scan_<case>: all β; near_<case>: only the β around βc. The legend gives the core hours of every set.
+
+ENV["GKSwstype"] = "nul"
+
+using ClusterExpansions: bethe_ising_magnetization
+using LinearAlgebra, Plots
+include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "reference", "references.jl"))
+
+# ======================================================================================================================
+# Settings
+# ======================================================================================================================
+const PLOT_MODELS = String[]                      # empty: every model with scans
+const INCLUDE_COMPARE = true                      # also the sets of data/comparing_algorithms
+const EXCLUDE_SETS = Dict{Tuple{String, String}, Vector{Tuple{Int, Int}}}()   # (model, case) => (χenv, χpeps) that we leave out
+const RANGE = (0.86, 1.15)                        # β/βc of the figures scan_*
+const NEAR_RANGE = (0.99, 1.018)                  # β/βc of the figures near_*
+const MIN_POINTS = 3                              # a set needs this many β in the range (near_*: NEAR_MIN_POINTS)
+const NEAR_MIN_POINTS = 6
+const COLOR_SCHEME = :turbo                       # ordered colours, small → large set
+const COLOR_SPAN = (0.05, 0.95)
+const PAD = 0.1                                   # free space around the points, as a fraction of their range
+# ======================================================================================================================
+
+not_converged(r) = r.converged !== true || r.timed_out === true || !startswith(r.check, "ok") || occursin("check failed", r.check) || occursin("unphysical", r.check)
+core_hours(rs) = sum(r.time_s * max(r.cores, 1) for r in rs if isfinite(r.time_s); init = 0.0) / 3600
+
+# (χenv, χpeps) => the newest row per β
+function sets_of(rows, lo, hi, minimum_points)
+    sets = Dict{Tuple{Int, Int}, Vector{Any}}()
+    for r in newest_rows(r -> (r.chi_env, r.chi_peps, round(r.beta; digits = 8)), filter(r -> lo <= r.beta <= hi, rows))
+        push!(get!(sets, (r.chi_env, r.chi_peps), Any[]), r)
+    end
+    filter!(p -> length(p[2]) >= minimum_points, sets)
+    foreach(rs -> sort!(rs; by = r -> r.beta), values(sets))
+    return sets
+end
+
+function plot_sets(model, D, pepo, case, rows, bp_rows, range, minimum_points, prefix)
+    m = model_settings("$(model)_D$D")
+    lo, hi = range .* m.beta_c
+    sets = sets_of(rows, lo, hi, minimum_points)
+    length(sets) > 1 || return nothing
+    ks = sort(collect(keys(sets)); by = k -> (k[2], k[1]))
+    order(r) = order_parameter(m, r.obs1, r.obs2)
+    ref = model_reference(m)
+    largest = Dict(round(r.beta; digits = 8) => order(r) for r in sets[last(ks)])
+    value(β) = something(ref === nothing ? get(largest, round(β; digits = 8), nothing) : ref.value(β), NaN)
+    ref_label = ref === nothing ? "$(last(ks))" : ref.label
+    p1 = plot(; xlabel = "β", ylabel = order_label(m), title = "$model, $case", legend = false, xlims = (lo, hi))
+    p2 = plot(; xlabel = "β", ylabel = "$(order_label(m)) - $ref_label", title = "Difference with $ref_label", legend = :topright, legendfontsize = 7, xlims = (lo, hi))
+    ref === nothing || plot!(p1, reference_line(m, ref, lo, hi)...; color = :black, label = "")
+    hline!(p2, [0.0]; color = :black, label = ref_label)
+    # BP
+    if m.kind === :ising && m.g == 0
+        βs = collect(Base.range(lo, hi; length = 400)); bp = bethe_ising_magnetization.(βs)
+    else
+        b = sort(newest_rows(r -> round(r.beta; digits = 8), filter(r -> lo <= r.beta <= hi, bp_rows)); by = r -> r.beta)
+        βs, bp = [r.beta for r in b], order.(b)
+    end
+    if !isempty(βs)
+        plot!(p1, βs, bp; color = :gray, linestyle = :dash, label = "")
+        plot!(p2, βs, bp .- value.(βs); color = :gray, linestyle = :dash, label = "BP")
+    end
+    cols = [get(cgrad(COLOR_SCHEME), x) for x in Base.range(COLOR_SPAN...; length = max(length(ks), 2))]
+    ms, ds = Float64[], Float64[]
+    for (i, k) in enumerate(ks)
+        b = [r.beta for r in sets[k]]; o = order.(sets[k]); d = o .- value.(b)
+        plot!(p1, b, o; color = cols[i], marker = :circle, markersize = 3, label = "")
+        plot!(p2, b, d; color = cols[i], marker = :circle, markersize = 3, label = "(χenv, χpeps) = $k, $(round(core_hours(sets[k]); digits = 1)) core h")
+        bad = findall(not_converged, sets[k])
+        isempty(bad) || scatter!(p1, b[bad], o[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
+        isempty(bad) || scatter!(p2, b[bad], d[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
+        append!(ms, o); append!(ds, filter(isfinite, d))
+    end
+    # the ranges follow the points of the sets; the BP line may leave the panel
+    limits(v) = (pad = PAD * max(maximum(v) - minimum(v), 1.0e-3); (minimum(v) - pad, maximum(v) + pad))
+    ylims!(p1, limits(ms))
+    isempty(ds) || ylims!(p2, limits(ds))
+    foreach(p -> vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2))
+    fig = panel_figure([p1, p2]; layout = (1, 2), size = (1600, 520), margin = 6Plots.mm, bottom_margin = 8Plots.mm, left_margin = 8Plots.mm)
+    path = joinpath(mkpath(model_data_dir("scan_algorithms", model)), "$(prefix)_$(case)_D$(D)_$pepo.png")
+    println("saved ", save_figure(fig, path; thesis_label = l -> l in (ref_label, "BP") ? "" : replace(l, "(χenv, χpeps) = " => "", " core h" => " c.h.")))
+    return nothing
+end
+
+function main()
+    for model in (isempty(PLOT_MODELS) ? models_with_results("scan_algorithms") : PLOT_MODELS)
+        rows = read_results("scan_algorithms", model)
+        INCLUDE_COMPARE && append!(rows, read_results("comparing_algorithms", model))
+        filter!(r -> isfinite(r.obs1), rows)
+        for (D, pepo, case) in sort(unique((r.D_CE, r.pepo, r.case) for r in rows if r.algorithm != "BP"))
+            group = filter(r -> r.D_CE == D && r.pepo == pepo && r.case == case && !(dims_of(r) in get(EXCLUDE_SETS, (model, case), Tuple{Int, Int}[])), rows)
+            bp = filter(r -> r.algorithm == "BP" && r.case == "bp" && r.D_CE == D && r.pepo == pepo, rows)
+            plot_sets(model, D, pepo, case, group, bp, RANGE, MIN_POINTS, "scan")
+            plot_sets(model, D, pepo, case, group, bp, NEAR_RANGE, NEAR_MIN_POINTS, "near")
+        end
+    end
+    return nothing
+end
+dims_of(r) = (r.chi_env, r.chi_peps)
+
+main()

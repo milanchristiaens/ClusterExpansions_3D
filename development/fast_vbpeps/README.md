@@ -2,14 +2,12 @@
 
 `fast_bpeps.jl` is the vbPEPS of ClusterExpansions (`src/bpeps/`) on BetterPEPSKit (Lander Burgelman e.a., not registered; see the top of
 `fast_bpeps.jl` for what is faster). BetterPEPSKit needs MPSKit 0.14 and OptimKit 0.5 and ClusterExpansions MPSKit 0.13 and OptimKit 0.4, so this
-environment runs WITHOUT ClusterExpansions: the vbPEPS compare (`development/profiling/comparing/ising_model_3D_CE_vbPEPS_compare.jl`,
-`VBPEPS_IMPL = :betterpepskit`) and the dense against block-Krylov benchmark (`development/checks/vbpeps/check_vbpeps_decompositions.jl`) are run in it and read the
-PEPOs from the PEPO files that ClusterExpansions made first (`development/initial_pepos/ising_model_3D_CE_pepos.jl`, in the environment of the clone), for example
+environment runs WITHOUT ClusterExpansions: the vbPEPS runs (`development/comparing_algorithms/run_vbpeps.jl`) and the checks of the vbPEPS (`development/checks/vbpeps/`) are run in it
+and read the PEPOs from the PEPO files that ClusterExpansions made first (`development/initial_pepos/pepos.jl`, in the environment of the clone), for example
 
-    julia +1.12 -t 4 --project=development/fast_vbpeps development/profiling/comparing/ising_model_3D_CE_vbPEPS_compare.jl
+    julia +1.12 -t 4 --project=development/fast_vbpeps development/comparing_algorithms/run_vbpeps.jl
 
-This environment has no Plots: the plots are made afterwards with REPLOT_DIR in the environment of the clone. Its packages: BetterPEPSKit and the
-vendored packages, TimerOutputs, and JLD2 (the PEPO files).
+This environment has no Plots: the plot scripts run in the environment of the clone. Its packages: BetterPEPSKit and the vendored packages, TimerOutputs, and JLD2 (the PEPO files).
 
 The environment needs the BetterPEPSKit clone NEXT TO this clone (`Manifest.toml` refers to `../../../BetterPEPSKit.jl` and its `vendor/` folder):
 

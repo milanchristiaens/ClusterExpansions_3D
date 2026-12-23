@@ -13,8 +13,9 @@ basename(dirname(Base.active_project())) == "fast_vbpeps" ||
     error("Run this check in the BetterPEPSKit environment: julia -t 4 --project=development/fast_vbpeps development/checks/vbpeps/check_vbpeps_fresh_env.jl")
 include(joinpath(@__DIR__, "..", "..", "fast_vbpeps", "fast_bpeps.jl"))           # module FastBpeps
 using BetterPEPSKit
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))         # load_model_bpeps_tensors
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_CHECK_MODEL, CE_CHECK_BETA)
@@ -22,10 +23,10 @@ include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))      
 const MODEL = get(ENV, "CE_CHECK_MODEL", "tfim_g4.5")
 const BETA = parse(Float64, get(ENV, "CE_CHECK_BETA", "0.55"))
 const CHIENV, CHIPEPS = 18, 5                 # the dims of the model comparison (D_CE of the model)
-const STARTS = [0, 1]                          # power steps of the start states (START_STEPS of pepo_files.jl)
+const STARTS = [0, 1]                          # power steps of the start states (START_STEPS of pepos.jl)
 const MAX_SECONDS = 3000.0                     # time limit of one optimization (s)
 const SEED = 1000
-# the optimization, as models_3D_CE_vbpeps_compare.jl with boundary maxiter 100
+# the settings of the optimization
 const RUN_KW = (; boundary_c4v = true, symmetric = true, sparse = true, truncation_window = 4, truncation_rtol = 1.0e-3, boundary_tol = 1.0e-8,
                 boundary_maxiter = 100, boundary_verbosity = 0, gradient_tol = 1.0e-6, gradient_maxiter = 20, gradient_krylovdim = 30,
                 optimizer_memory = 64, optimizer_tol = 1.0e-5, optimizer_maxiter = 500, optimizer_verbosity = 1, differentiate_environment = false)
@@ -33,7 +34,7 @@ const RUN_KW = (; boundary_c4v = true, symmetric = true, sparse = true, truncati
 const EVALS = [(:carried, CHIENV, true), (:carried, CHIENV, false),
                [(:fresh, χ, sp) for χ in (CHIENV, 24, 32) for sp in (true, false)]...]
 const EVAL_TOL, EVAL_MAXITER = 1.0e-10, 1000   # a strict CTMRG for the evaluations
-const OUT_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "vbpeps", "fresh_env.csv"))
+const OUT_FILE = joinpath(model_data_dir("checks/check_vbpeps_fresh_env", base_model(MODEL)), "results.csv")
 # ======================================================================================================================
 
 convergence(info) = hasproperty(info, :convergence_error) ? info.convergence_error : NaN
@@ -55,7 +56,7 @@ end
 function main()
     BLAS.set_num_threads(1)
     m = model_settings(MODEL)
-    inp = only(load_model_bpeps_tensors(MODEL, [BETA], CHIPEPS))
+    inp = only(load_bpeps_tensors(MODEL, [BETA]; chipeps = CHIPEPS, starts = true))
     O = FastBpeps.unpack_tensor(inp.O)
     Ms = map(FastBpeps.unpack_tensor, inp.M)
     names = model_observable_names(m)
@@ -68,7 +69,7 @@ function main()
     for k in STARTS
         key = "k$k"
         @info "===== $MODEL β = $BETA, start $key, (χenv, χpeps) = ($CHIENV, $CHIPEPS) ====="
-        res = FastBpeps.run_observation(key, inp.O, inp.M, start_state(inp, k), CHIPEPS, CHIENV; warm = false, seed = SEED,
+        res = FastBpeps.run_observation(key, inp.O, inp.M, start_state(inp, k, CHIPEPS), CHIPEPS, CHIENV; warm = false, seed = SEED,
                                         fresh_check = true, max_seconds = MAX_SECONDS, RUN_KW...)
         psi, env2, env3 = FastBpeps.STATES[key]
         @printf("RUN %s: f %.10f  f_fresh_check %.10f  Δf %.2e  gradient %.2e  timed out %s  %s = %.6f  %s = %.6f\n", key, res.cost, res.f_fresh,

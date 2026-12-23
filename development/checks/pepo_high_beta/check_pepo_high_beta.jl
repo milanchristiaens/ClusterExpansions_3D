@@ -12,8 +12,9 @@ using JLD2
 using Random
 using Printf
 
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_CHECK_POINTS as g:β separated by +, and CE_CHECK_DS, CE_CHECK_D_HIGH, CE_CHECK_D_LOW)
@@ -23,14 +24,14 @@ const DS = parse.(Int, split(get(ENV, "CE_CHECK_DS", "3_4_5"), '_'))
 const D_HIGH = parse(Int, get(ENV, "CE_CHECK_D_HIGH", "5"))
 const D_LOW = parse(Int, get(ENV, "CE_CHECK_D_LOW", "3"))
 const DBETA = 0.005
-const OUT_CSV = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_high_beta", "results.csv"))
 # ======================================================================================================================
 
-model(g, D) = (; kind = :ising, J = 1.0, g, D_CE = D, dbeta = DBETA, betas = Float64[], betas_high = Float64[])
+tfim_name(g) = "tfim_g" * (isinteger(g) ? string(Int(g)) : string(g))
+model(g, D) = (; kind = :ising, J = 1.0, g, D_CE = D, dbeta = DBETA)
 trunc(D) = NoEnvTruncation(truncrank(D))
 
-# ρ(β) evolved in steps of DBETA at bond dimension D (the way of build_model_pepos)
-evolve(g, β, D) = only(build_model_pepos(merge(model(g, D), (; betas = [β]))))
+# ρ(β) evolved in steps of DBETA at bond dimension D 
+evolve(g, β, D) = only(build_pepos(model(g, D); betas = [β]))
 
 # truncate a PEPO once to bond dimension D (product with the PEPO of β = 0)
 function truncate_to(O, g, D)
@@ -60,9 +61,9 @@ function record(g, β, way, D, O, t)
     sz, sx = bp_values(O, g)
     @printf("g %.2f β %.3f %-22s D %d: BP |sz| %.6f  sx %.6f  (%.0f s)\n", g, β, way, D, sz, sx, t)
     flush(stdout)
-    mkpath(dirname(OUT_CSV))
-    isfile(OUT_CSV) || open(io -> println(io, "g,beta,way,D,sz,sx,time_s"), OUT_CSV, "w")
-    open(io -> println(io, join((g, β, way, D, sz, sx, round(t; digits = 1)), ",")), OUT_CSV, "a")
+    path = joinpath(mkpath(model_data_dir("checks/pepo_high_beta", tfim_name(g))), "results.csv")
+    isfile(path) || open(io -> println(io, "g,beta,way,D,sz,sx,time_s"), path, "w")
+    open(io -> println(io, join((g, β, way, D, sz, sx, round(t; digits = 1)), ",")), path, "a")
 end
 
 function main()

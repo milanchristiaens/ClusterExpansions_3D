@@ -1,7 +1,7 @@
 #!/bin/bash
 # Submits the QMC reference of the transverse-field Ising model (tfim_3d_qmc.jl): one job per g, several L.
 # SET=near: β close to the QMC βc (0.2385, 0.2826, 0.3845): the β of the models there and denser points for the Binder crossings and the L dependence of |m|.
-# SET=high: the betas_high of the models (model_pepos.jl), deep in the ordered phase where the correlation length is short.
+# SET=high: the betas_high of the models (models.jl), deep in the ordered phase where the correlation length is short.
 set -euo pipefail
 
 # ---------------- settings ----------------

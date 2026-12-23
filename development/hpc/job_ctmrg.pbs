@@ -1,0 +1,15 @@
+#!/bin/bash
+# Runs run_ctmrg.jl (BP and one case of CTMRG3D) for one model on CORES cores, as submitted by submit_compare.sh and submit_scan.sh. The settings are the CE_* variables of qsub -v.
+#PBS -A starting_2026_079
+#PBS -N ctmrg
+#PBS -l nodes=1:ppn=4
+#PBS -l walltime=20:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+export CE_CORES=${CE_CORES:-4}
+export OPENBLAS_NUM_THREADS=$CE_CORES
+# Julia sees the whole node: its garbage collector gets a limit of 0.75 of the memory of the job (the contraction with 5 GiB keeps about 4 GiB alive)
+HEAP_HINT_MIB=$(awk -v c=$CE_CORES 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.75 }')
+cd "$REPO"
+julia -t $CE_CORES --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/comparing_algorithms/run_ctmrg.jl

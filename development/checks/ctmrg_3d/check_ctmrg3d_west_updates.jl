@@ -1,5 +1,5 @@
-# Check of the CTMRG3D option `west_updates` (how many West updates, partial_ctmrgstep, per side and per CTMRG3D iteration): :auto, 1, 2 and 4, on the 3D Ising PEPOs of the PEPO file; prints numbers, tests nothing.
-# For every set in DIMS, every β, every projector kind and every west_updates it runs MPSKit.expectation_value from the same cold start and stores m, the iterations, the West updates, the last ϵ and the times in data/checks/check_ctmrg3d_west_updates/<date>_<time>.csv.
+# Check of the CTMRG3D option `west_updates` (how many West updates, partial_ctmrgstep, per side and per CTMRG3D iteration): :auto, 1, 2 and 4, on the PEPOs of the classical Ising model; prints numbers, tests nothing.
+# For every set in DIMS, every β, every projector kind and every west_updates it runs MPSKit.expectation_value from the same cold start and stores m, the iterations, the West updates, the last ϵ and the times in data/checks/check_ctmrg3d_west_updates/tfim_g0/<date>_<time>.csv.
 
 using TensorKit
 using TensorKitTensors
@@ -12,8 +12,8 @@ using JLD2
 using TimerOutputs
 const CE = ClusterExpansions
 
-# load_pepos (the PEPO file of stage 1)
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -22,15 +22,15 @@ const DIMS = [(8, 4, 3), (11, 5, 3)]     # (χenv, χpeps, D_CE), the sets of ch
 const BETAS = [0.19, 0.21, 0.225, 0.25]  # below, near and above βc ≈ 0.2217 (must be in the PEPO file)
 const PROJECTORS = [:svd, :oblique]
 const WEST_UPDATES = [:auto, 1, 2, 4]
-const BLAS_THREADS = 4                   # CTMRG3D gets its parallelism from BLAS (as the CTMRG3D compare)
+const BLAS_THREADS = 4                   # CTMRG3D gets its parallelism from BLAS (as run_ctmrg.jl)
 
-# CTMRG3D settings: those of the CTMRG3D compare (ising_model_3D_CE_CTMRG_compare.jl)
+# CTMRG3D settings
 const ctm_miniter = 3
 const ctm_maxiter = 80
 const ctm_tol = 1e-7
-const INIT = :random                     # the cold start of the compare
+const INIT = :random                     # the cold start
 const INIT_SEED = 1
-const STAGNATION_WINDOW = 20             # the stagnation stop of the compare, only for :oblique (0 = off)
+const STAGNATION_WINDOW = 20             # the stagnation stop, only for :oblique (0 = off)
 const STAGNATION_FACTOR = 0.5
 const MAX_SECONDS = 1200.0               # time limit of the CTMRG3D iterations of one run (s)
 const RAM_GIB = 3                        # RAM budget of the sliced contraction of m (contract_onesite_auto)
@@ -39,9 +39,7 @@ const MACHINE = get(ENV, "CE_CHECK_MACHINE", "laptop")   # contract_onesite_auto
 const USE_PLANS = get(ENV, "CE_CHECK_PLANS", "true") == "true"
 const ONESITE_KWARGS = USE_PLANS ? (; machine = MACHINE) : (; machine = MACHINE, plans = nothing)
 
-const J = 1.0
-const g = 0.0
-const Δβ_iter = 0.0025
+model_of(D_CE) = "tfim_g0_D$D_CE"     # D_CE = 2: the exact PEPO
 const T = Float64
 const spin_symmetry = Trivial
 const to = CE.to                         # the timer that the package code writes to
@@ -116,7 +114,7 @@ end
 # ======================================================================================================================
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_west_updates"))
+    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_west_updates", "tfim_g0"))
     mkpath(outdir)
     path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
     write(path, HEADER * "\n")
@@ -124,7 +122,7 @@ function main()
     obs = SpinOperators.σᶻ(T, spin_symmetry)
 
     # Warm-up (compilation, not stored): the smallest β and the first set, every projector kind and every west_updates, two iterations
-    let PEPO = only(load_pepos([BETAS[1]], Δβ_iter, DIMS[1][3], J, g)), t0 = time()
+    let PEPO = only(load_pepos(model_of(DIMS[1][3]), [BETAS[1]])), t0 = time()
         for projectors in PROJECTORS, w in WEST_UPDATES
             MPSKit.expectation_value(PEPO, [obs], ℂ^DIMS[1][2], ℂ^DIMS[1][1]; miniter = 1, maxiter = 2, tol = ctm_tol, projectors, west_updates = w,
                                      init = INIT, return_env = true, ram_gib = RAM_GIB, onesite_kwargs = ONESITE_KWARGS)
@@ -134,7 +132,7 @@ function main()
 
     rows = NamedTuple[]
     for dims in DIMS
-        PEPOs = load_pepos(BETAS, Δβ_iter, dims[3], J, g)
+        PEPOs = load_pepos(model_of(dims[3]), BETAS)
         for (i, β) in enumerate(BETAS), projectors in PROJECTORS, w in WEST_UPDATES
             r = try
                 run_one(PEPOs[i], obs, dims, projectors, w)

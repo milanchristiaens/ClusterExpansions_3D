@@ -1,0 +1,21 @@
+# The bond dimensions (chienv_chipeps) of the scans of submit_scan.sh, small to large. The sets belong to the bond dimension D_CE of the PEPO and the case, so every model uses them.
+# kind wide: the beta of the comparison (betas and betas_high of models.jl); kind near: the beta around the critical point with correlation lengths, for the extrapolation.
+# CTMRG3D: 2 <= chienv/chipeps <= 3; vbPEPS: chienv >= 0.64 chipeps^2, for the extrapolation about 4 chipeps.
+D_CE,kind,case,sets
+2,wide,svd_P05,8_3 12_4 12_5 14_5 15_5 14_6 16_6
+2,wide,oblique,6_2 9_3 10_4 12_4 12_5 14_5 14_6
+2,wide,octantunweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
+2,wide,octantsigmaweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
+2,wide,octantleadweighted,6_2 9_3 11_4 12_4 13_5 15_5 15_6
+2,wide,vbpeps_bp,6_3 12_3 11_4 13_4 15_4 20_4 19_5
+2,near,vbpeps_bp,8_2 10_2 9_3 12_3 15_3 11_4 14_4 16_4
+3,wide,svd_P05,6_2 8_3 10_4 12_4 14_5
+3,wide,octantleadweighted,6_2 8_3 10_4 12_4 14_5
+3,wide,octantgeneral,6_2 6_3 8_3
+3,wide,vbpeps_bp,6_3 12_3 11_4 15_4
+3,near,vbpeps_bp,9_3 12_3 15_3 11_4
+4,wide,svd_P05,6_2 8_3 10_4 12_4
+4,wide,octantleadweighted,6_2 8_3 10_4 12_4
+4,wide,octantgeneral,6_2 6_3 8_3
+4,wide,vbpeps_bp,6_3 12_3 11_4
+4,near,vbpeps_bp,9_3 12_3 15_3 11_4

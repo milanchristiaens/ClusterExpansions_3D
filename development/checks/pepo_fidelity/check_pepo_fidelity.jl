@@ -13,8 +13,9 @@ using Random
 using Printf
 using Dates
 
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepo_files.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "model_pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_FID_GS, the g separated by _)
@@ -37,10 +38,10 @@ const SETTINGS = Dict(
 const BP_MAXITER = 5_000
 const BP_TOL = 1.0e-9                  # ln λ is stationary at the fixed point, so its error is of order BP_TOL²
 const BP_SEED = 1
-const OUT_CSV = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "pepo_fidelity", "results.csv"))
 # ======================================================================================================================
 
-model(g, D, dbeta, betas) = (; kind = :ising, J = 1.0, g, D_CE = D, dbeta, betas, betas_high = Float64[])
+tfim_name(g) = "tfim_g" * (isinteger(g) ? string(Int(g)) : string(g))
+model(g, D, dbeta) = (; kind = :ising, J = 1.0, g, D_CE = D, dbeta)
 trunc(D) = NoEnvTruncation(truncrank(D))
 case_name(c) = c.kind === :exact ? "exact" :
                c.kind === :evolve ? "D$(c.D)_dbeta$(c.dbeta)" :
@@ -50,10 +51,10 @@ case_name(c) = c.kind === :exact ? "exact" :
 function pepos(g, c, betas, cache)
     c.kind === :exact && return [exact_ising_pepo(β) for β in betas]
     if c.kind === :evolve
-        return get!(() -> build_model_pepos(model(g, c.D, c.dbeta, betas)), cache, (c.D, c.dbeta))
+        return get!(() -> build_pepos(model(g, c.D, c.dbeta); betas), cache, (c.D, c.dbeta))
     elseif c.kind === :truncated
         high = pepos(g, (; kind = :evolve, D = c.D_high, dbeta = c.dbeta), betas, cache)
-        I = ClusterExpansions.evolution_operator_cubic(model_ce(model(g, c.D, c.dbeta, betas)), 0.0; T_conv = Float64)
+        I = ClusterExpansions.evolution_operator_cubic(model_ce(model(g, c.D, c.dbeta)), 0.0; T_conv = Float64)
         return [first(approximate_state((O, I), trunc(c.D); rot_invariance = true)) for O in high]
     else
         return [doubling(g, β, c.D, c.dbeta) for β in betas]
@@ -63,7 +64,7 @@ end
 # ρ(n dbeta) from ρ(dbeta) by squaring (binary expansion of n)
 function doubling(g, β, D, dbeta)
     n = round(Int, β / dbeta)
-    A = only(build_model_pepos(model(g, D, dbeta, [dbeta])))
+    A = only(build_pepos(model(g, D, dbeta); betas = [dbeta]))
     R = nothing
     while n > 0
         isodd(n) && (R = R === nothing ? A : first(approximate_state((R, A), trunc(D); rot_invariance = true)))
@@ -133,9 +134,9 @@ function _bp_log_lambda(X, Y)
 end
 
 function record(row)
-    mkpath(dirname(OUT_CSV))
-    isfile(OUT_CSV) || open(io -> println(io, join(keys(row), ",")), OUT_CSV, "w")
-    open(io -> println(io, join(values(row), ",")), OUT_CSV, "a")
+    path = joinpath(mkpath(model_data_dir("checks/pepo_fidelity", tfim_name(row.g))), "results.csv")
+    isfile(path) || open(io -> println(io, join(keys(row), ",")), path, "w")
+    open(io -> println(io, join(values(row), ",")), path, "a")
 end
 
 function main()

@@ -13,3 +13,6 @@ export PATH="$JULIA_DIR/bin:$PATH"
 export GKSwstype=nul
 # BLAS threads, set before Julia sets its own (OpenBLAS would otherwise start one per core of the whole node)
 export OPENBLAS_NUM_THREADS=4
+
+# The results of the Hortense runs go to results.csv (on the laptop to results_laptop.csv)
+export CE_RESULTS_NAME=results.csv
