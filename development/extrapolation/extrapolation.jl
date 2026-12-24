@@ -3,6 +3,7 @@
 # m = ℓ^(-β/ν) M(t ℓ^(1/ν)) with t = (β - βc)/βc; ℓ is fitted per set, or ℓ = ξ (the measured correlation length) per point. Transfer matrix (Rams e.a.):
 # at every β we extrapolate m linearly in the gap δ of the boundary transfer matrix to δ = 0, and fit m∞(β) = A (β - βc)^β_exp.
 # With ξ also step by step: at βc m ~ ξ^(-β/ν), so βc is the β where log m against log ξ is straight, its slope gives β/ν, and the slope of ln m in β at βc grows as ξ^(1/ν).
+# ξ is that of the boundary of ⟨ψ|ψ⟩ (used by Vanhecke e.a.) or of ⟨ψ|O|ψ⟩: for the exact fixed point they are the same, so we do every fit with both.
 # Only the contraction error goes to zero: βc is that of the PEPO, and for a PEPO that is not exact the difference with the βc of the model is the error of Δβ and D_CE.
 
 ENV["GKSwstype"] = "nul"
@@ -25,6 +26,7 @@ const T_MAX_CHOICES = (0.0020, 0.0043, 0.0178)   # smaller windows above βc, to
 const M_MIN = 0.05                          # leave out the points in the tail (m below this)
 const K_POLY = 3                            # the inverse scaling function t ℓ^(1/ν) = Σ_{k<K} c_k (m ℓ^(β/ν))^(2k)
 const SIGMA_M = 1.0e-3                      # assumed error of one m (scales the reported χ²)
+const LENGTHS = (:psipsi => "⟨ψ|ψ⟩", :psiOpsi => "⟨ψ|O|ψ⟩")   # the boundaries whose ξ (and gap δ) we use
 # ======================================================================================================================
 
 # The model of the fits: β_exp and ν of its universality class, and βc, the start of the fits and the value where βc is fixed
@@ -35,16 +37,19 @@ struct Critical
 end
 beta_range(c::Critical, tmax = T_RANGE[2]) = (c.bc * (1 + T_RANGE[1]), c.bc * (1 + tmax))
 
-# data[(χpeps, χenv)][β] = m, the converged row with the smallest gradient per (set, β); xi[(χpeps, χenv)][β] = (ξ of ⟨ψ|ψ⟩, δ of ⟨ψ|ψ⟩, m) of the rows with a correlation length
+# data[(χpeps, χenv)][β] = m, the converged row with the smallest gradient per (set, β); xis[key][(χpeps, χenv)][β] = (ξ, δ, m) of the rows with a correlation length, key one of LENGTHS
 function load_data(m, rows)
-    data, xi = Dict{Tuple{Int,Int},Dict{Float64,Float64}}(), Dict{Tuple{Int,Int},Dict{Float64,NTuple{3,Float64}}}()
+    data, xis = Dict{Tuple{Int,Int},Dict{Float64,Float64}}(), Dict(key => Dict{Tuple{Int,Int},Dict{Float64,NTuple{3,Float64}}}() for (key, _) in LENGTHS)
     for r in sort(rows; by = r -> r.eps_last, rev = true)
         (r.timed_out === true || occursin("ERROR", r.check) || occursin("stopped", r.check) || !(r.eps_last <= GRAD_TOL) || !isfinite(r.obs1)) && continue
         s, o = (r.chi_peps, r.chi_env), order_parameter(m, r.obs1, r.obs2)
         get!(data, s, Dict{Float64,Float64}())[r.beta] = o
-        isfinite(r.xi_psipsi) && (get!(xi, s, Dict{Float64,NTuple{3,Float64}}())[r.beta] = (r.xi_psipsi, r.delta_psipsi, o))
+        for (key, _) in LENGTHS
+            ξ, δ = r[Symbol(:xi_, key)], r[Symbol(:delta_, key)]
+            isfinite(ξ) && (get!(xis[key], s, Dict{Float64,NTuple{3,Float64}}())[r.beta] = (ξ, δ, o))
+        end
     end
-    return data, xi
+    return data, xis
 end
 # the sets with enough points for the fits, small to large
 usable_sets(data, c) = sort([s for (s, d) in data if s[1] >= MIN_CHIPEPS && count(p -> beta_range(c)[1] <= p[1] <= beta_range(c)[2] && p[2] > M_MIN, d) >= MIN_POINTS]; by = s -> (s[2] * s[1]^2, s))
@@ -225,14 +230,29 @@ function transfer_matrix_fit(crit, xi; minsets = 3)
     return ext, fits
 end
 
+is_stable(f) = beta_range(f.crit)[1] < f.q.bc < beta_range(f.crit)[2] && 0.3 < f.q.nu < 2
 show_collapse(name, f) = @printf("%-42s n %3d  βc %.6f ± %.0e  β %.4f  ν %.4f  rms(m) %.1e%s\n", name, f.n, f.q.bc, :bc in f.free ? f.err[1] : 0.0, f.q.be, f.q.nu, f.rms,
-                                 (f.lengths === :fit ? "  ℓ " * join([@sprintf("%.2f", l) for l in f.q.L], " ") : "") * (beta_range(f.crit)[1] < f.q.bc < beta_range(f.crit)[2] && 0.3 < f.q.nu < 2 ? "" : "  no stable fit"))
+                                 (f.lengths === :fit ? "  ℓ " * join([@sprintf("%.2f", l) for l in f.q.L], " ") : "") * (is_stable(f) ? "" : "  no stable fit"))
+
+# How much a collapse with ℓ = ξ depends on our choices: the lowest and highest βc, β and ν over K, the window above βc, and leaving out one set
+function show_spread(crit, xdata, xsets, xi, free)
+    choices = [(xsets, K, tmax) for K in (3, 4) for tmax in T_MAX_CHOICES]
+    length(xsets) > 3 && append!(choices, [(filter(!=(s), xsets), K_POLY, T_RANGE[2]) for s in xsets])
+    fits = [collapse_fit(crit, xdata, sets; free, lengths = :xi, xi, K, βrange = beta_range(crit, tmax)) for (sets, K, tmax) in choices]
+    # a fit needs more points than parameters
+    fits = filter(f -> f.n >= length(free) + length(f.q.c) + 3, fits)
+    ok = filter(is_stable, fits)
+    range_of(get, digits) = join(string.(round.(extrema(get.(ok)); digits)), " – ")
+    print("    over $(length(fits)) choices ($(length(ok)) stable)")
+    isempty(ok) || print(":", :bc in free ? "  βc $(range_of(f -> f.q.bc, 6))" : "", :beta in free ? "  β $(range_of(f -> f.q.be, 4))" : "", :nu in free ? "  ν $(range_of(f -> f.q.nu, 4))" : "")
+    println()
+end
 
 function extrapolate(model, D, pepo, rows)
     m = model_settings("$(model)_D$D")
     be, nu = EXPONENTS[m.class]
     crit = Critical(m.beta_c, be, nu)
-    data, xi = load_data(m, rows)
+    data, xis = load_data(m, rows)
     # a PEPO that is not exact has its own βc: we put the window of β around the βc of a first fit
     if !m.exact && length(usable_sets(data, crit)) >= 3
         bc = collapse_fit(crit, data, usable_sets(data, crit)).q.bc
@@ -264,6 +284,16 @@ function extrapolate(model, D, pepo, rows)
     show_collapse(@sprintf("βc fixed (%.6f), β free", fixed.bc), collapse_fit(fixed, data, sets; free = (:beta,)))
     show_collapse("βc and β free", collapse_fit(crit, data, sets; free = (:bc, :beta)))
     println("(with one free length per set ν cannot be fitted: ℓ → ℓ^a and ν → a ν give the same collapse)")
+    for (key, boundary) in LENGTHS
+        extrapolate_xi(crit, fixed, xis[key], sets, key, boundary; title, bc_model = m.beta_c, out, file)
+    end
+    return nothing
+end
+
+# The methods that need ξ, with the ξ (and δ) of one boundary: collapse, step by step and transfer matrix
+function extrapolate_xi(crit, fixed, xi, sets, key, boundary; title, bc_model, out, file)
+    be, nu = crit.beta, crit.nu
+    println("\n----- With ξ of $boundary -----")
     xsets = [s for s in sets if haskey(xi, s)]
     if length(xsets) < 3
         println("2. Fewer than three sets with correlation lengths: run the scan with KIND=near for the collapse with ℓ = ξ and the transfer-matrix method")
@@ -271,14 +301,16 @@ function extrapolate(model, D, pepo, rows)
     end
     # m of the same runs as ξ
     xdata = Dict(s => Dict(β => v[3] for (β, v) in xi[s]) for s in xsets)
-    println("\n2. Scaling collapse with ℓ = ξ (the correlation length of the boundary of ⟨ψ|ψ⟩), sets $xsets")
+    println("2. Scaling collapse with ℓ = ξ, sets $xsets")
     for free in ((:bc,), (:beta,), (:nu,), (:beta, :nu), (:bc, :beta), (:bc, :nu), (:bc, :beta, :nu))
-        show_collapse("free $(join(free, ", "))", collapse_fit(:bc in free ? crit : fixed, xdata, xsets; free, lengths = :xi, xi))
+        c = :bc in free ? crit : fixed
+        show_collapse("free $(join(free, ", "))", collapse_fit(c, xdata, xsets; free, lengths = :xi, xi))
+        show_spread(c, xdata, xsets, xi, free)
     end
     length(xsets) > 3 && for s in xsets
         show_collapse("free bc, without $s", collapse_fit(crit, xdata, filter(!=(s), xsets); lengths = :xi, xi))
     end
-    figure_collapse(title, m.beta_c, out, xdata, xsets, collapse_fit(crit, xdata, xsets; lengths = :xi, xi), xi, file("collapse_xi"))
+    figure_collapse("$title, ξ of $boundary", bc_model, out, xdata, xsets, collapse_fit(crit, xdata, xsets; lengths = :xi, xi), xi, file("collapse_xi_$key"))
     println("\n3. Step by step with ξ")
     st = stepwise_fit(Dict(s => xi[s] for s in xsets))
     isempty(st.curv) && println("  no β with at least four sets")
@@ -294,7 +326,7 @@ function extrapolate(model, D, pepo, rows)
     for f in fits
         @printf("  m∞ = A (β - βc)^β, free %-10s: %s  (χ² %.1f, %d points)\n", join(f.free, ", "), join([@sprintf("%.6f ± %.0e", p, e) for (p, e) in zip(f.p, f.err)], ", "), f.chi2, f.n)
     end
-    open(joinpath(out, file("transfer_matrix_extrapolation") * ".csv"), "w") do io
+    open(joinpath(out, file("transfer_matrix_extrapolation_$key") * ".csv"), "w") do io
         println(io, "beta,m_inf,dm_inf")
         foreach(e -> println(io, join(e, ",")), ext)
     end
