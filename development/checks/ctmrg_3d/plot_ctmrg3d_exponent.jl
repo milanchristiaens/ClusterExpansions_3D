@@ -95,7 +95,9 @@ function scan_model(model, D, pepo, rows)
     foreach(p -> vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2))
     # limits from the converged points: a point that did not converge can lie far outside
     lims(v) = isempty(v) ? (0.0, 1.0) : (minimum(v) - 0.05 * (maximum(v) - minimum(v) + 1.0e-3), maximum(v) + 0.05 * (maximum(v) - minimum(v) + 1.0e-3))
-    plot!(p1; ylims = lims([o for β in βs for (_, o) in points[β]]))
+    β_max = m.exact ? 0.25 : maximum(βs)     # the upper limit of the β axis
+    foreach(p -> plot!(p; xlims = (minimum(βs) - 0.001, β_max + 0.001)), (p1, p2))
+    plot!(p1; ylims = lims([o for β in βs if β <= β_max for (_, o) in points[β]]))
     plot!(p2; ylims = lims(filter(isfinite, [o - ref(β) for β in βs for (_, o) in points[β]])))
     fig = panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.56, 0.44]), size = (1300, 480), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
     println("saved $(save_figure(fig, joinpath(model_data_dir(CHECK, model), "exponent_D$(D)_$pepo.png")))")
