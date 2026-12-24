@@ -1,6 +1,7 @@
 # Truncation of a 3D PEPO in the environment of belief propagation (BP), instead of only looking at the local tensors (NoEnvTruncation).
 # A Gram matrix G = v·v† + weight·E of the half-network behind every bond decides which D directions we keep: v is the BP message of Tr(O), so of the network of the observables,
 # and E the first-order response of this message to one local operator somewhere behind the bond.
+# With alg.flip, F takes the place of E: the response to the same operator on all sites (_bp_uniform_grams).
 # Two uses: truncate_bp(O, alg) truncates one PEPO, approximate_state((O, ΔO), alg) does one time step (the product first goes to Dmid with NoEnvTruncation).
 
 struct BPEnvTruncation <: EnvTruncation
@@ -12,9 +13,10 @@ struct BPEnvTruncation <: EnvTruncation
     verbosity::Int
     rot_invariance::Union{Bool,Symbol}
     weight::Float64
+    flip::Union{Nothing,Matrix}                       # a matrix: the cut with the uniform response (_bp_uniform_grams)
 end
-BPEnvTruncation(D::Int; Dmid::Int = max(2D, D + 3), tol = 1.0e-7, maxiter::Int = 1000, verbosity::Int = 0, rot_invariance::Union{Bool,Symbol} = true, weight = 0.1) =
-    BPEnvTruncation(truncrank(D), D, Dmid, tol, maxiter, verbosity, rot_invariance, weight)
+BPEnvTruncation(D::Int; Dmid::Int = max(2D, D + 3), tol = 1.0e-7, maxiter::Int = 1000, verbosity::Int = 0, rot_invariance::Union{Bool,Symbol} = true, weight = 0.1, flip = nothing) =
+    BPEnvTruncation(truncrank(D), D, Dmid, tol, maxiter, verbosity, rot_invariance, weight, flip)
 
 # Σ_a x[..., a, ...]·M[a, b] on axis pos
 function _apply_leg(x::AbstractArray, M::AbstractMatrix, pos::Int)
@@ -87,6 +89,69 @@ function _bp_trace_grams(x, alg; rot)
     return [sum(G[k] for G in Gs) / length(Gs) for k in 1:6], its, ϵmax
 end
 
+# The matrix W of every class of legs with U·x·U† = x with W on the six legs, for a symmetry U of the Hamiltonian that acts on the physical legs. We get it from the elements of x with
+# at most two legs away from the leading value: with one leg W follows from a linear equation, and with two opposite legs we repeat this until all D directions are known.
+function _leg_symmetry(x, U, classes)
+    d2 = size(x, 1)^2
+    xU = reshape(kron(conj(U), U) * reshape(x, d2, :), size(x))
+    W = Dict{Int,Matrix{eltype(x)}}()
+    for c in unique(classes)
+        opp = BP_OPP[c]
+        idx = ntuple(k -> k <= 2 || k - 2 == c || k - 2 == opp ? Colon() : 1, 8)
+        unfold(y) = reshape(permutedims(y[idx...], c < opp ? (3, 1, 2, 4) : (4, 1, 2, 3)), size(x, c + 2), :)
+        X, XU = unfold(x), unfold(xU)
+        w = XU[:, 1:d2] * pinv(X[:, 1:d2]; rtol = 1.0e-8)
+        for _ in 1:300
+            Y = reshape(reshape(X, size(X, 1) * d2, :) * transpose(w), size(X, 1), :)
+            new = XU * pinv(Y; rtol = 1.0e-7)
+            done = norm(new - w) < 1.0e-11
+            w = new
+            done && break
+        end
+        W[c] = w
+    end
+    y = x
+    for k in 1:6
+        y = _apply_leg(y, transpose(W[classes[k]]), k + 2)
+    end
+    return W, norm(y - xU) / norm(x)
+end
+
+# The Gram matrices G = v·v† + weight·F with F the response of the message v to the same operator on all sites (E: on one site): F = Σ_n Tⁿ·S·T†ⁿ, with T the change of v after one BP iteration
+# when all messages change. The norm that F defines gets smaller in every iteration, so v stays a stable fixed point after the cut; with E this is not guaranteed (it fails for the complex PEPOs).
+# G is averaged over the two signs of the order parameter: the second one is v rotated with the symmetry alg.flip (a rotation of the physical legs), so also with a small field one BP run is enough.
+function _bp_uniform_grams(x, alg; rot)
+    d, classes = size(x, 1), _leg_classes(rot)
+    legs = unique(classes)
+    o = dropdims(sum(x[i:i, i, :, :, :, :, :, :] for i in 1:d); dims = 1)
+    v, its, ϵ = _bp_trace_messages(o, classes; seed = 1, tol = 1.0e-10, maxiter = 60_000)
+    # one long vector with the changes of the messages of all classes
+    off = cumsum([0; [length(v[c]) for c in legs]])
+    part = Dict(c => (off[i] + 1):off[i+1] for (i, c) in enumerate(legs))
+    Q = Dict(c => I - v[c] * v[c]' for c in legs)
+    s, T = zeros(eltype(x), off[end], d^2), zeros(eltype(x), off[end], off[end])
+    for c in legs
+        λ = norm(_close_legs(o, v, 0, (c,)))
+        s[part[c], :] = Q[c] * transpose(reshape(_close_legs(x, v, 2, (c,)), d^2, :)) / λ
+        for j in 1:6
+            j == c && continue
+            m = _close_legs(o, v, 0, (c, j))
+            T[part[c], part[classes[j]]] += Q[c] * (j < c ? transpose(m) : m) * Q[classes[j]] / λ
+        end
+    end
+    # the sum over n: every round doubles the number of terms
+    F = s * s'
+    for _ in 1:40
+        ΔF = T * F * T'
+        F, T = F + ΔF, T * T
+        norm(ΔF) < 1.0e-13 * norm(F) && break
+    end
+    W, res = _leg_symmetry(x, alg.flip, classes)
+    res > 0.1 && @warn "BPEnvTruncation: alg.flip is not a symmetry of the PEPO (relative difference $res)"
+    G = Dict(c => (g = v[c] * v[c]' + alg.weight * F[part[c], part[c]]; g = g + W[c] * g * W[c]'; Matrix(g + g') / 4) for c in legs)
+    return [G[c] for c in classes], its, ϵ
+end
+
 # √G and its pseudo-inverse
 function _sqrt_pinv(G)
     λ, V = eigen(Hermitian(Matrix(G)))
@@ -115,7 +180,7 @@ function truncate_bp(O::AbstractTensorMap{E,S,2,6}, alg::BPEnvTruncation; rot_in
     all(<=(alg.D), size(x)[3:8]) && return O, 0.0, 0
     n0 = norm(x)
     x /= n0
-    Gs, its, ϵ = _bp_trace_grams(x, alg; rot = rot_invariance)
+    Gs, its, ϵ = (alg.flip === nothing ? _bp_trace_grams : _bp_uniform_grams)(x, alg; rot = rot_invariance)
     ϵ > alg.tol && @warn "BPEnvTruncation: BP not converged after $its iterations (ϵ = $ϵ)"
     disc = 0.0
     for k in 1:3

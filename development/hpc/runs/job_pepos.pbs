@@ -1,8 +1,8 @@
 #!/bin/bash
-# Makes the PEPO files of the models of MODELS (make_pepos.jl), as submitted by submit_pepos.sh. It uses 4 cores for the memory.
+# Makes the PEPO files of the models of MODELS (make_pepos.jl), as submitted by submit_pepos.sh. It uses 6 cores for the memory: the evolution at D = 10 needs about 6 GiB.
 #PBS -A starting_2026_079
 #PBS -N pepos
-#PBS -l nodes=1:ppn=4
+#PBS -l nodes=1:ppn=6
 #PBS -l walltime=24:00:00
 #PBS -j oe
 
@@ -10,5 +10,6 @@ source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/developme
 export CE_MODELS=$MODELS
 [ -n "${TRUNCATION:-}" ] && export CE_PEPO_TRUNCATION=$TRUNCATION
 [ -n "${BETAS:-}" ] && export CE_PEPO_BETAS=$BETAS
+HEAP_HINT_MIB=$(awk -v c=6 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.7 }')
 cd "$REPO"
-julia -t 4 --project=. development/initial_pepos/make_pepos.jl
+julia -t 4 --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/initial_pepos/make_pepos.jl

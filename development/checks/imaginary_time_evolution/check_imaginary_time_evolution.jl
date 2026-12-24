@@ -25,7 +25,7 @@ include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 const RUN_MODELS = split(get(ENV, "CE_MODELS", "tfim_g2+tfim_g3.5+tfim_g4.5+tfim_layer+bh_b+heis_af+xxz_d2+xy_h1.5+bh_a"), '+')
 const DCES = parse.(Int, split(get(ENV, "CE_ITE_DCES", "3_4_5"), '_'))              # only those below D_evolve of the model
 # trace with several weights of the response E (trace alone: TRACE_WEIGHT); the other weights only at the D_CE of WEIGHT_DCES, at a larger D_CE they hardly matter
-const METHODS = split(get(ENV, "CE_ITE_METHODS", "step+once+trace_w0.0001+trace_w0.001+trace_w0.01+trace_w0.03+trace+steptrace+double"), '+')
+const METHODS = split(get(ENV, "CE_ITE_METHODS", "step+once+trace_w0.0001+trace_w0.001+trace_w0.01+trace_w0.03+trace+uniform+steptrace+double"), '+')
 const WEIGHT_DCES = [3, 4]
 const DBETA_FACTORS = parse.(Float64, split(get(ENV, "CE_ITE_FACTORS", "0.5_1_2"), '_'))   # Δβ = factor × dbeta of the model; the smallest one gives the reference
 # the reference, a cut between two groups of singular values (CE_ITE_DREF: another one for all models)

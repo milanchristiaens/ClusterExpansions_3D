@@ -27,8 +27,8 @@ function make_pepo_file(name)
     Os = TimerOutputs.timeit(() -> build_pepos(m; truncation = pepo_truncation(m), betas), ClusterExpansions.to, "PEPOs of all β")
     asym = maximum(O -> lattice_asymmetry(O, m), Os)
     eltypes = unique(string(scalartype(O)) for O in Os)
-    # a complex PEPO (bh_a, xy_h1.5): we save its real part (all we need for the traces) and the real PEPO without cube symmetry
-    nosym = any(O -> scalartype(O) <: Complex, Os) ? (; pepo3d_nosym = [pack_tensor(nosym_pepo(O)) for O in Os]) : (;)
+    # a complex PEPO (bh_a, xy_h1.5): we save its real part (all we need for the traces), the real PEPO without cube symmetry and the complex PEPO itself
+    nosym = any(O -> scalartype(O) <: Complex, Os) ? (; pepo3d_nosym = [pack_tensor(nosym_pepo(O)) for O in Os], pepo3d_complex = map(pack_tensor, Os)) : (;)
     Os = map(real_part_pepo, Os)
     O2 = map(ClusterExpansions.bpeps_pepo_tensor, Os)
     M2 = [[pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O, obs)) for obs in model_observables(m)] for O in Os]

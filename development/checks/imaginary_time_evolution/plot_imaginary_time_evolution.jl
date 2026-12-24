@@ -19,10 +19,10 @@ const CHECK = "checks/check_imaginary_time_evolution"
 const OUT_DIR = joinpath(DATA_DIR, "checks", "check_imaginary_time_evolution")
 const HIDE_METHODS = String[]                          # methods we leave out of the figures
 const PLOT_DBETA = Dict{String, Float64}()             # Δβ of the figures against β, for example "tfim_g2" => 0.0025 (otherwise the dbeta of the model)
-const COLORS = Dict("step" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "steptrace" => :limegreen, "double" => :gray40)
+const COLORS = Dict("step" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "uniform" => :deepskyblue, "steptrace" => :limegreen, "double" => :gray40)
 const WEIGHT_COLORS = [:gold3, :hotpink, :purple, :crimson, :saddlebrown]   # trace with another weight, in the order of the weights
-const MARKERS = Dict("step" => :circle, "once" => :rect, "trace" => :diamond, "steptrace" => :hexagon, "double" => :xcross)
-const LABELS = Dict("step" => "Every step", "once" => "Once", "trace" => "BP Tr(O)", "steptrace" => "BP Tr(O), every step", "double" => "Doubling")
+const MARKERS = Dict("step" => :circle, "once" => :rect, "trace" => :diamond, "uniform" => :star5, "steptrace" => :hexagon, "double" => :xcross)
+const LABELS = Dict("step" => "Every step", "once" => "Once", "trace" => "BP Tr(O)", "uniform" => "BP Tr(O), uniform response", "steptrace" => "BP Tr(O), every step", "double" => "Doubling")
 const FLOOR = 1.0e-7                                   # smaller errors are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
@@ -34,12 +34,12 @@ function read_rows(path)
 end
 num(r, k) = parse(Float64, r[k])
 err(r, k, ref) = max(abs(num(r, k) - num(r, ref)), FLOOR)
-method_label(a) = startswith(a, "trace") || startswith(a, "steptrace") ? "$(LABELS[base_method(a)]), w $(trace_weight(a))" : LABELS[a]
+method_label(a) = base_method(a) in ("trace", "uniform", "steptrace") ? "$(LABELS[base_method(a)]), w $(trace_weight(a))" : LABELS[a]
 method_marker(a) = MARKERS[base_method(a)]
 # a colour per method, and for trace with another weight than TRACE_WEIGHT one per weight
 function method_color(a, methods)
-    base_method(a) == a && return COLORS[a]
-    others = sort(filter(b -> base_method(b) != b, methods); by = trace_weight)
+    (base_method(a) == a || base_method(a) == "uniform") && return COLORS[base_method(a)]
+    others = sort(filter(b -> base_method(b) != b && base_method(b) != "uniform", methods); by = trace_weight)
     return WEIGHT_COLORS[mod1(findfirst(==(a), others), length(WEIGHT_COLORS))]
 end
 # the methods of a list of rows, in the order of PEPO_METHODS and then of the weight

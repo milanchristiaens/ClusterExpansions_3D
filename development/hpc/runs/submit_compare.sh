@@ -1,6 +1,6 @@
 #!/bin/bash
 # The comparison of the algorithms: one job per model and case, every algorithm at one (χenv, χpeps), cold start at every β, the same budget for every case.
-# MODELS="tfim_g4.5_D3 xxz_d2_D4" bash development/hpc/runs/submit_compare.sh; the results go to data/comparing_algorithms/<model>/results.csv. The PEPO files must be there (submit_pepos.sh).
+# MODELS="tfim_g4.5_D3 heis_af_D4" bash development/hpc/runs/submit_compare.sh; the results go to data/comparing_algorithms/<model>/results.csv. The PEPO files must be there (submit_pepos.sh).
 set -euo pipefail
 
 # ---------------- settings ----------------

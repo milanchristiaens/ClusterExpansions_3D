@@ -1,6 +1,6 @@
 #!/bin/bash
-# One CTMRG3D check (CHECK = west_updates, init, exponent or eigensolvers) on CORES Hortense cores (4, as run_ctmrg.jl).
-# init and west_updates need the PEPO file of tfim_g0_D3, exponent that of its model (submit_pepos.sh; not for tfim_g0, whose PEPO is exact). The checks read their CE_CHECK_* settings from qsub -v.
+# One CTMRG3D check (CHECK = west_updates, init, exponent, eigensolvers or real_complex) on CORES Hortense cores (4, as run_ctmrg.jl).
+# init and west_updates need the PEPO file of tfim_g0_D3, exponent and real_complex that of their model (submit_pepos.sh; not for tfim_g0, whose PEPO is exact). The checks read their CE_CHECK_* settings from qsub -v.
 #PBS -A starting_2026_079
 #PBS -N check_ctmrg3d
 #PBS -l nodes=1:ppn=4

@@ -62,12 +62,13 @@ end
 step_alg(m, method, D) = method == "step" ? NoEnvTruncation(truncrank(D)) :
                          base_method(method) == "steptrace" ? BPEnvTruncation(D; Dmid = max(m.D_evolve, D), weight = trace_weight(method)) : nothing
 
-# The single cut to D of the methods once and trace
+# The single cut to D of the methods once, trace and uniform
 function cut_pepo(m, O, method, D, one_layer)
     rot_invariance = model_rot_invariance(m)
     method == "once" && return first(approximate_state((O, one_layer), NoEnvTruncation(truncrank(D)); rot_invariance))
-    base_method(method) == "trace" || error("unknown method $method: use one of $(join(PEPO_METHODS, ", "))")
-    return first(truncate_bp(O, BPEnvTruncation(D; weight = trace_weight(method)); rot_invariance))
+    base_method(method) in ("trace", "uniform") || error("unknown method $method: use one of $(join(PEPO_METHODS, ", "))")
+    flip = base_method(method) == "uniform" ? flip_operator(m) : nothing
+    return first(truncate_bp(O, BPEnvTruncation(D; weight = trace_weight(method), flip); rot_invariance))
 end
 
 # The CE PEPOs of the model at betas with one of PEPO_METHODS
@@ -154,11 +155,11 @@ function pepo_index(f, β)
 end
 
 # The 3D PEPOs of the model at betas (as TensorMaps, in the ClusterExpansions environment); an exact PEPO needs no file.
-# nosym = true: the real ones without cube symmetry (only in the files of bh_a and xy_h1.5)
-function load_pepos(name, betas; nosym = false)
+# version, only for bh_a and xy_h1.5: :real (the real part, cube symmetric), :nosym (real, without cube symmetry) or :complex (cube symmetric)
+function load_pepos(name, betas; version = :real)
     m = model_settings(name)
     m.exact && return [exact_ising_pepo(β; J = m.J) for β in betas]
-    f, key = read_pepo_file(name), nosym ? "pepo3d_nosym" : "pepo3d"
+    f, key = read_pepo_file(name), version === :real ? "pepo3d" : "pepo3d_$version"
     haskey(f, key) || error("$(pepo_file(name)) has no $key")
     return [unpack_tensor(f[key][pepo_index(f, β)]) for β in betas]
 end

@@ -175,7 +175,7 @@ function main()
     run_bp(Os, obss, basename(outdir))
     for (case, kw) in CASES
         nosym = case == "octantgeneral" && model_init(M) === :first
-        run_case(case, kw, nosym ? load_pepos(MODEL, β_obs; nosym) : Os, obss, outdir)
+        run_case(case, kw, nosym ? load_pepos(MODEL, β_obs; version = :nosym) : Os, obss, outdir)
     end
     return nothing
 end
