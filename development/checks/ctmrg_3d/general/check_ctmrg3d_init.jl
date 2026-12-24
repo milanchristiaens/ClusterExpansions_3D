@@ -11,8 +11,8 @@ using Random
 using JLD2
 const CE = ClusterExpansions
 
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -109,7 +109,7 @@ end
 # ======================================================================================================================
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "check_ctmrg3d_init", "tfim_g0"))
+    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "data", "checks", "check_ctmrg3d_init", "tfim_g0"))
     mkpath(outdir)
     path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
     write(path, HEADER * "\n")

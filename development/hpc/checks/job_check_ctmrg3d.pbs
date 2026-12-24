@@ -1,5 +1,5 @@
 #!/bin/bash
-# One CTMRG3D check (CHECK = west_updates, init, exponent, eigensolvers or real_complex) on CORES Hortense cores (4, as run_ctmrg.jl).
+# One CTMRG3D check of development/checks/ctmrg_3d (CHECK = exponent in svd, eigensolvers in octant, west_updates, init, real_complex or class_octant_bp in general) on CORES Hortense cores (4, as run_ctmrg.jl).
 # init and west_updates need the PEPO file of tfim_g0_D3, exponent and real_complex that of their model (submit_pepos.sh; not for tfim_g0, whose PEPO is exact). The checks read their CE_CHECK_* settings from qsub -v.
 #PBS -A starting_2026_079
 #PBS -N check_ctmrg3d
@@ -15,4 +15,4 @@ export CE_CHECK_MACHINE=hortense
 export CE_CHECK_PLANS=false
 HEAP_HINT_MIB=$(awk -v c=$JULIA_THREADS 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.75 }')
 cd "$REPO"
-julia -t $JULIA_THREADS --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/checks/ctmrg_3d/check_ctmrg3d_${CHECK:-init}.jl
+julia -t $JULIA_THREADS --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/checks/ctmrg_3d/*/check_ctmrg3d_${CHECK:-init}.jl

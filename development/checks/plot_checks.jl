@@ -1,5 +1,5 @@
-# The figures of the checks, written next to the data of each check: the init, eigensolvers, west_updates, diff_env and decompositions checks, the starts of the vbPEPS, and PEPSKit against BetterPEPSKit.
-# The checks of the exponent P and of the PEPOs have their own plot scripts. The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
+# The figures of the checks, written next to the data of each check: the init, eigensolvers, west_updates, exponent, diff_env and decompositions checks, the starts of the vbPEPS, and PEPSKit against
+# BetterPEPSKit. Only the check of the PEPOs has its own plot script (plot_imaginary_time_evolution.jl). The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
@@ -8,6 +8,8 @@ include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
+# Only these checks (names separated by +), for example check_ctmrg3d_exponent; empty: all
+const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
 # Settings: the data per check, in data/checks/<check>/tfim_g0/:
 #   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
 #   ""     = only the newest file (decompositions: the newest run folder); "<name>" = that file (without .csv) or run folder; nothing = skip this check
@@ -29,11 +31,15 @@ const RUN_KEYS = Dict(
 )
 const INIT_PROJECTORS = ["svd"]   # the projectors shown in the two init figures: ["svd"], ["oblique"] or ["svd", "oblique"]
 const WEST_PROJECTORS = ["svd"]   # the projectors shown in the west_updates figure: ["svd"], ["oblique"] or ["svd", "oblique"]
+const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check: this case of comparing_algorithms on the same PEPO (tfim_g0: the magnetization of Talapov and Blöte)
+const EXPONENT_MAX_EPS = 1.0e-5   # a point with a larger ϵ is a cross, and is not used for the best P
+const EXPONENT_FIXED_P = 0.15     # one P for all models and β, for comparison
+const EXPONENT_BETA_MAX = Dict("tfim_g0" => 0.25, "tfim_g4.5" => 0.45)   # the upper limit of the β axis (otherwise the largest β)
 # A small CSV reader (no CSV.jl in the environment): a vector of rows (Dict column => string); the fields have no commas
 function read_rows(path)
     lines = filter(!isempty, readlines(path))
     header = split(lines[1], ",")
-    return [Dict(zip(header, split(l, ","; limit = length(header)))) for l in lines[2:end]]
+    return [Dict(zip(header, split(l, ","; limit = length(header)))) for l in lines[2:end] if l != lines[1]]
 end
 num(r, k) = parse(Float64, r[k])
 
@@ -199,6 +205,126 @@ function eigen_step_figure(rows, csv)
     fig = plot(pt, pn; layout = (1, 2), size = (1500, 650), left_margin = 8mm, bottom_margin = 8mm,
                plot_title = "CTMRG3DOctant, eigensolvers of ρ_F: one step on the same environment (filled = warm start, open = cold)")
     @info "wrote $(save_figure(fig, pngpath(csv, "eigensolvers_step")))"
+end
+
+# check_ctmrg3d_exponent, the scan of the exponent P of the :svd projectors U·S^P. Per model the order parameter against β for every P, with BP and a reference, and its error.
+# The best P is the P at which the order parameter equals the reference. In the last figure we show it against β/βc for all models, and test whether the best P of the classical Ising
+# model (g = 0, exact reference) also works for the other models.
+function read_exponent(model)
+    rows = read_rows(joinpath(model_data_dir("checks/check_ctmrg3d_exponent", model), "results.csv"))
+    return [(; run = r["run"], pepo = r["pepo"], D_CE = parse(Int, r["D_CE"]), chi_env = parse(Int, r["chi_env"]), chi_peps = parse(Int, r["chi_peps"]), beta = num(r, "beta"), P = r["P"],
+             obs1 = efloat(r, "obs1"), obs2 = efloat(r, "obs2"), eps_last = efloat(r, "eps_last")) for r in rows]
+end
+
+# linear interpolation of y(x) at x0 (x increasing); nothing outside the range
+function interpolate(x, y, x0)
+    k = findfirst(i -> x[i] <= x0 <= x[i+1], 1:length(x)-1)
+    k === nothing && return nothing
+    return y[k] + (x0 - x[k]) / (x[k+1] - x[k]) * (y[k+1] - y[k])
+end
+
+# the P with order parameter ref, for increasing (P, order parameter) points; nothing when ref lies outside the scan
+function best_P(ps, os, ref)
+    k = findfirst(i -> os[i] <= ref <= os[i+1] && os[i+1] > os[i], 1:length(ps)-1)
+    k === nothing && return nothing
+    return ps[k] + (ref - os[k]) / (os[k+1] - os[k]) * (ps[k+1] - ps[k])
+end
+
+# The scan of one model at the smallest dims: per β the converged points with 0 < P < Inf, the reference and the best P; and the figure
+function exponent_figure(model, D, pepo, rows)
+    m = model_settings("$(model)_D$D")
+    scan = filter(r -> r.P != "BP", rows)
+    isempty(scan) && return nothing
+    order(r) = order_parameter(m, r.obs1, r.obs2)
+    dims_of(r) = (r.chi_env, r.chi_peps)
+    all_dims = sort(unique(dims_of.(scan)))
+    dims = all_dims[1]
+    bp = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.P == "BP", rows)))
+    vb = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.case == EXPONENT_REFERENCE_CASE && r.D_CE == D && r.pepo == pepo && !occursin("failed", r.check), read_results("comparing_algorithms", model))))
+    ref(β) = m.exact ? talapov_blote_magnetization(β) : get(vb, β, NaN)
+    title = "$model, $pepo, (χenv, χpeps, D_CE) = ($(dims[1]), $(dims[2]), $D)"
+    p1 = plot(; title, xlabel = "β", ylabel = "order parameter", legend = :outerright, legendfontsize = 6)
+    p2 = plot(; title = "Error", xlabel = "β", ylabel = "order parameter - reference", legend = false)
+    ps = sort(unique(parse(Float64, r.P) for r in scan))
+    P_label(P) = isinf(P) ? "∞" : string(P)
+    points = Dict{Float64, Vector{Tuple{Float64, Float64}}}()
+    for (i, P) in enumerate(ps), d in all_dims
+        c = sort(newest_rows(r -> r.beta, filter(r -> parse(Float64, r.P) == P && dims_of(r) == d, scan)); by = r -> r.beta)
+        isempty(c) && continue
+        color = P == 0 ? :black : cgrad(:turbo)[0.05 + 0.9 * (i - 1) / max(length(ps) - 1, 1)]
+        ok = filter(r -> r.eps_last <= EXPONENT_MAX_EPS, c)
+        bad = filter(r -> !(r.eps_last <= EXPONENT_MAX_EPS), c)
+        small = d == dims
+        style = small ? (; marker = :circle, markersize = 3) : (; marker = :utriangle, markersize = 4, markercolor = :white, markerstrokecolor = color, linestyle = :dot)
+        for (p, f) in ((p1, order), (p2, r -> order(r) - ref(r.beta)))
+            isempty(ok) || plot!(p, [r.beta for r in ok], f.(ok); color, style..., label = "P = $(P_label(P))" * (small ? "" : ", ($(d[1]), $(d[2]))"))
+            isempty(bad) || scatter!(p, [r.beta for r in bad], f.(bad); color, marker = :xcross, markersize = 4, label = isempty(ok) ? "P = $(P_label(P)) (not converged)" : "")
+        end
+        small && 0 < P < Inf && foreach(r -> push!(get!(points, r.beta, Tuple{Float64, Float64}[]), (P, order(r))), ok)
+    end
+    b = sort([x for x in bp if haskey(points, x[1])]; by = first)
+    plot!(p1, first.(b), last.(b); color = :gray, linestyle = :dash, label = "BP")
+    plot!(p2, first.(b), last.(b) .- ref.(first.(b)); color = :gray, linestyle = :dash, label = "")
+    βs = sort(collect(keys(points)))
+    plot!(p1, βs, ref.(βs); color = :black, linewidth = 2, label = m.exact ? "Exact" : "vbPEPS")
+    hline!(p2, [0.0]; color = :black, label = "")
+    foreach(p -> vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2))
+    # limits from the converged points: a point that did not converge can lie far outside
+    lims(v) = isempty(v) ? (0.0, 1.0) : (minimum(v) - 0.05 * (maximum(v) - minimum(v) + 1.0e-3), maximum(v) + 0.05 * (maximum(v) - minimum(v) + 1.0e-3))
+    β_max = get(EXPONENT_BETA_MAX, model, maximum(βs))
+    foreach(p -> plot!(p; xlims = (minimum(βs) - 0.001, β_max + 0.001)), (p1, p2))
+    plot!(p1; ylims = lims([o for β in βs if β <= β_max for (_, o) in points[β]]))
+    plot!(p2; ylims = lims(filter(isfinite, [o - ref(β) for β in βs for (_, o) in points[β]])))
+    fig = panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.56, 0.44]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm)
+    @info "wrote $(save_figure(fig, joinpath(model_data_dir("checks/check_ctmrg3d_exponent", model), "exponent_D$(D)_$pepo.png")))"
+    table = map(βs) do β
+        pts = sort(points[β])
+        (; β, t = β / m.beta_c, pts, ref = ref(β), bp = get(bp, β, NaN), P = β > m.beta_c && isfinite(ref(β)) ? best_P(first.(pts), last.(pts), ref(β)) : nothing)
+    end
+    return (; model = "$model, D_CE $D", exact = m.exact, table)
+end
+
+function plot_exponent()
+    models = models_with_results("checks/check_ctmrg3d_exponent")
+    isempty(models) && return @warn "check_ctmrg3d_exponent: no data (copy it from Hortense first)"
+    out = joinpath(DATA_DIR, "checks", "check_ctmrg3d_exponent")
+    scans = Any[]
+    for model in models
+        rows = read_exponent(model)
+        for (D, pepo) in sort(unique((r.D_CE, r.pepo) for r in rows))
+            scan = exponent_figure(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows))
+            scan === nothing || push!(scans, scan)
+        end
+    end
+    # the best P of g = 0 as a function of β/βc
+    k = findfirst(s -> s.exact, scans)
+    g0 = k === nothing ? [] : [(x.t, x.P) for x in scans[k].table if x.P !== nothing]
+    P_g0(t) = length(g0) < 2 ? nothing : interpolate(first.(g0), last.(g0), t)
+    p1 = plot(; xlabel = "β/βc", ylabel = "best P", legend = :outerright, legendfontsize = 6, title = "Best P")
+    p2 = plot(; xlabel = "β/βc", ylabel = "|error|, order parameter", yscale = :log10, legend = :outerright, legendfontsize = 6, title = "P of g = 0 (line) and P = 1/2 (dotted)")
+    open(joinpath(out, "exponent_best_P.csv"), "w") do io
+        println(io, "model,beta,beta_over_betac,reference,bp,best_P,error_P05,error_P$(EXPONENT_FIXED_P),P_of_g0,error_P_of_g0")
+        for (i, s) in enumerate(scans)
+            errors = map(s.table) do x
+                m_at(P) = P === nothing ? NaN : something(interpolate(first.(x.pts), last.(x.pts), P), NaN)
+                P0 = P_g0(x.t)
+                e = (; t = x.t, half = m_at(0.5) - x.ref, fixed = m_at(EXPONENT_FIXED_P) - x.ref, g0 = m_at(P0) - x.ref)
+                println(io, join((replace(s.model, ", " => " "), x.β, x.t, x.ref, x.bp, something(x.P, NaN), e.half, e.fixed, something(P0, NaN), e.g0), ","))
+                e
+            end
+            c = [(x.t, x.P) for x in s.table if x.P !== nothing]
+            isempty(c) || plot!(p1, first.(c), last.(c); color = i, marker = :circle, markersize = 4, label = s.model)
+            for (key, linestyle, label) in ((:g0, :solid, s.model), (:half, :dot, ""))
+                e = [(x.t, max(abs(x[key]), 1.0e-5)) for x in errors if isfinite(x[key]) && x.t > 1]
+                isempty(e) || plot!(p2, first.(e), last.(e); color = i, linestyle, marker = :circle, markersize = 3, label)
+            end
+            e = filter(x -> isfinite(x.g0) && x.t > 1, errors)
+            isempty(e) || @printf("%-22s rms error above βc: P = 1/2 %.3f, P = %.2f %.3f, P of g = 0 %.3f (%d β)\n", s.model, sqrt(sum(x.half^2 for x in e) / length(e)), EXPONENT_FIXED_P,
+                                  sqrt(sum(x.fixed^2 for x in e) / length(e)), sqrt(sum(x.g0^2 for x in e) / length(e)), length(e))
+        end
+    end
+    fig = panel_figure([p1, p2]; layout = (1, 2), size = (1400, 500), left_margin = 8mm, bottom_margin = 6mm)
+    @info "wrote $(save_figure(fig, joinpath(out, "exponent_best_P.png")))"
 end
 
 # check_vbpeps_diff_env: per set f and |m| against β, without (false) and with (true) the extra AD term
@@ -429,8 +555,10 @@ function plot_vbpeps_impls(model)
     end
 end
 
+selected(check) = isempty(CHECKS) || check in CHECKS
 for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_eigensolvers", plot_eigensolvers), ("check_vbpeps_diff_env", plot_diff_env),
                    ("check_ctmrg3d_west_updates", plot_west_updates), ("check_vbpeps_decompositions", plot_decompositions))
+    selected(check) || continue
     d = data_of(check)
     d === nothing && continue
     try
@@ -440,9 +568,17 @@ for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_eigensolve
     end
 end
 for (check, f) in (("check_vbpeps_starts", plot_vbpeps_starts), ("check_vbpeps_implementations", plot_vbpeps_impls)), model in models_with_results("checks/$check")
+    selected(check) || continue
     try
         f(model)
     catch err
         @error "$check, $model: the plot failed" exception = (err, catch_backtrace())
+    end
+end
+if selected("check_ctmrg3d_exponent")
+    try
+        plot_exponent()
+    catch err
+        @error "check_ctmrg3d_exponent: the plot failed" exception = (err, catch_backtrace())
     end
 end

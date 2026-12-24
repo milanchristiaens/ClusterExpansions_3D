@@ -2,8 +2,8 @@
 # The parts that run are set by PARTS (CE_CHECK_PARTS).
 using ClusterExpansions, TensorKit, MatrixAlgebraKit, MPSKit, LinearAlgebra, Random, Printf, JLD2
 const CE = ClusterExpansions
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
 
 # ---------------- settings ----------------
 const PARTS = Symbol.(split(get(ENV, "CE_CHECK_PARTS", "class,octant,bp"), ","))

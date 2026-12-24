@@ -13,9 +13,9 @@ using Printf
 using Dates
 const CE = ClusterExpansions
 
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
-include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_CHECK_MODEL, CE_CHECK_DIMS (sets chienv_chipeps separated by +), CE_CHECK_BETAS (separated by _) and CE_CHECK_CORES)

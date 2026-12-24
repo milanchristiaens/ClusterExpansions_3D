@@ -5,7 +5,7 @@ set -euo pipefail
 # ---------------- settings ----------------
 MODELS=${MODELS:-tfim_g0}
 DIMS=${DIMS:-12_4}
-EXPONENTS=${EXPONENTS:-0.0_0.05_0.1_0.15_0.2_0.3_0.5}
+EXPONENTS=${EXPONENTS:-0.0_0.05_0.1_0.15_0.2_0.3_0.5_1.0_Inf}
 BETAS=${BETAS:-}                               # empty: the β of the model
 CORES=${CORES:-4}
 CORE_H_PER_EXPONENT=${CORE_H_PER_EXPONENT:-12}
