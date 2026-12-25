@@ -59,6 +59,8 @@ const PEPO_CHOICE = Dict{Tuple{String, Int}, @NamedTuple{method::String, dbeta::
     # ("tfim_g4.5", 5) => (; method = "step", dbeta = 0.005),
 )
 
+# CE_PEPO_DBETA: another Δβ than that of the table (also the runs that read the PEPO file need it)
+const PEPO_DBETA = get(ENV, "CE_PEPO_DBETA", "")
 # <model>_D<D>: the same model with another D_CE, for example tfim_g4.5_D3
 base_model(name) = haskey(MODELS, name) ? String(name) : String(replace(name, r"_D\d+$" => ""))
 function model_settings(name)
@@ -68,7 +70,8 @@ function model_settings(name)
     D_CE = base == name ? m.D_CE : parse(Int, match(r"_D(\d+)$", name)[1])
     m = (; exact = false, method = "uniform", m..., D_CE, name = base)
     m = (; m..., exact = m.exact && D_CE == m.D_CE && D_CE == MODELS[base].D_CE)
-    return (; m..., get(PEPO_CHOICE, (base, D_CE), (;))...)
+    m = (; m..., get(PEPO_CHOICE, (base, D_CE), (;))...)
+    return m.exact || isempty(PEPO_DBETA) ? m : (; m..., dbeta = parse(Float64, PEPO_DBETA))
 end
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -96,10 +99,12 @@ end
 #   once:       evolution at D_evolve, one local truncation to D_CE at every β that we save
 #   trace:      as once, but the cut uses the BP environment of Tr(O) (truncate_bp), the network of the observables
 #   uniform:    as trace, but with the response to the same operator on all sites and both signs of the order parameter: also for the complex PEPOs of bh_a and xy_h1.5
+#   octant:     as uniform, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
+#   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for check_imaginary_time_evolution_vbpeps.jl
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
 #   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
 # trace, uniform and steptrace may have the weight of the response behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT or UNIFORM_WEIGHT)
-const PEPO_METHODS = ("step", "once", "trace", "uniform", "steptrace", "double")
+const PEPO_METHODS = ("step", "once", "trace", "uniform", "octant", "vbpeps", "steptrace", "double")
 const TRACE_WEIGHT = 0.1
 const UNIFORM_WEIGHT = 0.0001
 base_method(method) = replace(method, r"^(trace|uniform|steptrace)_w[0-9.]+$" => s"\1")
@@ -119,6 +124,7 @@ pepo_file(name) = (m = model_settings(name); joinpath(PEPO_DIR, m.name, "D$(m.D_
 # ----------------------------------------------------------------------------------------------------------------------
 is_layered(m) = m.kind === :ising && haskey(m, :Jz)
 model_rot_invariance(m) = is_layered(m) ? :layer : true
+model_has_octant(m) = !is_layered(m) && !(m.kind in (:bose_hubbard, :xy_field))
 # every cube-symmetric model uses the symmetry "Oh" in the cluster expansion (all six legs equal); a layered model has one expansion per plane, without it
 
 function model_ce(m)

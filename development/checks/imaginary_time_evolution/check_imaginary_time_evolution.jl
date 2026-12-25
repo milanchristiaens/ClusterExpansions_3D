@@ -25,7 +25,7 @@ include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 const RUN_MODELS = split(get(ENV, "CE_MODELS", "tfim_g2+tfim_g3.5+tfim_g4.5+tfim_layer+bh_b+heis_af+xxz_d2+xy_h1.5+bh_a"), '+')
 const DCES = parse.(Int, split(get(ENV, "CE_ITE_DCES", "3_4_5"), '_'))              # only those below D_evolve of the model
 # trace with several weights of the response E (trace alone: TRACE_WEIGHT); the other weights only at the D_CE of WEIGHT_DCES, at a larger D_CE they hardly matter
-const METHODS = split(get(ENV, "CE_ITE_METHODS", "step+once+trace_w0.0001+trace_w0.001+trace_w0.01+trace_w0.03+trace+uniform+steptrace+double"), '+')
+const METHODS = split(get(ENV, "CE_ITE_METHODS", "step+once+trace_w0.0001+trace_w0.001+trace_w0.01+trace_w0.03+trace+uniform+octant+steptrace+double"), '+')
 const WEIGHT_DCES = [3, 4]
 const DBETA_FACTORS = parse.(Float64, split(get(ENV, "CE_ITE_FACTORS", "0.5_1_2"), '_'))   # Δβ = factor × dbeta of the model; the smallest one gives the reference
 # the reference, a cut between two groups of singular values (CE_ITE_DREF: another one for all models)
@@ -36,12 +36,14 @@ const BETAS = get(ENV, "CE_ITE_BETAS", "")                                      
 # The layered model has no cube symmetry: the octant without symmetry; for bh_a and xy_h1.5 the traced O is complex. Both are slower and use SMALL_DIMS
 const OCTANT_DIMS = parse.(Int, split(get(ENV, "CE_ITE_OCTANT", "6_3"), '_'; keepempty = false))
 const SMALL_DIMS = (4, 2)
+# the Ising models: with chipeps = 3 the octant keeps two or three directions, depending on D (it does not cut between the third and the fourth value, which are nearly equal), so different D would not have the same contraction error
+const ISING_DIMS = (6, 2)
 const OCTANT_RAM_GIB = 3                            # the contraction of the observables at OCTANT_DIMS is sliced to this memory (at D = 10 it does not fit otherwise)
 const OCTANT_FROM, OCTANT_NEAR, OCTANT_HIGH = 0.98, 4, 1.5
 octant_kwargs(m) = (; (is_layered(m) ? (; ctm_alg = CTMRG3DOctantGeneral) : (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted))..., init = :bp, miniter = 3, maxiter = 300, tol = 1.0e-6,
                       ram_gib = small_octant(m) ? nothing : OCTANT_RAM_GIB)
 small_octant(m) = is_layered(m) || m.kind in (:bose_hubbard, :xy_field)
-octant_dims(m) = small_octant(m) ? SMALL_DIMS : OCTANT_DIMS
+octant_dims(m) = small_octant(m) ? SMALL_DIMS : m.kind === :ising ? ISING_DIMS : OCTANT_DIMS
 const CORES = parse(Int, get(ENV, "CE_ITE_CORES", string(Threads.nthreads())))
 const BP_TOL = 1.0e-11
 const BP_MAXITER = 50_000
@@ -134,6 +136,7 @@ function run_model(name, run)
         end
         @info @sprintf("%s: evolution at D %d with Δβ %g done after %.0f s", name, m.D_evolve, dbeta, time() - t0)
         for method in METHODS, D in Ds
+            method == "octant" && !model_has_octant(m) && continue
             occursin("_w", method) && !(D in WEIGHT_DCES) && continue
             rows(method, D, dbeta, () -> method == "double" ? [double_pepo(m, β, layer, D; dbeta) for β in βs] :
                                          step_alg(m, method, D) === nothing ? [cut_pepo(m, O, method, D, layer(0.0)) for O in high] :

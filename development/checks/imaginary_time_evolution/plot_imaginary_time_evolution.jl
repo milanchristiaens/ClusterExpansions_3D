@@ -19,10 +19,10 @@ const CHECK = "checks/check_imaginary_time_evolution"
 const OUT_DIR = joinpath(DATA_DIR, "checks", "check_imaginary_time_evolution")
 const HIDE_METHODS = String[]                          # methods we leave out of the figures
 const PLOT_DBETA = Dict{String, Float64}()             # Δβ of the figures against β, for example "tfim_g2" => 0.0025 (otherwise the dbeta of the model)
-const COLORS = Dict("step" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "uniform" => :deepskyblue, "steptrace" => :limegreen, "double" => :gray40)
+const COLORS = Dict("step" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "uniform" => :deepskyblue, "octant" => :red3, "steptrace" => :limegreen, "double" => :gray40)
 const WEIGHT_COLORS = [:gold3, :hotpink, :purple, :crimson, :saddlebrown]   # trace with another weight, in the order of the weights
-const MARKERS = Dict("step" => :circle, "once" => :rect, "trace" => :diamond, "uniform" => :star5, "steptrace" => :hexagon, "double" => :xcross)
-const LABELS = Dict("step" => "Every step", "once" => "Once", "trace" => "BP Tr(O)", "uniform" => "BP Tr(O), uniform response", "steptrace" => "BP Tr(O), every step", "double" => "Doubling")
+const MARKERS = Dict("step" => :circle, "once" => :rect, "trace" => :diamond, "uniform" => :star5, "octant" => :utriangle, "steptrace" => :hexagon, "double" => :xcross)
+const LABELS = Dict("step" => "Every step", "once" => "Once", "trace" => "BP Tr(O)", "uniform" => "BP Tr(O), uniform response", "octant" => "Octant environment", "steptrace" => "BP Tr(O), every step", "double" => "Doubling")
 const FLOOR = 1.0e-7                                   # smaller errors are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================

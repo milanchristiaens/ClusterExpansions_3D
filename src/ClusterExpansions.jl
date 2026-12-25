@@ -56,6 +56,8 @@ include("utility/contract_onesite_slicing.jl")
 include("time_evolution/local_truncation.jl")
 include("time_evolution/local_truncation_cubic.jl")
 include("time_evolution/bp_truncation.jl")
+include("time_evolution/octant_truncation.jl")
+include("time_evolution/boundary_truncation.jl")
 include("time_evolution/simple_update_cubic.jl")
 
 include("models/models.jl")
@@ -102,6 +104,8 @@ export evolution_operator_cubic, time_evolve_cubic
 export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral, boundary_free_energy, fold_scan
 export bp_fixed_point, bp_expectation_value, bethe_ising_magnetization
 export BPEnvTruncation, truncate_bp
+export OctantEnvTruncation, truncate_octant
+export truncate_boundary, boundary_density_matrix
 
 export SUWeight3D, InfiniteWeightPEPS3D, InfinitePEPS3D, product_peps3D
 export CubicHamiltonian, SimpleUpdate3D, simpleupdate3D, su_iter3D

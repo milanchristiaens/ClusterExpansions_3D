@@ -101,9 +101,9 @@ mutable struct CTMRG3D{T, S, TT <: AbstractTensorMap{T, S, 0, 6}, TA <: Abstract
     west_updates::Union{Int, Symbol}   # West updates per side: Int >= 1, or :auto (stop once ϵ < west_tol, at most 4)
     west_tol::Float64
     projectors::Symbol                 # :svd = U * sqrt(S) from the SVD of ONE enlarged tensor (original), :oblique = one projector pair per bond (Proposal 1, get_projectors_oblique)
-    projector_exponent::Float64        # P of the :svd projectors U * S^P (original: P = 1/2; P = 0 = isometries U); not used by :oblique
-    class_projectors::Bool             # false (original): every new bond its own projector; true: one projector per class of translation-equivalent bonds
-                                       # (gauge fix, see get_projectors_svd_class / get_projectors_oblique_class), for :svd and :oblique
+    projector_exponent::Float64        # P of the :svd projectors U * S^P (original: P = 1/2; P = 0 = isometries U); :oblique gets the same kind of weight on both sides (original: P = 0)
+    class_projectors::Bool             # false (original): the projectors of a bond as they are; true: every bond keeps its own projectors, but the bases of the two bonds of a class are matched
+                                       # (gauge fix, see match_bases), for :svd and :oblique
     max_seconds::Float64               # time limit of leading_boundary in seconds (Inf = none)
     stagnation_window::Int             # 0 = off; > 0: leading_boundary stops when ϵ did not improve by stagnation_factor over this many iterations
     stagnation_factor::Float64
@@ -118,7 +118,7 @@ mutable struct CTMRG3D{T, S, TT <: AbstractTensorMap{T, S, 0, 6}, TA <: Abstract
     # env0 = an earlier CTMRG3D: warm start, we copy its C, E, A and only take the new O
 function CTMRG3D(O::TT; trunc_bpeps = notrunc(), trunc_env = notrunc(), Vp = space(O)[1]', Vbp = oneunit(Vp), Vv = oneunit(Vp), miniter::Int = 5, 
                 maxiter::Int = 150, tol::Float64 = 1e-8, verbosity::Int = 0 , west_updates::Union{Int, Symbol} = :1, west_tol::Float64 = 0.01 * tol, 
-                projectors::Symbol = :svd, projector_exponent::Real = 0.5, class_projectors::Bool = false, env0 = nothing, init::Symbol = :ones, init_seed::Int = 1, 
+                projectors::Symbol = :svd, projector_exponent::Real = projectors === :svd ? 0.5 : 0.0, class_projectors::Bool = false, env0 = nothing, init::Symbol = :ones, init_seed::Int = 1, 
                 max_seconds::Real = Inf, stagnation_window::Int = 0, stagnation_factor::Real = 0.5) where {T, S, TT <: AbstractTensorMap{T, S, 0, 6}}        
         init in (:ones, :random, :nishino_okunishi, :bp) || throw(ArgumentError("init must be :ones, :random, :nishino_okunishi or :bp, got :$init"))
         if env0 === nothing && init === :nishino_okunishi
@@ -348,11 +348,22 @@ end
 #   y_i: UP pair of corner i <-> DOWN pair of edge i (χenv);  z_i: NORTH pair of corner i <-> UP pair of edge i-1 (χenv; renormalize_edges uses Uzs[i+1] on edge i);  f_i: NORTH pair of edge i <-> pair i of the face (χpeps)
 # See Typst file for clearer convention explanation, also NORTH and UP refer to leg names, not to the locations of these enlarged (= pair) tensors
 # X is always the edge (bonds y, z) or the face (bonds f), Y the corner (y, z) or the edge (f).
-function oblique_pair(R1, R2, trunc)
+# P > 0: an extra weight w on both sides, as the S^P of the :svd projectors U * S^P. There U is an isometry and S are the singular values of U' * Y. So we choose the basis of the new bond in which P1 is an isometry
+# and P2 * Y = w0 * (isometry), and take w = w0^P. We return P1 and P2 without the weight.
+# isometric = true: this basis also for P = 0 (match_bases needs it)
+function oblique_pair(R1, R2, trunc; P = 0.0, isometric = P != 0)
     U, S, Vᴴ = @timeit to "oblique projector: svd_trunc of R1*R2" svd_trunc(R1 * R2; trunc)
     return @timeit to "oblique projector: build P1 P2" begin
         isqS = PEPSKit.sdiag_pow(S, -1 / 2)
-        (R2 * Vᴴ' * isqS, isqS * U' * R1)
+        P1, P2 = R2 * Vᴴ' * isqS, isqS * U' * R1
+        if !isometric
+            P1, P2, one(S)
+        else
+            Q, D, Bᴴ = svd_compact(P1)
+            P2 = D * Bᴴ * P2
+            V, w0, _ = svd_compact(P2 * R2)
+            Q * V, V' * P2, PEPSKit.sdiag_pow(w0, P)
+        end
     end
 end
 
@@ -364,61 +375,62 @@ _R_right(Y) = (@timeit to "oblique projector: right_orth (RQ)" right_orth(Y))[1]
 # renormalize_* expects P[pair; new]: the two legs of the pair in the codomain, the single compressed leg in the domain.
 # Those functions apply conj(P)[pair; new] on the corner side and on the NORTH pair of the edges (right), and P[pair; new] on the other sides (left),
 # so the corner-side member P2 (new ← pair) is passed as its adjoint (conj(P2')[pair; new] = P2[new; pair]).
-function get_projectors_oblique(ecs, ees, es, trunc_env, trunc_bpeps)
-    Uys_c, Uzs_c, Uys_e, Uzs_e = [], [], [], []
+function get_projectors_oblique(ecs, ees, es, trunc_env, trunc_bpeps; P = 0.0, class_projectors = false)
+    isometric = class_projectors || P != 0
+    Uys_c, Uzs_c, Uys_e, Uzs_e, wys, wzs = [], [], [], [], [], []
     for i = 1:4
         # bond y_i: This returns the projectors
-        P1, P2 = oblique_pair(
+        P1, P2, w = oblique_pair(
             _R_left( permute(ees[i], ((1,2,3,4,7),(5,6))) ),        # X: regroup the legs such that domain becomes the bond (all rest codomain)
             _R_right( permute(ecs[i], ((1,2),(3,4,5))) ),           # Y: regroup the legs such that codomain becomes the bond (all rest domain)
-            trunc_env)
+            trunc_env; P, isometric)
         # We have to take the adjoint of P2: P2'[pair; new] = conj(P2[new; pair])
-        push!(Uys_e, P1); push!(Uys_c, copy(P2'))
+        push!(Uys_e, P1); push!(Uys_c, copy(P2')); push!(wys, w)
 
         # bond z_i:This returns the projectors
-        P1, P2 = oblique_pair(
+        P1, P2, w = oblique_pair(
             _R_left( permute(ees[mod1(i-1,4)], ((3,4,5,6,7),(1,2))) ),  # X: regroup the legs such that domain becomes the bond (all rest codomain)
             _R_right( permute(ecs[i], ((3,4),(1,2,5))) ),               # Y: regroup the legs such that codomain becomes the bond (all rest domain)
-            trunc_env)
+            trunc_env; P, isometric)
         # We have to take the adjoint of P2: P2'[pair; new] = conj(P2[new; pair])
         # Note that Uzs_e[i] belongs to edge i−1 (z2 = E1-C2), which is why renormalize_edges reads Uzs[mod1(i+1,4)] for edge i.
-        push!(Uzs_e, P1); push!(Uzs_c, copy(P2'))
+        push!(Uzs_e, P1); push!(Uzs_c, copy(P2')); push!(wzs, w)
     end
 
-    Ws_e, Ws_f = [], []
+    Ws_e, Ws_f, wfs = [], [], []
     for k = 1:4
         # bond f_k: the face with its pair k (legs 2k, 2k+1 of es) as the domain, edge k with its NORTH pair as the codomain
         pair = (2k, 2k+1)
-        P1, P2 = oblique_pair(
+        P1, P2, w = oblique_pair(
             _R_left( permute(es, (Tuple(setdiff(1:9, pair)), pair)) ),  # X: face with pair k as its domain, all rest codomain
             _R_right( permute(ees[k], ((3,4),(1,2,5,6,7))) ),           # Y: edge with bond in codomain, rest in domain
-            trunc_bpeps)
+            trunc_bpeps; P, isometric)
         # We have to take the adjoint of P2: P2'[pair; new] = conj(P2[new; pair])
-        push!(Ws_f, P1); push!(Ws_e, copy(P2'))
+        push!(Ws_f, P1); push!(Ws_e, copy(P2')); push!(wfs, w)
     end
-    return Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f
+
+    # the weights, and the matching of the bases when class_projectors = true
+    class_projectors && return match_classes(Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f, wys, wzs, wfs)
+    P == 0 && return Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f
+    return Uys_c .* wys, Uzs_c .* wzs, Uys_e .* wys, Uzs_e .* wzs, Ws_e .* wfs, Ws_f .* wfs
 end
 
 
 # ============================================================================================
-# class_projectors = true: one projector per class of translation-equivalent bonds (gauge fix)
+# class_projectors = true: match the bases of the two bonds of a class (gauge fix)
 # ============================================================================================
-# Why: after a West update, the next update on an ADJACENT side glues the north leg of one copy of E4, A5, E12 to the south leg of the next copy. With one projector per bond these two legs live in different bases, so the glued bond carries an arbitrary gauge matrix and the update is not exact even without truncation.
-# Fix: the 12 new bonds of a West update form 6 classes of bonds that are related by a translation of the infinite network (for every West edge e (f = e+1): bond y_e and bond z_f; for the West face: bonds f_1, f_3 and bonds f_2, f_4).
-# Every class gets ONE projector (svd) or ONE pair (oblique), computed from all enlarged tensors of the class together. The legs of one class can differ in arrow direction: we flip them to one common space for the decomposition and flip every projector back (flip does not change the numbers for ComplexSpace).
+# Why: after a West update, the next update on an ADJACENT side glues the UP leg of an edge (E4, E5, E12, E8) or of the face A5 to the DOWN leg of the next copy. These two legs got their projectors from two different bonds,
+# so they live in different bases, and the update is not exact even without truncation.
+# Fix: the 12 new bonds form 6 classes of two bonds that are related by a translation of the infinite network (for every West edge e: bond y_e on its DOWN leg and bond z_{e+1} on its UP leg; for the West face: bonds f_1, f_3 and bonds f_2, f_4).
+# Every bond keeps its own projectors, we only change the bases such that the two legs fit onto each other.
 
-# we flip the legs of the domain (codomain) of X whose arrow differs from the target space
-function _domain_to(X, target)
-    inds = [numout(X) + j for j in 1:numin(X) if domain(X)[j] != target[j]]
-    return isempty(inds) ? X : flip(X, inds)
-end
+# the legs of the codomain of Y whose arrow differs from the target space are flipped (flip does not change the numbers for ComplexSpace)
 function _codomain_to(Y, target)
     inds = [j for j in 1:numout(Y) if codomain(Y)[j] != target[j]]
     return isempty(inds) ? Y : flip(Y, inds)
 end
 
 # the same tensor with complex conjugated entries (same spaces); for real tensors nothing happens.
-# renormalize_corners and the NORTH pair in renormalize_edges apply conj(U), so a member that must act as itself there is passed conjugated.
 # Note: block-wise conj assumes a real fusion-tree basis (true for ComplexSpace and abelian sectors); not checked for fermionic/non-abelian.
 function _conj_entries(t::AbstractTensorMap)
     scalartype(t) <: Real && return t
@@ -429,84 +441,43 @@ function _conj_entries(t::AbstractTensorMap)
     return s
 end
 
-# R of the stacked [X1; X2; ...] (the bond = the domain of every X) without forming the stack: QR of every X, then QR of the stacked R's
-function _R_left_joint(Xs)
-    Rs = [_R_left(X) for X in Xs]
-    return length(Rs) == 1 ? Rs[1] : _R_left(reduce(catcodomain, Rs))
-end
-# R of [Y1 Y2 ...] (the bond = the codomain of every Y)
-function _R_right_joint(Ys)
-    Rs = [_R_right(Y) for Y in Ys]
-    return length(Rs) == 1 ? Rs[1] : _R_right(reduce(catdomain, Rs))
-end
-
-# U * S^P of the joint SVD of [Y1 conj(Y2)] (bond = the codomain of every Y, flipped to the codomain of Y1); returned flipped back: (U for Y1, conj(U) for Y2).
-# The conj makes the bond that a later update glues together U * U' = 1 on the support (for real tensors conj does nothing).
-# Lean version: the stacked matrix is never built. Its left singular vectors and singular values are those of the small Gram matrix G = Y1 Y1' + conj(Y2) conj(Y2)' = U S², then an SVD of the square R = U·S applies trunc to S itself.
-# This needs much less memory than the stacked matrix; the price is that S comes from S², so singular values below about 1e-8·S_max lose relative precision.
-function _svd_joint(Y1, Y2, trunc, P)
-    Π = codomain(Y1)
-    Y2c = _codomain_to(_conj_entries(Y2), Π)
-    G = Y1 * Y1' + Y2c * Y2c'
-    U0, Λ, _ = svd_compact(G)
-    U, S, _ = svd_trunc(U0 * sqrt(Λ); trunc)
-    U = P == 0 ? U : (P == 0.5 ? U * sqrt(S) : U * PEPSKit.sdiag_pow(S, P))
-    return _codomain_to(U, codomain(Y1)), _codomain_to(_conj_entries(U), codomain(Y2))
+# The DOWN and the UP bond of one class: in_* is the projector on the shared tensor (edge or face, an isometry), out_* the one on the other side of that bond (corner or edge, applied with conj), w_* its weight.
+# The glued bond needs transpose(in_up) * in_dn = 1. With transpose(in_up) * in_dn = M = A * Σ * B' we get this from in_dn * B * Σ^(-1/2) and in_up * conj(A) * Σ^(-1/2).
+# The other side gets Σ^(1/2) instead, so conj(out) * transpose(in) does not change: the projector of each bond stays the same.
+# Σ are the overlaps of the two spaces. Below min_overlap the two bonds do not share this direction (often noise from very small singular values). There Σ^(-1/2) would blow up, so we only rotate and do not rescale.
+function match_bases(out_dn, in_dn, w_dn, out_up, in_up, w_up; min_overlap = 0.1)
+    M = _codomain_to(_conj_entries(in_up), codomain(in_dn))' * in_dn
+    A, Σ, Bᴴ = svd_compact(M)
+    Σ = DiagonalTensorMap(map(σ -> σ > min_overlap ? σ : one(σ), Σ.data), space(Σ, 1))
+    X_dn, X_up = w_dn * Bᴴ', w_up * _conj_entries(A)
+    sqΣ, isqΣ = PEPSKit.sdiag_pow(Σ, 1 / 2), PEPSKit.sdiag_pow(Σ, -1 / 2)
+    return out_dn * X_dn * sqΣ, in_dn * X_dn * isqΣ, out_up * X_up * sqΣ, in_up * X_up * isqΣ
 end
 
-# svd version (original get_projectors_corner / get_projectors_edge, but per class):
-#   Uys[e] = U, Uzs[e+1] = conj(U), from the joint SVD of the UP pair of corner e and the NORTH pair of corner e+1
-#   Ws[1] = W, Ws[3] = conj(W) (and Ws[2], Ws[4]), from the joint SVD of the NORTH pairs of edges (1, 3) and (2, 4)
-# The corners (and the NORTH pair of the edges) get conj(U), the edges (the face) get U, as in the original.
-function get_projectors_svd_class(ecs, ees, trunc_env, trunc_bpeps; P = 0.5)
-    Uys = Vector{Any}(undef, 4); Uzs = Vector{Any}(undef, 4)
+# match_bases for the 6 classes of a West update
+function match_classes(Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f, wys, wzs, wfs)
+    Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f = map(x -> Vector{Any}(x), (Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f))
     for e in 1:4
         f = mod1(e + 1, 4)
-        Uys[e], Uzs[f] = _svd_joint(permute(ecs[e], ((1,2),(3,4,5))), permute(ecs[f], ((3,4),(1,2,5))), trunc_env, P)
+        Uys_c[e], Uys_e[e], Uzs_c[f], Uzs_e[f] = match_bases(Uys_c[e], Uys_e[e], wys[e], Uzs_c[f], Uzs_e[f], wzs[f])
     end
-    Ws = Vector{Any}(undef, 4)
     for (k1, k2) in ((1, 3), (2, 4))
-        Ws[k1], Ws[k2] = _svd_joint(permute(ees[k1], ((3,4),(1,2,5,6,7))), permute(ees[k2], ((3,4),(1,2,5,6,7))), trunc_bpeps, P)
-    end
-    return Uys, Uzs, Ws
-end
-
-# oblique version (original get_projectors_oblique, but one pair per class): along the line corner e -- edge e -- corner e+1 the first tensor of every bond gets the X member P1 and the second the Y member P2,
-# so the two legs of edge e get the two different members of the same pair, and gluing the north leg of one copy to the south leg of the next carries P1 * P2 (the identity on the support).
-#   bond y_e: corner e (X, P1) -- edge e (Y, P2);   bond z_{e+1}: edge e (X, P1) -- corner e+1 (Y, P2)
-#   face: bond f_k1: edge k1 (X, P1) -- face (Y, P2);   bond f_k2: face (X, P1) -- edge k2 (Y, P2),   (k1, k2) = (1, 3), (2, 4)
-# The R's of all X (Y) of a class are stacked, then oblique_pair as in the original; returned in the form renormalize_* expects, the members that it applies with conj are passed through _conj_entries.
-function get_projectors_oblique_class(ecs, ees, es, trunc_env, trunc_bpeps)
-    Uys_c = Vector{Any}(undef, 4); Uzs_c = Vector{Any}(undef, 4); Uys_e = Vector{Any}(undef, 4); Uzs_e = Vector{Any}(undef, 4)
-    for e in 1:4
-        f = mod1(e + 1, 4)
-        Πy = codomain(permute(ecs[e], ((1,2),(3,4,5))))           # the space of the y projectors of corner e and edge e
-        Πz = domain(permute(ees[e], ((3,4,5,6,7),(1,2))))         # the space of the z projectors of edge e and corner e+1
-        Xs = [_domain_to(permute(ecs[e], ((3,4,5),(1,2))), Πy), _domain_to(permute(ees[e], ((3,4,5,6,7),(1,2))), Πy)]
-        Ys = [_codomain_to(permute(ees[e], ((5,6),(1,2,3,4,7))), Πy), _codomain_to(permute(ecs[f], ((3,4),(1,2,5))), Πy)]
-        P1, P2 = oblique_pair(_R_left_joint(Xs), _R_right_joint(Ys), trunc_env)
-        P2t = _conj_entries(copy(P2'))                              # P2t[pair; new] has the entries of P2[new; pair]
-        Uys_c[e] = _codomain_to(_conj_entries(P1), Πy)              # corner e applies conj: X member P1
-        Uys_e[e] = _codomain_to(P2t, Πy)                            # edge e (DOWN pair) applies as is: Y member P2
-        Uzs_e[f] = _codomain_to(P1, Πz)                             # edge e (UP pair, read as Uzs[e+1]) applies as is: X member P1
-        Uzs_c[f] = _codomain_to(_conj_entries(P2t), Πz)             # corner e+1 applies conj: Y member P2
-    end
-    Ws_e = Vector{Any}(undef, 4); Ws_f = Vector{Any}(undef, 4)
-    fpair(k) = (2k, 2k+1)
-    frest(k) = Tuple(setdiff(1:9, fpair(k)))
-    Φ(k) = domain(permute(es, (frest(k), fpair(k))))
-    for (k1, k2) in ((1, 3), (2, 4))
-        T = Φ(k1)
-        Xs = [_domain_to(permute(ees[k1], ((1,2,5,6,7),(3,4))), T), _domain_to(permute(es, (frest(k2), fpair(k2))), T)]
-        Ys = [_codomain_to(permute(es, (fpair(k1), frest(k1))), T), _codomain_to(permute(ees[k2], ((3,4),(1,2,5,6,7))), T)]
-        P1, P2 = oblique_pair(_R_left_joint(Xs), _R_right_joint(Ys), trunc_bpeps)
-        P2t = _conj_entries(copy(P2'))
-        Ws_e[k1] = _codomain_to(_conj_entries(P1), Φ(k1))           # edge k1 (NORTH pair, applies conj): X member P1
-        Ws_f[k1] = _codomain_to(P2t, Φ(k1))                         # face pair k1 (applies as is): Y member P2
-        Ws_f[k2] = _codomain_to(P1, Φ(k2))                          # face pair k2: X member P1
-        Ws_e[k2] = _codomain_to(_conj_entries(P2t), Φ(k2))          # edge k2 (NORTH pair, applies conj): Y member P2
+        Ws_e[k1], Ws_f[k1], Ws_e[k2], Ws_f[k2] = match_bases(Ws_e[k1], Ws_f[k1], wfs[k1], Ws_e[k2], Ws_f[k2], wfs[k2])
     end
     return Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f
+end
+
+# The :svd projectors U * S^P of get_projectors_corner and get_projectors_edge (one per bond, the same one on both sides) with matched bases
+function get_projectors_svd_class(ecs, ees, trunc_env, trunc_bpeps; P = 0.5)
+    Uys, Uzs, Ws, wys, wzs, wfs = [], [], [], [], [], []
+    for i = 1:4
+        for (Us, ws, T, trunc) in ((Uys, wys, permute(ecs[i], ((1,2),(3,4,5))), trunc_env), (Uzs, wzs, permute(ecs[i], ((3,4),(1,2,5))), trunc_env),
+                                   (Ws, wfs, permute(ees[i], ((3,4),(1,2,5,6,7))), trunc_bpeps))
+            U, S, _ = svd_trunc(T; trunc)
+            push!(Us, U); push!(ws, PEPSKit.sdiag_pow(S, P))
+        end
+    end
+    return match_classes(Uys, Uzs, Uys, Uzs, Ws, Ws, wys, wzs, wfs)
 end
 
 
@@ -515,14 +486,7 @@ function partial_ctmrgstep(env::CTMRG3D)
     ees = @timeit to "enlarged_edges (4 contractions)" enlarged_edges(env)
     es = @timeit to "enlarged_side (1 contraction)" enlarged_side(env)
 
-    if env.projectors === :svd && env.class_projectors
-        # svd, class projectors: one U per bond class, from the joint SVD of the enlarged corners (edges) of that class
-        Uys, Uzs, Ws = @timeit to "get_projectors_svd_class (6 joint SVDs)" get_projectors_svd_class(ecs, ees, env.trunc_env, env.trunc_bpeps; P = env.projector_exponent)
-
-        @timeit to "renormalize_corners" renormalize_corners(env, ecs, Uys, Uzs)
-        @timeit to "renormalize_edges" renormalize_edges(env, ees, Uys, Uzs, Ws)
-        @timeit to "renormalize_side" renormalize_side(env, es, Ws)
-    elseif env.projectors === :svd
+    if env.projectors === :svd && !env.class_projectors
         # svd: one projector per bond, the same one on both sides
         Uys, Uzs = @timeit to "get_projectors_corner (8 SVDs)" get_projectors_corner(ecs, env.trunc_env; P = env.projector_exponent)
         Ws = @timeit to "get_projectors_edge (4 SVDs)" get_projectors_edge(ees, env.trunc_bpeps; P = env.projector_exponent)
@@ -531,11 +495,11 @@ function partial_ctmrgstep(env::CTMRG3D)
         @timeit to "renormalize_edges" renormalize_edges(env, ees, Uys, Uzs, Ws)
         @timeit to "renormalize_side" renormalize_side(env, es, Ws)
     else
-        # oblique: one projector pair per bond, each side of the bond gets its own member
-        Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f = if env.class_projectors
-            @timeit to "get_projectors_oblique_class (6 bond classes)" get_projectors_oblique_class(ecs, ees, es, env.trunc_env, env.trunc_bpeps)
+        # oblique, and svd with matched bases: each side of a bond gets its own member
+        Uys_c, Uzs_c, Uys_e, Uzs_e, Ws_e, Ws_f = if env.projectors === :svd
+            @timeit to "get_projectors_svd_class (12 bonds)" get_projectors_svd_class(ecs, ees, env.trunc_env, env.trunc_bpeps; P = env.projector_exponent)
         else
-            @timeit to "get_projectors_oblique (12 bonds)" get_projectors_oblique(ecs, ees, es, env.trunc_env, env.trunc_bpeps)
+            @timeit to "get_projectors_oblique (12 bonds)" get_projectors_oblique(ecs, ees, es, env.trunc_env, env.trunc_bpeps; P = env.projector_exponent, env.class_projectors)
         end
 
         @timeit to "renormalize_corners" renormalize_corners(env, ecs, Uys_c, Uzs_c)

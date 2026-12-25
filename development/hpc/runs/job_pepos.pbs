@@ -10,6 +10,12 @@ source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/developme
 export CE_MODELS=$MODELS
 [ -n "${TRUNCATION:-}" ] && export CE_PEPO_TRUNCATION=$TRUNCATION
 [ -n "${BETAS:-}" ] && export CE_PEPO_BETAS=$BETAS
+[ -n "${ONLY_BETAS:-}" ] && export CE_PEPO_ONLY_BETAS=$ONLY_BETAS
+[ -n "${DIMS:-}" ] && export CE_DIMS=$DIMS
 HEAP_HINT_MIB=$(awk -v c=6 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.7 }')
 cd "$REPO"
-julia -t 4 --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/initial_pepos/make_pepos.jl
+# one PEPO file per Δβ of DBETAS (separated by _), or one with the Δβ of the model
+for db in $(tr '_' ' ' <<< "${DBETAS:-model}"); do
+    [ "$db" = model ] || export CE_PEPO_DBETA=$db
+    julia -t 4 --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/initial_pepos/make_pepos.jl || exit 1
+done
