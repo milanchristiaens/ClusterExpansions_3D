@@ -210,9 +210,16 @@ end
 # check_ctmrg3d_exponent, the scan of the exponent P of the :svd projectors U·S^P. Per model the order parameter against β for every P, with BP and a reference, and its error.
 # The best P is the P at which the order parameter equals the reference. In the last figure we show it against β/βc for all models, and test whether the best P of the classical Ising
 # model (g = 0, exact reference) also works for the other models.
-function read_exponent(model)
-    rows = read_rows(joinpath(model_data_dir("checks/check_ctmrg3d_exponent", model), "results.csv"))
-    return [(; run = r["run"], pepo = r["pepo"], D_CE = parse(Int, r["D_CE"]), chi_env = parse(Int, r["chi_env"]), chi_peps = parse(Int, r["chi_peps"]), beta = num(r, "beta"), P = r["P"],
+# projectors = "svd" or "oblique"; for a P that also has results with class projectors we take only those
+function read_exponent(model, projectors = "svd")
+    dir = model_data_dir("checks/check_ctmrg3d_exponent", model)
+    plain, class = (isfile(joinpath(dir, f)) ? exponent_rows(joinpath(dir, f), c) : [] for (f, c) in ((projectors == "svd" ? "results.csv" : "results_$projectors.csv", false), ("results_$(projectors)_class.csv", true)))
+    key(r) = (r.pepo, r.D_CE, r.P)
+    return vcat(filter(r -> r.P == "BP" || !(key(r) in key.(class)), plain), class)
+end
+function exponent_rows(path, class)
+    rows = read_rows(path)
+    return [(; class, run = r["run"], pepo = r["pepo"], D_CE = parse(Int, r["D_CE"]), chi_env = parse(Int, r["chi_env"]), chi_peps = parse(Int, r["chi_peps"]), beta = num(r, "beta"), P = r["P"],
              obs1 = efloat(r, "obs1"), obs2 = efloat(r, "obs2"), eps_last = efloat(r, "eps_last")) for r in rows]
 end
 
@@ -231,7 +238,7 @@ function best_P(ps, os, ref)
 end
 
 # The scan of one model at the smallest dims: per β the converged points with 0 < P < Inf, the reference and the best P; and the figure
-function exponent_figure(model, D, pepo, rows)
+function exponent_figure(model, D, pepo, rows; projectors = "svd")
     m = model_settings("$(model)_D$D")
     scan = filter(r -> r.P != "BP", rows)
     isempty(scan) && return nothing
@@ -242,7 +249,7 @@ function exponent_figure(model, D, pepo, rows)
     bp = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.P == "BP", rows)))
     vb = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.case == EXPONENT_REFERENCE_CASE && r.D_CE == D && r.pepo == pepo && !occursin("failed", r.check), read_results("comparing_algorithms", model))))
     ref(β) = m.exact ? talapov_blote_magnetization(β) : get(vb, β, NaN)
-    title = "$model, $pepo, (χenv, χpeps, D_CE) = ($(dims[1]), $(dims[2]), $D)"
+    title = "$model, $pepo, :$projectors, (χenv, χpeps, D_CE) = ($(dims[1]), $(dims[2]), $D)"
     p1 = plot(; title, xlabel = "β", ylabel = "order parameter", legend = :outerright, legendfontsize = 6)
     p2 = plot(; title = "Error", xlabel = "β", ylabel = "order parameter - reference", legend = false)
     ps = sort(unique(parse(Float64, r.P) for r in scan))
@@ -257,8 +264,8 @@ function exponent_figure(model, D, pepo, rows)
         small = d == dims
         style = small ? (; marker = :circle, markersize = 3) : (; marker = :utriangle, markersize = 4, markercolor = :white, markerstrokecolor = color, linestyle = :dot)
         for (p, f) in ((p1, order), (p2, r -> order(r) - ref(r.beta)))
-            isempty(ok) || plot!(p, [r.beta for r in ok], f.(ok); color, style..., label = "P = $(P_label(P))" * (small ? "" : ", ($(d[1]), $(d[2]))"))
-            isempty(bad) || scatter!(p, [r.beta for r in bad], f.(bad); color, marker = :xcross, markersize = 4, label = isempty(ok) ? "P = $(P_label(P)) (not converged)" : "")
+            isempty(ok) || plot!(p, [r.beta for r in ok], f.(ok); color, style..., label = "P = $(P_label(P))" * (c[1].class ? ", class" : "") * (small ? "" : ", ($(d[1]), $(d[2]))"))
+            isempty(bad) || scatter!(p, [r.beta for r in bad], f.(bad); color, marker = :xcross, markersize = 4, label = isempty(ok) ? "P = $(P_label(P))$(c[1].class ? ", class" : "") (not converged)" : "")
         end
         small && 0 < P < Inf && foreach(r -> push!(get!(points, r.beta, Tuple{Float64, Float64}[]), (P, order(r))), ok)
     end
@@ -276,7 +283,7 @@ function exponent_figure(model, D, pepo, rows)
     plot!(p1; ylims = lims([o for β in βs if β <= β_max for (_, o) in points[β]]))
     plot!(p2; ylims = lims(filter(isfinite, [o - ref(β) for β in βs for (_, o) in points[β]])))
     fig = panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.56, 0.44]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, joinpath(model_data_dir("checks/check_ctmrg3d_exponent", model), "exponent_D$(D)_$pepo.png")))"
+    @info "wrote $(save_figure(fig, joinpath(model_data_dir("checks/check_ctmrg3d_exponent", model), "exponent_$(projectors == "svd" ? "" : projectors * "_")D$(D)_$pepo.png")))"
     table = map(βs) do β
         pts = sort(points[β])
         (; β, t = β / m.beta_c, pts, ref = ref(β), bp = get(bp, β, NaN), P = β > m.beta_c && isfinite(ref(β)) ? best_P(first.(pts), last.(pts), ref(β)) : nothing)
@@ -294,6 +301,10 @@ function plot_exponent()
         for (D, pepo) in sort(unique((r.D_CE, r.pepo) for r in rows))
             scan = exponent_figure(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows))
             scan === nothing || push!(scans, scan)
+        end
+        rows = read_exponent(model, "oblique")
+        for (D, pepo) in sort(unique((r.D_CE, r.pepo) for r in rows))
+            exponent_figure(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows); projectors = "oblique")
         end
     end
     # the best P of g = 0 as a function of β/βc
