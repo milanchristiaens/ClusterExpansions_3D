@@ -10,12 +10,12 @@ PART=${PART:-}                                    # pilot or methods
 MODEL=${MODEL:-tfim_g4.5}
 D_CE=${D_CE:-3}
 D_EVOLVE=${D_EVOLVE:-6}                           # that of the model in models.jl
-METHODS=${METHODS:-"step once uniform octant"}    # at every Δβ of DBETAS
-METHODS_ONE=${METHODS_ONE:-"double"}              # only at the Δβ of the model
-REFERENCE=${REFERENCE:-true}                      # false: without the evolved PEPO and the cut vbpeps
+METHODS=${METHODS-"local local_bp bp_t bp_beta"}   # at every Δβ of DBETAS
+METHODS_ONE=${METHODS_ONE-""}                     # only at the Δβ of the model; empty: none
+REFERENCE=${REFERENCE:-false}                     # true: also the evolved PEPO and the cut vbpeps
 DBETA=${DBETA:-0.005}                             # the Δβ of the model in models.jl
-DBETAS=${DBETAS:-"0.0025 0.01"}                   # the other Δβ
-BETAS=${BETAS:-0.34_0.4_0.45_0.55}
+DBETAS=${DBETAS-""}                               # the other Δβ; empty: none
+BETAS=${BETAS:-0.4_0.55_0.75}
 BETAS_DBETA=${BETAS_DBETA:-0.4_0.55}              # the β of the other Δβ
 BETA_PILOT=${BETA_PILOT:-0.4}
 DIMS=${DIMS:-$([ "$PART" = pilot ] && echo "18_3 18_4" || true)}   # chienv_chipeps: several for the pilot, one for the methods
@@ -50,8 +50,8 @@ vbpeps() {
 
 case $PART in
     pilot)
-        p=$(pepos step "$D_EVOLVE" "$DBETA" "$BETAS" "$AFTER")
-        for d in $DIMS; do vbpeps step "$D_EVOLVE" "$DBETA" "$BETA_PILOT" "$d" "$p" CE_XI=true; done ;;
+        p=$(pepos local "$D_EVOLVE" "$DBETA" "$BETAS" "$AFTER")
+        for d in $DIMS; do vbpeps local "$D_EVOLVE" "$DBETA" "$BETA_PILOT" "$d" "$p" CE_XI=true; done ;;
     methods)
         [ "$(wc -w <<< "$DIMS")" = 1 ] || { echo 'Give the DIMS that we choose from the pilot, for example DIMS=18_3'; exit 1; }
         for a in $METHODS $METHODS_ONE; do
@@ -63,8 +63,8 @@ case $PART in
             done
         done
         if [ "$REFERENCE" = true ]; then
-            p=$(pepos step "$D_EVOLVE" "$DBETA" "$BETAS" "$AFTER")
-            vbpeps step "$D_EVOLVE" "$DBETA" "$BETAS" "$DIMS" "$p" CE_XI=true
+            p=$(pepos local "$D_EVOLVE" "$DBETA" "$BETAS" "$AFTER")
+            vbpeps local "$D_EVOLVE" "$DBETA" "$BETAS" "$DIMS" "$p" CE_XI=true
             p=$(pepos vbpeps "$D_CE" "$DBETA" "$BETAS" "$JOB" "$DIMS")
             vbpeps vbpeps "$D_CE" "$DBETA" "$BETAS" "$DIMS" "$p"
         fi ;;

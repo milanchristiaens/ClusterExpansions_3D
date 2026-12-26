@@ -61,34 +61,53 @@ function double_pepo(m, β, layer, D; dbeta = m.dbeta)
     return R
 end
 
-# the truncation of one time step of the methods step and steptrace (nothing for the others)
-step_alg(m, method, D) = method == "step" ? NoEnvTruncation(truncrank(D)) :
+# the truncation of one time step of the methods local and steptrace (nothing for the others)
+step_alg(m, method, D) = method == "local" ? NoEnvTruncation(truncrank(D)) :
                          base_method(method) == "steptrace" ? BPEnvTruncation(D; Dmid = max(m.D_evolve, D), weight = trace_weight(method)) : nothing
 
-# The single cut to D of the methods once, trace, uniform and octant
+# The methods bp_t and bp_beta cut with an environment at every time step, back to D_evolve, and once more to D_CE at the end (the cut of octant). bp_t uses the environment at the current
+# temperature, bp_beta that at the final β.
+# The layer of one time step first goes to its STEP_LAYER_D largest directions (the others are of higher order in Δβ), so that the exact product with O stays small.
+const STEP_LAYER_D = 2
+function step_env_pepos(m, method, betas, layer; evolve_s, cut_s)
+    m.kind === :ising && !is_layered(m) || error("the method $method is only for the tfim models with cube symmetry, not $(m.name)")
+    small = Dict{Float64, Any}()
+    small_layer(dβ) = dβ == 0 ? layer(dβ) : get!(() -> first(approximate_state((layer(dβ), layer(0.0)), NoEnvTruncation(truncrank(STEP_LAYER_D)); rot_invariance = true)), small, dβ)
+    D, flip = max(m.D_evolve, m.D_CE), flip_operator(m)
+    Os = method == "bp_t" ? evolve_pepos(m, betas, small_layer, BPEnvTruncation(D; Dmid = 0, weight = UNIFORM_WEIGHT, flip); seconds = evolve_s) :
+         evolve_final(small_layer, betas, m.dbeta, FinalEnvTruncation(D; weight = UNIFORM_WEIGHT, flip); seconds = evolve_s)
+    return map(Os) do O
+        t0 = time()
+        Ocut = cut_pepo(m, O, "octant", m.D_CE, nothing)
+        push!(cut_s, time() - t0)
+        Ocut
+    end
+end
+
+# The single cut to D of the methods once, trace, local_bp and octant
 function cut_pepo(m, O, method, D, one_layer)
     rot_invariance = model_rot_invariance(m)
     method == "once" && return first(approximate_state((O, one_layer), NoEnvTruncation(truncrank(D)); rot_invariance))
     if method == "octant"
-        model_has_octant(m) || error("the method octant needs a real PEPO with cube symmetry, not $(m.name): use uniform")
+        model_has_octant(m) || error("the method octant needs a real PEPO with cube symmetry, not $(m.name): use local_bp")
         return first(truncate_octant(O, OctantEnvTruncation(D; flip = flip_operator(m))))
     end
-    base_method(method) in ("trace", "uniform") || error("unknown method $method: use one of $(join(PEPO_METHODS, ", "))")
-    flip = base_method(method) == "uniform" ? flip_operator(m) : nothing
+    base_method(method) in ("trace", "local_bp") || error("unknown method $method: use one of $(join(PEPO_METHODS, ", "))")
+    flip = base_method(method) == "local_bp" ? flip_operator(m) : nothing
     return first(truncate_bp(O, BPEnvTruncation(D; weight = trace_weight(method), flip); rot_invariance))
 end
 
-# The cut of the method vbpeps, from the results of submit_check_imaginary_time_evolution_vbpeps.sh: the PEPO evolved at D_evolve (the file of step at D_CE = D_evolve) and the boundary PEPS of its vbPEPS run
+# The cut of the method vbpeps, from the results of submit_check_imaginary_time_evolution_vbpeps.sh: the PEPO evolved at D_evolve (the file of local at D_CE = D_evolve) and the boundary PEPS of its vbPEPS run
 # at (χenv, χpeps) = CE_DIMS. directions.csv gets the weight of the density matrix of one site of the boundary PEPS outside the D_CE directions of each cut.
 const VBPEPS_CHECK = joinpath(@__DIR__, "..", "..", "data", "checks", "check_imaginary_time_evolution_vbpeps")
 function cut_vbpeps(m, β; evolve_s = Float64[], cut_s = Float64[])
     model_has_octant(m) || error("the method vbpeps needs a real PEPO with cube symmetry, not $(m.name)")
     dims, D = get(ENV, "CE_DIMS", ""), m.D_CE
     isempty(dims) && error("the method vbpeps needs CE_DIMS, the chienv_chipeps of the vbPEPS run on the evolved PEPO")
-    f = JLD2.load(joinpath(PEPO_DIR, m.name, "D$(m.D_evolve)_step_dbeta$(m.dbeta).jld2"))
+    f = JLD2.load(joinpath(PEPO_DIR, m.name, "D$(m.D_evolve)_local_dbeta$(m.dbeta).jld2"))
     O = unpack_tensor(f["pepo3d"][pepo_index(f, β)])
     name = "$(m.name)_D$(m.D_evolve)_$(dims)_beta$β.jld2"
-    states = [p for run in sort(readdir(joinpath(VBPEPS_CHECK, m.name); join = true)) for p in (joinpath(run, "states", name),) if isfile(p) && JLD2.load(p, "pepo") == "step_dbeta$(m.dbeta)"]
+    states = [p for run in sort(readdir(joinpath(VBPEPS_CHECK, m.name); join = true)) for p in (joinpath(run, "states", name),) if isfile(p) && JLD2.load(p, "pepo") == "local_dbeta$(m.dbeta)"]
     isempty(states) && error("no vbPEPS state $name for Δβ $(m.dbeta) in $(joinpath(VBPEPS_CHECK, m.name)): run the reference first")
     ψ, t0 = JLD2.load(last(states), "psi"), time()
     Ocut, disc, ρ = truncate_boundary(O, ψ, D; flip = flip_operator(m))
@@ -98,7 +117,7 @@ function cut_vbpeps(m, β; evolve_s = Float64[], cut_s = Float64[])
     x = convert(Array, O)
     Gs, = ClusterExpansions._bp_uniform_grams(x / norm(x), BPEnvTruncation(D; weight = UNIFORM_WEIGHT, flip = flip_operator(m)); rot = true)
     P_uniform, P_octant = first(ClusterExpansions._bp_projector(transpose(Gs[1]), D)), first(ClusterExpansions.octant_projector(O, OctantEnvTruncation(D; flip = flip_operator(m))))
-    lost = (; vbpeps = disc, octant = outside(P_octant), uniform = outside(P_uniform))
+    lost = (; vbpeps = disc, octant = outside(P_octant), local_bp = outside(P_uniform))
     @info "cut_vbpeps $(m.name) β = $β with $(last(states)): weight outside the $D directions $lost"
     path = joinpath(VBPEPS_CHECK, m.name, "directions.csv")
     isfile(path) || write(path, "dims,dbeta,D_CE,beta,method,weight_outside\n")
@@ -107,12 +126,13 @@ function cut_vbpeps(m, β; evolve_s = Float64[], cut_s = Float64[])
 end
 
 # The CE PEPOs of the model at betas with one of PEPO_METHODS. evolve_s and cut_s get the time of every β: the evolution from β = 0 (without making the layer of one time step) and the cut to D_CE
-function build_pepos(m; truncation = "step", betas = pepo_betas(m), layer = time_layers(m), evolve_s = Float64[], cut_s = Float64[])
+function build_pepos(m; truncation = "local", betas = pepo_betas(m), layer = time_layers(m), evolve_s = Float64[], cut_s = Float64[])
     timed(f, seconds) = (t0 = time(); O = f(); push!(seconds, time() - t0); O)
     truncation == "exact" && return Any[exact_ising_pepo(β; J = m.J) for β in betas]
     truncation == "vbpeps" && return Any[cut_vbpeps(m, β; evolve_s, cut_s) for β in betas]
     layer(m.dbeta)
     truncation == "double" && return Any[timed(() -> double_pepo(m, β, layer, m.D_CE), evolve_s) for β in betas]
+    truncation in ("bp_t", "bp_beta") && return step_env_pepos(m, truncation, betas, layer; evolve_s, cut_s)
     alg = step_alg(m, truncation, m.D_CE)
     alg === nothing || return evolve_pepos(m, betas, layer, alg; seconds = evolve_s)
     return Any[timed(() -> cut_pepo(m, O, truncation, m.D_CE, layer(0.0)), cut_s) for O in evolve_pepos(m, betas, layer, NoEnvTruncation(truncrank(max(m.D_evolve, m.D_CE))); seconds = evolve_s)]

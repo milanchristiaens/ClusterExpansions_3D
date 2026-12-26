@@ -19,10 +19,10 @@ const CHECK = "checks/check_imaginary_time_evolution"
 const OUT_DIR = joinpath(DATA_DIR, "checks", "check_imaginary_time_evolution")
 const HIDE_METHODS = String[]                          # methods we leave out of the figures
 const PLOT_DBETA = Dict{String, Float64}()             # Δβ of the figures against β, for example "tfim_g2" => 0.0025 (otherwise the dbeta of the model)
-const COLORS = Dict("step" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "uniform" => :deepskyblue, "octant" => :red3, "steptrace" => :limegreen, "double" => :gray40)
+const COLORS = Dict("local" => :royalblue, "once" => :darkorange, "trace" => :darkgreen, "local_bp" => :deepskyblue, "octant" => :red3, "steptrace" => :limegreen, "double" => :gray40)
 const WEIGHT_COLORS = [:gold3, :hotpink, :purple, :crimson, :saddlebrown]   # trace with another weight, in the order of the weights
-const MARKERS = Dict("step" => :circle, "once" => :rect, "trace" => :diamond, "uniform" => :star5, "octant" => :utriangle, "steptrace" => :hexagon, "double" => :xcross)
-const LABELS = Dict("step" => "Every step", "once" => "Once", "trace" => "BP Tr(O)", "uniform" => "BP Tr(O), uniform response", "octant" => "Octant environment", "steptrace" => "BP Tr(O), every step", "double" => "Doubling")
+const MARKERS = Dict("local" => :circle, "once" => :rect, "trace" => :diamond, "local_bp" => :star5, "octant" => :utriangle, "steptrace" => :hexagon, "double" => :xcross)
+const LABELS = Dict("local" => "Local", "once" => "Once", "trace" => "BP Tr(O)", "local_bp" => "Local + BP", "octant" => "Local + octant", "steptrace" => "BP Tr(O), every step", "double" => "Doubling")
 const FLOOR = 1.0e-7                                   # smaller errors are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
@@ -34,12 +34,12 @@ function read_rows(path)
 end
 num(r, k) = parse(Float64, r[k])
 err(r, k, ref) = max(abs(num(r, k) - num(r, ref)), FLOOR)
-method_label(a) = base_method(a) in ("trace", "uniform", "steptrace") ? "$(LABELS[base_method(a)]), w $(trace_weight(a))" : LABELS[a]
+method_label(a) = base_method(a) in ("trace", "local_bp", "steptrace") ? "$(LABELS[base_method(a)]), w $(trace_weight(a))" : LABELS[a]
 method_marker(a) = MARKERS[base_method(a)]
 # a colour per method, and for trace with another weight than TRACE_WEIGHT one per weight
 function method_color(a, methods)
-    (base_method(a) == a || base_method(a) == "uniform") && return COLORS[base_method(a)]
-    others = sort(filter(b -> base_method(b) != b && base_method(b) != "uniform", methods); by = trace_weight)
+    (base_method(a) == a || base_method(a) == "local_bp") && return COLORS[base_method(a)]
+    others = sort(filter(b -> base_method(b) != b && base_method(b) != "local_bp", methods); by = trace_weight)
     return WEIGHT_COLORS[mod1(findfirst(==(a), others), length(WEIGHT_COLORS))]
 end
 # the methods of a list of rows, in the order of PEPO_METHODS and then of the weight
@@ -102,7 +102,7 @@ function figure_all(model, rs, m, methods, Ds, dbeta)
         p = plot(; title = "$model, Δβ $dbeta, reference D $(reference(rs)[1][:D_CE])", xlabel = "β", ylabel = "|error|, $name", yscale = :log10, legend = k === :second ? :outerright : false, legendfontsize = 6)
         for (i, D) in enumerate(Ds), a in methods
             c = select(rs; method = a, D, dbeta)
-            isempty(c) || error_line!(p, c, k, ref; color = i, marker = method_marker(a), linestyle = a == "step" ? :solid : a == "double" ? :dot : :dash, label = "$(method_label(a)), D $D")
+            isempty(c) || error_line!(p, c, k, ref; color = i, marker = method_marker(a), linestyle = a == "local" ? :solid : a == "double" ? :dot : :dash, label = "$(method_label(a)), D $D")
         end
         vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = "βc")
     end

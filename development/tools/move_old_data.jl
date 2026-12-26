@@ -17,14 +17,14 @@ const NEW = Dict{String, Tuple{String, Vector{String}}}()
 add(path, header, line) = push!(get!(() -> (header, String[]), NEW, path)[2], line)
 add_result(dir, name; row...) = add(joinpath(dir, name), RESULTS_HEADER, join((replace(string(get(row, c, "")), ',' => ' ') for c in RESULTS_COLUMNS), ","))
 
-# tfim_g4.5_D3_once -> (tfim_g4.5, step or the method behind the name); ising_g0 is now tfim_g0
+# tfim_g4.5_D3_once -> (tfim_g4.5, local or the method behind the name); ising_g0 is now tfim_g0
 function split_model(name)
     name = replace(name, "ising_g0" => "tfim_g0")
     base = argmax(length, filter(k -> startswith(name, k), collect(keys(MODELS))))
     rest = replace(name[(length(base) + 1):end], r"^_D\d+" => "")
-    return base, isempty(rest) ? "step" : rest[2:end]
+    return base, isempty(rest) ? "local" : rest[2:end]
 end
-pepo_of(base, method) = base == "tfim_g0" && method == "step" ? "exact" : "$(method)_dbeta$(MODELS[base].dbeta)"
+pepo_of(base, method) = base == "tfim_g0" && method == "local" ? "exact" : "$(method)_dbeta$(MODELS[base].dbeta)"
 start_case(run, case) = occursin("warm", case) ? "warm" : endswith(case, "_k20") || run < "20261130" ? "k20" : occursin("guard", case) || occursin("guard", run) ? "cold_guard" : "cold"
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -48,7 +48,7 @@ function convert_ising(path, name, xi)
             target, case = isempty(extra) ? dir(occursin(r"_big_|^\d{8}_\d{4}$", run) ? "comparing_algorithms" : "scan_algorithms") : joinpath(dir("checks/check_ctmrg3d_init"), "warm_starts"), projectors * extra
         end
         x = get(xi, (run, r[:beta], r[:chi_peps], r[:chi_env]), Dict{Symbol, String}())
-        add_result(target, name; algorithm = r[:algorithm], run, case, pepo = occursin("_exactpepo", setting) ? "exact" : "step_dbeta0.0025", D_CE = r[:D_CE], chi_peps = r[:chi_peps], chi_env = r[:chi_env],
+        add_result(target, name; algorithm = r[:algorithm], run, case, pepo = occursin("_exactpepo", setting) ? "exact" : "local_dbeta0.0025", D_CE = r[:D_CE], chi_peps = r[:chi_peps], chi_env = r[:chi_env],
                    beta = r[:beta], obs1_name = "sz", obs1 = r[:m_re], obs2_name = "sx", f = r[:f], iterations = r[:iterations], converged = r[:converged], eps_last = r[:eps_last], timed_out = r[:timed_out],
                    allowed_s = r[:allowed_s], budget_s = r[:budget_s], time_s = r[:time_s], time_ctmrg_s = r[:time_ctmrg_s], time_contract_s = r[:time_contract_s], cores = vb ? "3" : r[:blas_threads], check = r[:check],
                    (k => get(x, k, "") for k in (:xi_psipsi, :delta_psipsi, :xi_psiOpsi, :delta_psiOpsi, :lambda_psipsi, :lambda_psiOpsi))...)
@@ -103,7 +103,7 @@ function copy_files()
     for f in here(joinpath(DATA_DIR, "pepos"))
         k = match(r"^model_3D_(.+)_D(\d+)_dbeta([0-9.]+?)(?:_([a-z].*))?\.jld2$", f)
         (k === nothing || k[1] == "ising_g0" || !haskey(MODELS, k[1]) || k[4] == "bp") && continue
-        push!(copies, joinpath(DATA_DIR, "pepos", f) => joinpath(DATA_DIR, "pepos", k[1], "D$(k[2])_$(something(k[4], "step"))_dbeta$(k[3]).jld2"))
+        push!(copies, joinpath(DATA_DIR, "pepos", f) => joinpath(DATA_DIR, "pepos", k[1], "D$(k[2])_$(something(k[4], "local"))_dbeta$(k[3]).jld2"))
     end
     # the timings of the runs and the final states of the vbPEPS
     for script in ("ising_model_3D_CE_CTMRG_compare", "ising_model_3D_CE_vbPEPS_compare"), run in here(joinpath(OLD, script)), f in here(joinpath(OLD, script, run))

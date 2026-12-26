@@ -1,6 +1,7 @@
 # Plots of submit_check_imaginary_time_evolution_vbpeps.sh: the order parameter and the second observable of the PEPOs of every method, all contracted with the vbPEPS at one (χenv, χpeps), against β and against Δβ.
 # The reference is QMC, so the difference contains the errors of the evolution, of the cut and of the vbPEPS. The PEPO evolved at D_evolve without a cut has all of them but that of the cut:
-# the third figure shows the difference with that PEPO, also for the free energy f. The fourth one shows the precision of a method against the time that it needs for the PEPO of one β.
+# the third figure shows the difference with that PEPO, also for the free energy f. The fourth one shows the precision of a method against the time that it needs for the PEPO of one β
+# (the evolution and the cuts, not the vbPEPS). The other two show the precision against D_CE, and that of every model.
 # A table goes to summary.csv and the terminal.
 
 ENV["GKSwstype"] = "nul"
@@ -17,16 +18,16 @@ include(joinpath(@__DIR__, "..", "..", "reference", "references.jl"))
 # ======================================================================================================================
 const CHECK = "checks/check_imaginary_time_evolution_vbpeps"
 const PLOT_DIMS = get(ENV, "CE_DIMS", "")              # chienv_chipeps of the figures; empty: the one with the most results
-const COLORS = Dict("evolved" => :black, "step" => :royalblue, "once" => :darkorange, "uniform" => :deepskyblue, "octant" => :red3, "vbpeps" => :purple, "double" => :gray40)
-const MARKERS = Dict("evolved" => :hexagon, "step" => :circle, "once" => :rect, "uniform" => :star5, "octant" => :utriangle, "vbpeps" => :diamond, "double" => :xcross)
-const LABELS = Dict("step" => "Every step", "once" => "Once", "uniform" => "BP, uniform response", "octant" => "Octant environment", "vbpeps" => "Boundary PEPS", "double" => "Doubling")
-const ORDER = ["evolved", "step", "once", "double", "uniform", "octant", "vbpeps"]
+const COLORS = Dict("evolved" => :black, "local" => :royalblue, "once" => :darkorange, "local_bp" => :deepskyblue, "octant" => :red3, "bp_t" => :seagreen, "bp_beta" => :deeppink, "vbpeps" => :purple, "double" => :gray40)
+const MARKERS = Dict("evolved" => :hexagon, "local" => :circle, "once" => :rect, "local_bp" => :star5, "octant" => :utriangle, "bp_t" => :pentagon, "bp_beta" => :star8, "vbpeps" => :diamond, "double" => :xcross)
+const LABELS = Dict("local" => "Local", "once" => "Once", "local_bp" => "Local + BP", "octant" => "Local + octant", "bp_t" => "BP(t)", "bp_beta" => "BP(β)", "vbpeps" => "Local + boundary PEPS", "double" => "Doubling")
+const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps"]
 const FLOOR = 1.0e-7                                   # smaller differences are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
 
-# the method and the Δβ of a row, from its column pepo; step at D_evolve is the evolution without a cut
-row_method(r, m) = r.D_CE == m.D_evolve ? "evolved" : String(first(split(r.pepo, "_dbeta")))
+# the method and the Δβ of a row, from its column pepo; local at D_evolve is the evolution without a cut
+row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
 method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, a, a)
 second_name(rs) = rs[1].obs2_name == "sx" ? "⟨σˣ⟩" : rs[1].obs2_name
@@ -63,6 +64,8 @@ function table_rows(model, m, ref)
     return (; dims = d, names = second_name(rs), rows = sort(t; by = r -> (findfirst(==(r.method), ORDER), r.D_CE, r.dbeta, r.beta)))
 end
 
+# the rows at the D_CE of the model, and those of the evolved PEPO
+main_rows(m, t) = (; t..., rows = filter(r -> r.method == "evolved" || r.D_CE == m.D_CE, t.rows))
 methods_of(rows) = filter(a -> any(r -> r.method == a, rows), ORDER)
 style(a) = (; color = COLORS[a], marker = MARKERS[a], markersize = 4, linestyle = a == "evolved" ? :dash : :solid)
 
@@ -144,7 +147,41 @@ function figure_time(model, m, t)
     return panel_figure(ps; layout = (1, length(ps)), size = (720 * length(ps), 480), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
 end
 
+# the difference with QMC against D_CE, for the methods and β with more than one D_CE
+function figure_dce(model, m, t)
+    rows = filter(r -> isapprox(r.dbeta, m.dbeta) && r.method != "evolved", t.rows)
+    several = filter(k -> length(unique(r.D_CE for r in rows if (r.method, r.beta) == k)) > 1, sort(unique((r.method, r.beta) for r in rows)))
+    isempty(several) && return nothing
+    ps = map(((:order, :qmc_order, order_label(m)), (:second, :qmc_second, t.names))) do (k, q, name)
+        p = plot(; title = "$model, Δβ $(m.dbeta)", xlabel = "D_CE", ylabel = "$name − QMC", xticks = sort(unique(r.D_CE for r in rows)), legend = k === :second ? :outerright : false, legendfontsize = 7)
+        hline!(p, [0.0]; color = :gray, linestyle = :dot, label = "QMC")
+        for (i, (a, β)) in enumerate(several)
+            c = sort(filter(r -> (r.method, r.beta) == (a, β) && isfinite(r[q]), rows); by = r -> r.D_CE)
+            isempty(c) || plot!(p, [r.D_CE for r in c], [r[k] - r[q] for r in c]; color = i, marker = MARKERS[a], label = "$(method_label(a, m)), β $β")
+        end
+        p
+    end
+    return panel_figure(ps; layout = grid(1, 2, widths = [0.42, 0.58]), size = (1200, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
+end
+
+# the rms difference with QMC of every method for every model, over the β that all its methods have. all: model => (settings, rows)
+function figure_models(all)
+    p = plot(; xlabel = "", ylabel = "rms difference with QMC", yscale = :log10, xticks = (eachindex(all), first.(all)), xlims = (0.5, length(all) + 0.5), legend = :outerright, legendfontsize = 7)
+    for a in filter(!=("evolved"), ORDER)
+        c = Tuple{Int, Float64}[]
+        for (i, (_, (m, t))) in enumerate(all)
+            rows = filter(r -> isapprox(r.dbeta, m.dbeta) && r.method != "evolved", t.rows)
+            βs = intersect([[r.beta for r in rows if r.method == b] for b in methods_of(rows)]...)
+            x = isempty(βs) ? nothing : precision(rows, a, m.dbeta, βs)
+            x === nothing || !isfinite(x.rms) || push!(c, (i, x.rms))
+        end
+        isempty(c) || plot!(p, first.(c), last.(c); style(a)..., markersize = 6, label = LABELS[a])
+    end
+    return plot!(p; size = (760, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
+end
+
 function main()
+    all = Pair{String, Any}[]
     for model in models_with_results(CHECK)
         m, dir = model_settings(model), model_data_dir(CHECK, model)
         ref = model_reference(m)
@@ -152,15 +189,17 @@ function main()
         t = table_rows(model, m, ref)
         t === nothing && continue
         println("\n$model, vbPEPS (χenv, χpeps) = ($(replace(t.dims, "_" => ", "))): $(order_label(m)) and $(t.names), minus QMC and minus the PEPO without a cut")
-        @printf("%-8s %-7s %-5s %9s %9s %9s %9s %9s %9s %9s %8s  %s\n", "method", "Δβ", "β", "order", "- QMC", "- no cut", "second", "- QMC", "- no cut", "f - no cut", "core h", "check")
+        @printf("%-8s %-4s %-7s %-5s %9s %9s %9s %9s %9s %9s %9s %8s  %s\n", "method", "D_CE", "Δβ", "β", "order", "- QMC", "- no cut", "second", "- QMC", "- no cut", "f - no cut", "core h", "check")
         open(joinpath(dir, "summary.csv"), "w") do io
             println(io, "method,dbeta,D_CE,beta,order,order_minus_qmc,order_minus_nocut,second,second_minus_qmc,second_minus_nocut,f,f_minus_nocut,build_s,core_h,converged")
             for r in t.rows
                 eo, es, h = r.order - r.qmc_order, r.second - r.qmc_second, r.time_s * r.cores / 3600
-                @printf("%-8s %-7g %-5g %9.5f %+9.5f %+9.5f %9.5f %+9.5f %+9.5f %+9.1e %8.2f  %s\n", r.method, r.dbeta, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.cut_f, h, first(split(r.check, ';')))
+                @printf("%-8s %-4d %-7g %-5g %9.5f %+9.5f %+9.5f %9.5f %+9.5f %+9.5f %+9.1e %8.2f  %s\n", r.method, r.D_CE, r.dbeta, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.cut_f, h, first(split(r.check, ';')))
                 println(io, join((r.method, r.dbeta, r.D_CE, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.f, r.cut_f, r.build_s, h, r.ok), ","))
             end
         end
+        every_D, t = t, main_rows(m, t)
+        push!(all, model => (m, t))
         println("rms difference with QMC of both observables and the mean time for the PEPO of one β:")
         for db in sort(unique(r.dbeta for r in t.rows)), a in methods_of(t.rows)
             βs = sort(unique(r.beta for r in t.rows if r.method == a && r.dbeta == db))
@@ -168,10 +207,11 @@ function main()
             x = precision(t.rows, a, db, βs)
             @printf("  Δβ %-7g %-8s rms %.1e (%d values, β %s), %.1f s\n", db, a, x.rms, x.n, join(βs, " "), x.build_s)
         end
-        for (name, fig) in (("", figure_methods(model, m, t)), ("_dbeta", figure_dbeta(model, m, t)), ("_cut", figure_cut(model, m, t)), ("_time", figure_time(model, m, t)))
+        for (name, fig) in (("", figure_methods(model, m, t)), ("_dbeta", figure_dbeta(model, m, t)), ("_cut", figure_cut(model, m, t)), ("_time", figure_time(model, m, t)), ("_dce", figure_dce(model, m, every_D)))
             fig === nothing || println("saved $(save_figure(fig, joinpath(dir, "time_evolution_vbpeps$name.png")))")
         end
     end
+    length(all) > 1 && println("saved $(save_figure(figure_models(all), joinpath(DATA_DIR, split(CHECK, '/')..., "time_evolution_vbpeps_models.png")))")
     return nothing
 end
 

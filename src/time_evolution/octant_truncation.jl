@@ -45,18 +45,30 @@ function octant_bond_matrix(O::AbstractTensorMap{T,S,0,6}, alg) where {T,S}
     return E / tr(E), length(ϵs), ϵs[end]
 end
 
-# The bond matrix averaged over the two signs of the order parameter: flip is the rotation of the physical legs that changes the sign, W the same change on a virtual leg
+# The bond matrix averaged over the two signs of the order parameter: flip is the rotation of the physical legs that changes the sign, W the same change on a virtual leg.
+# With the signs of _leg_signs (every direction is even or odd) this only removes the elements between even and odd directions.
 function _average_signs(E, O, flip)
     flip === nothing && return E
     x = convert(Array, O)
+    signs = _leg_signs(x, flip, _leg_classes(true))
+    signs === nothing || return [signs[1][a] == signs[1][b] ? E[a, b] : zero(E[a, b]) for a in axes(E, 1), b in axes(E, 2)]
     W, res = _leg_symmetry(x / norm(x), flip, _leg_classes(true))
     res > 0.1 && @warn "the flip is not a symmetry of the PEPO (relative difference $res)"
     return (E + W[1] * E * transpose(W[1])) / 2
 end
 
-# The D leading eigenvectors of a bond matrix (trace 1), and the weight of the others
+# The D leading eigenvectors of a bond matrix (trace 1), and the weight of the others. Blocks of E without elements between them (even and odd directions) are done one by one.
 function _leading_directions(E, D)
-    λ, V = eigen(Hermitian(E))
+    λ, V, todo = Float64[], zeros(size(E, 1), 0), collect(axes(E, 1))
+    while !isempty(todo)
+        block = [first(todo)]
+        while (more = filter(b -> !(b in block) && any(!iszero, E[block, b]), todo); !isempty(more))
+            append!(block, more)
+        end
+        dec, v = eigen(Hermitian(E[block, block])), zeros(size(E, 1), length(block))
+        v[block, :] = dec.vectors
+        λ, V, todo = vcat(λ, dec.values), hcat(V, v), setdiff(todo, block)
+    end
     order = sortperm(abs.(λ); rev = true)
     return V[:, order[1:D]], sum(abs, λ[order[D+1:end]])
 end

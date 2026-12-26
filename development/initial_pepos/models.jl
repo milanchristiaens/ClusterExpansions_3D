@@ -22,11 +22,11 @@
 # betas_high: two β deep in the ordered phase (about 1.5 and 2 times beta_c), to see whether BP and the other methods meet again at low temperature;
 # betas_near (optional): the β around βc for the extrapolation, otherwise those of near_betas; class: the universality class (EXPONENTS), for the extrapolation;
 # D_CE, D_evolve: cuts between two groups of equal singular values of the bond (a cut inside a group breaks the symmetry of the model): 1 + 2 + 2 + 3 + 2 for bh_a, bh_b and xy_h1.5,
-# 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. The method uniform can also cut inside a group
+# 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. The method local_bp can also cut inside a group
 # with one leading direction (D_CE = 3 of xxz_d2), but not inside the 1 + 3 of heis_af. bh_a and xy_h1.5: D_CE = 3, only there the traced O is real
 # exact = true (tfim_g0): the PEPO is exact at D_CE = 2 (no time steps, so any β); betas_pepo: more β in its PEPO file. With another D_CE (tfim_g0_D3) it is evolved as for the other models
 const MODELS = Dict(
-    "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "step", dbeta = 0.0025, beta_c = 0.2216546,
+    "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "local", dbeta = 0.0025, beta_c = 0.2216546,
                     betas = [0.21, 0.22, 0.221, 0.2217, 0.2222, 0.2225, 0.2235, 0.225, 0.23, 0.25], betas_high = [0.30, 0.35],
                     betas_near = [0.2212, 0.2214, 0.2215, 0.2216, 0.2217, 0.2218, 0.222, 0.2223, 0.2225, 0.223, 0.224, 0.225, 0.2275, 0.23],
                     betas_pepo = [0.15, 0.19, 0.195, 0.20, 0.205, 0.215, 0.2175, 0.2205, 0.2208, 0.24]),
@@ -54,9 +54,9 @@ const MODELS = Dict(
 const EXPONENTS = Dict(:ising => (0.326419, 0.629971), :xy => (0.3485, 0.67155), :heisenberg => (0.3689, 0.7112))
 
 # The PEPO of the long runs for a model at a given D_CE, chosen from the figures of plot_imaginary_time_evolution.jl: the truncation method (PEPO_METHODS below, trace with its weight) and Δβ.
-# A model and D_CE that are not in the table use the method of the model (otherwise "uniform") and its dbeta.
+# A model and D_CE that are not in the table use the method of the model (otherwise "local_bp") and its dbeta.
 const PEPO_CHOICE = Dict{Tuple{String, Int}, @NamedTuple{method::String, dbeta::Float64}}(
-    # ("tfim_g4.5", 5) => (; method = "step", dbeta = 0.005),
+    # ("tfim_g4.5", 5) => (; method = "local", dbeta = 0.005),
 )
 
 # CE_PEPO_DBETA: another Δβ than that of the table (also the runs that read the PEPO file need it)
@@ -68,7 +68,7 @@ function model_settings(name)
     haskey(MODELS, base) || error("unknown model $name: the models are $(join(sort(collect(keys(MODELS))), ", ")), with _D<D_CE> behind the name for another D_CE")
     m = MODELS[base]
     D_CE = base == name ? m.D_CE : parse(Int, match(r"_D(\d+)$", name)[1])
-    m = (; exact = false, method = "uniform", m..., D_CE, name = base)
+    m = (; exact = false, method = "local_bp", m..., D_CE, name = base)
     m = (; m..., exact = m.exact && D_CE == m.D_CE && D_CE == MODELS[base].D_CE)
     m = (; m..., get(PEPO_CHOICE, (base, D_CE), (;))...)
     return m.exact || isempty(PEPO_DBETA) ? m : (; m..., dbeta = parse(Float64, PEPO_DBETA))
@@ -95,20 +95,22 @@ end
 # The PEPO of a model: the way it is truncated, its name and its file
 # ----------------------------------------------------------------------------------------------------------------------
 # The ways to get ρ(β) with bond dimension D_CE. All but the first start from the evolution at the larger D_evolve with the local truncation (NoEnvTruncation) or from products of PEPOs.
-#   step:       local truncation to D_CE at every time step
+#   local:      local truncation to D_CE at every time step
 #   once:       evolution at D_evolve, one local truncation to D_CE at every β that we save
 #   trace:      as once, but the cut uses the BP environment of Tr(O) (truncate_bp), the network of the observables
-#   uniform:    as trace, but with the response to the same operator on all sites and both signs of the order parameter: also for the complex PEPOs of bh_a and xy_h1.5
-#   octant:     as uniform, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
+#   local_bp:   as trace, but with the response to the same operator on all sites and both signs of the order parameter: also for the complex PEPOs of bh_a and xy_h1.5
+#   octant:     as local_bp, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
+#   bp_t:       the BP cut of local_bp at every time step (to D_evolve), so with the environment at the current temperature t, and one octant cut to D_CE at the end; only for the tfim models with cube symmetry
+#   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β
 #   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for check_imaginary_time_evolution_vbpeps.jl
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
 #   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
-# trace, uniform and steptrace may have the weight of the response behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT or UNIFORM_WEIGHT)
-const PEPO_METHODS = ("step", "once", "trace", "uniform", "octant", "vbpeps", "steptrace", "double")
+# trace, local_bp and steptrace may have the weight of the response behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT or UNIFORM_WEIGHT)
+const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps", "steptrace", "double")
 const TRACE_WEIGHT = 0.1
 const UNIFORM_WEIGHT = 0.0001
-base_method(method) = replace(method, r"^(trace|uniform|steptrace)_w[0-9.]+$" => s"\1")
-trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? (method == "uniform" ? UNIFORM_WEIGHT : TRACE_WEIGHT) : parse(Float64, w[1]))
+base_method(method) = replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1")
+trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? (method == "local_bp" ? UNIFORM_WEIGHT : TRACE_WEIGHT) : parse(Float64, w[1]))
 # CE_PEPO_TRUNCATION: one method for all models instead of PEPO_CHOICE (also the runs that read the PEPO file need it)
 const PEPO_TRUNCATION = get(ENV, "CE_PEPO_TRUNCATION", "")
 base_method(PEPO_TRUNCATION) in ("", PEPO_METHODS...) || error("CE_PEPO_TRUNCATION = $PEPO_TRUNCATION: use one of $(join(PEPO_METHODS, ", "))")
@@ -145,7 +147,7 @@ model_observables(m) = m.kind === :ising ? [SpinOperators.σᶻ(Float64, Trivial
                        m.kind in (:xy, :xxz, :xy_field) ? [SpinOperators.S_z(Float64, Trivial), SpinOperators.S_x(Float64, Trivial)] :
                        [BosonOperators.n(Float64, Trivial; cutoff = m.cutoff),
                         (BosonOperators.b⁻(Float64, Trivial; cutoff = m.cutoff) + BosonOperators.b⁺(Float64, Trivial; cutoff = m.cutoff)) / 2]
-# a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the method uniform
+# a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the methods local_bp, octant, bp_t and bp_beta
 flip_operator(m) = m.kind === :xy_field ? ComplexF64[1 0; 0 -1] : m.kind === :bose_hubbard ? [n == k ? ComplexF64((-1)^n) : 0.0im for n in 0:m.cutoff, k in 0:m.cutoff] : Float64[0 1; 1 0]
 model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind in (:xy, :xxz, :xy_field) ? ("Sz", "Sx") : ("n", "b")
 
