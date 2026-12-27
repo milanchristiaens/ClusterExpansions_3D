@@ -56,7 +56,9 @@ const EXPONENTS = Dict(:ising => (0.326419, 0.629971), :xy => (0.3485, 0.67155),
 # The PEPO of the long runs for a model at a given D_CE, chosen from the figures of plot_imaginary_time_evolution.jl: the truncation method (PEPO_METHODS below, trace with its weight) and Δβ.
 # A model and D_CE that are not in the table use the method of the model (otherwise "local_bp") and its dbeta.
 const PEPO_CHOICE = Dict{Tuple{String, Int}, @NamedTuple{method::String, dbeta::Float64}}(
-    # ("tfim_g4.5", 5) => (; method = "local", dbeta = 0.005),
+    ("tfim_g2", 3)   => (; method = "bp_beta_plus", dbeta = 0.0025),
+    ("tfim_g3.5", 3) => (; method = "bp_beta_plus", dbeta = 0.0025),
+    ("tfim_g4.5", 3) => (; method = "bp_beta_plus", dbeta = 0.0025),
 )
 
 # CE_PEPO_DBETA: another Δβ than that of the table (also the runs that read the PEPO file need it)
@@ -73,6 +75,8 @@ function model_settings(name)
     m = (; m..., get(PEPO_CHOICE, (base, D_CE), (;))...)
     return m.exact || isempty(PEPO_DBETA) ? m : (; m..., dbeta = parse(Float64, PEPO_DBETA))
 end
+# the settings with the Δβ of MODELS, not that of PEPO_CHOICE: for the checks that compare the methods of the evolution
+evolution_settings(name) = (m = model_settings(name); (; m..., MODELS[m.name].dbeta))
 
 # ----------------------------------------------------------------------------------------------------------------------
 # The β lists

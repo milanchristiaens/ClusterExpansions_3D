@@ -180,11 +180,13 @@ function _second_evolution(O0, layer, n, run, alg)
     s1 = _final_signs(L, alg)
     O, s = O0 === nothing ? (nothing, [1.0]) : (convert(Array, O0), _final_signs(convert(Array, O0), alg))
     M, its, c = nothing, 0, zeros(2)
+    log_scale = 0.0                                   # of the norms that we divide by, so that the free energy stays right
     corrected = !isempty(alg.sources)
     # the partner of the last step: ρ(0), the identity
     ρ0 = reshape(Matrix(1.0I, size(L, 1), size(L, 1)) / sqrt(size(L, 1)), size(L, 1), size(L, 1), 1, 1, 1, 1, 1, 1)
     for k in 1:n
         x, s = O === nothing ? L : _stack_pepos(O, L), kron(s, s1)
+        log_scale += log(norm(x))
         x /= norm(x)
         N = size(x, 3)
         if N <= alg.D
@@ -217,9 +219,10 @@ function _second_evolution(O0, layer, n, run, alg)
         end
         k < n && (M = transpose(P) * M)
         s = _signs_after(P, s)
+        log_scale += log(norm(O))
         O /= norm(O)
     end
-    return O, its
+    return exp(log_scale) * O, its
 end
 
 # The PEPOs at all betas. layer(dβ) is the PEPO of one time step, of small bond dimension because every step takes the exact product with it. A β that is not a multiple of dbeta starts with the smaller step.

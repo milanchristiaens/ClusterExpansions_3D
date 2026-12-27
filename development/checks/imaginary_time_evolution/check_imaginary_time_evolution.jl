@@ -92,7 +92,7 @@ function record(row)
 end
 
 function run_model(name, run)
-    m = model_settings(name)
+    m = evolution_settings(name)
     dbetas = sort(round.(DBETA_FACTORS .* m.dbeta; digits = 6))
     βs = check_betas(m, dbetas)
     Ds = filter(<(m.D_evolve), DCES)

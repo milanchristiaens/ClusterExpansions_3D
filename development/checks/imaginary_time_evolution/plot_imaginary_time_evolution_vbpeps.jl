@@ -54,6 +54,7 @@ function table_rows(model, m, ref)
     qmc_second(β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), ref.second); i === nothing ? NaN : ref.second[i][2])
     value(x) = x === nothing ? NaN : x
     t = [(; method = row_method(r, m), dbeta = row_dbeta(r), r.D_CE, r.beta, order = order_parameter(m, r.obs1, r.obs2), second = r.obs2, r.f, qmc_order = value(ref.value(r.beta)), qmc_second = qmc_second(r.beta),
+            qmc_order_error = ref.error(r.beta), qmc_second_error = ref.second_error(r.beta),
             build_s = sum(pepo_seconds(m, r)), ok = r.converged === true && !occursin("failed", r.check), r.time_s, r.cores, r.check) for r in rs]
     # the difference with the evolved PEPO at the same Δβ
     t = map(t) do r
@@ -75,9 +76,11 @@ function figure_methods(model, m, t)
     rows = filter(r -> isapprox(r.dbeta, m.dbeta), t.rows)
     isempty(rows) && return nothing
     ps = Any[]
-    for (k, q, name) in ((:order, :qmc_order, order_label(m)), (:second, :qmc_second, t.names))
+    for (k, q, dq, name) in ((:order, :qmc_order, :qmc_order_error, order_label(m)), (:second, :qmc_second, :qmc_second_error, t.names))
         p = plot(; title = "$model, Δβ $(m.dbeta), vbPEPS ($(replace(t.dims, "_" => ",")))", xlabel = "β", ylabel = "$name − QMC", legend = k === :second ? :outerright : false, legendfontsize = 7)
         plot!(p, collect(extrema(r.beta for r in rows)), [0.0, 0.0]; color = :gray, linestyle = :dot, label = "QMC")
+        errors = unique((r.beta, r[dq]) for r in rows if isfinite(r[dq]))
+        isempty(errors) || scatter!(p, first.(errors), zeros(length(errors)); yerror = last.(errors), color = :black, markershape = :square, markersize = 3, label = "")
         for a in methods_of(rows)
             c = filter(r -> r.method == a && isfinite(r[q]), rows)
             isempty(c) || plot!(p, [r.beta for r in c], [r[k] - r[q] for r in c]; style(a)..., label = method_label(a, m))
@@ -95,9 +98,10 @@ function figure_dbeta(model, m, t)
     isempty(βs) && return nothing
     dbs = sort(unique(r.dbeta for r in t.rows))
     ps = Any[]
-    for (k, q, name) in ((:order, :qmc_order, order_label(m)), (:second, :qmc_second, t.names)), (j, β) in enumerate(βs)
+    for (k, q, dq, name) in ((:order, :qmc_order, :qmc_order_error, order_label(m)), (:second, :qmc_second, :qmc_second_error, t.names)), (j, β) in enumerate(βs)
         p = plot(; title = k === :order ? "$model, β $β" : "", xlabel = k === :order ? "" : "Δβ (the axis is Δβ²)", ylabel = j == 1 ? "$name − QMC" : "", xticks = ([0; dbs .^ 2], ["0"; [db^2 < 0.1 * maximum(dbs)^2 ? "" : string(db) for db in dbs]]), legend = k === :order && j == length(βs) ? :outerright : false, legendfontsize = 7)
-        plot!(p, [0.0, maximum(dbs)^2], [0.0, 0.0]; color = :gray, linestyle = :dot, label = "QMC")
+        δ = first(r[dq] for r in t.rows if r.beta == β)
+        plot!(p, [0.0, maximum(dbs)^2], [0.0, 0.0]; ribbon = isfinite(δ) ? δ : 0.0, fillalpha = 0.2, color = :gray, linestyle = :dot, label = "QMC and its error")
         for a in methods_of(t.rows)
             c = filter(r -> r.method == a && r.beta == β, t.rows)
             isempty(c) && continue
@@ -191,9 +195,9 @@ end
 function main()
     all = Pair{String, Any}[]
     for model in models_with_results(CHECK)
-        m, dir = model_settings(model), model_data_dir(CHECK, model)
+        m, dir = evolution_settings(model), model_data_dir(CHECK, model)
         ref = model_reference(m)
-        ref === nothing && (ref = (; value = β -> nothing, second = Tuple{Float64, Float64}[]))
+        ref === nothing && (ref = (; value = β -> nothing, second = Tuple{Float64, Float64}[], error = β -> NaN, second_error = β -> NaN))
         t = table_rows(model, m, ref)
         t === nothing && continue
         println("\n$model, vbPEPS (χenv, χpeps) = ($(replace(t.dims, "_" => ", "))): $(order_label(m)) and $(t.names), minus QMC and minus the PEPO without a cut")

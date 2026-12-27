@@ -174,7 +174,7 @@ function main()
     open(joinpath(OUT_DIR, "summary.csv"), "w") do io
         println(io, "model,contraction,D_CE,dbeta,method,score,rms_order,max_order,rms_second,points,failed")
         for model in models_with_results(CHECK)
-            m = model_settings(model)
+            m = evolution_settings(model)
             rs = newest(read_rows(joinpath(model_data_dir(CHECK, model), "results.csv")))
             methods = filter(a -> !(a in HIDE_METHODS), sorted_methods(rs))
             Ds = sort(unique(parse(Int, r[:D_CE]) for r in rs if !(r[:method] in ("reference", "evolved"))))
