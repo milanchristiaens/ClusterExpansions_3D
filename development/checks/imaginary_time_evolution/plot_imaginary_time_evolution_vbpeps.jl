@@ -32,7 +32,10 @@ default(; markerstrokewidth = 0.5)
 row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
 method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, a, a)
-second_name(rs) = rs[1].obs2_name == "sx" ? "⟨σˣ⟩" : rs[1].obs2_name
+# the second observable: obs2, but for bh_a and xy_h1.5 obs2 is the order parameter and obs1 the density or Sᶻ
+second_is_obs1(m) = m.kind in (:bose_hubbard, :xy_field)
+second_value(m, r) = second_is_obs1(m) ? r.obs1 : r.obs2
+second_name(m, rs) = (name = second_is_obs1(m) ? rs[1].obs1_name : rs[1].obs2_name; name == "sx" ? "⟨σˣ⟩" : name)
 
 # (evolve_s, cut_s) of a PEPO at β from the file that make_pepos.jl writes next to it; NaN if we do not have it
 function pepo_seconds(m, r)
@@ -53,7 +56,7 @@ function table_rows(model, m, ref)
     rs = newest_rows(r -> (row_method(r, m), row_dbeta(r), r.beta, r.D_CE), rs[dims .== d])
     qmc_second(β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), ref.second); i === nothing ? NaN : ref.second[i][2])
     value(x) = x === nothing ? NaN : x
-    t = [(; method = row_method(r, m), dbeta = row_dbeta(r), r.D_CE, r.beta, order = order_parameter(m, r.obs1, r.obs2), second = r.obs2, r.f, qmc_order = value(ref.value(r.beta)), qmc_second = qmc_second(r.beta),
+    t = [(; method = row_method(r, m), dbeta = row_dbeta(r), r.D_CE, r.beta, order = order_parameter(m, r.obs1, r.obs2), second = second_value(m, r), r.f, qmc_order = value(ref.value(r.beta)), qmc_second = qmc_second(r.beta),
             qmc_order_error = ref.error(r.beta), qmc_second_error = ref.second_error(r.beta),
             build_s = sum(pepo_seconds(m, r)), ok = r.converged === true && !occursin("failed", r.check), r.time_s, r.cores, r.check) for r in rs]
     # the difference with the evolved PEPO at the same Δβ
@@ -64,7 +67,7 @@ function table_rows(model, m, ref)
         r.method == "vbpeps" && (r = (; r..., build_s = r.build_s + (e === nothing ? NaN : t[e].time_s)))
         (; r..., cut_order = diff(:order), cut_second = diff(:second), cut_f = diff(:f))
     end
-    return (; dims = d, names = second_name(rs), rows = sort(t; by = r -> (findfirst(==(r.method), ORDER), r.D_CE, r.dbeta, r.beta)))
+    return (; dims = d, names = second_name(m, rs), rows = sort(t; by = r -> (findfirst(==(r.method), ORDER), r.D_CE, r.dbeta, r.beta)))
 end
 
 # the rows at the D_CE of the model, and those of the evolved PEPO
