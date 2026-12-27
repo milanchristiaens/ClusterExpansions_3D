@@ -37,6 +37,7 @@ const CROSS_GRAD_VBPEPS = 1.0e-4
 const XBREAK_SHARE = 0.2               # share of the x axis for the betas_high (beyond the break)
 const LEGEND_FONTSIZE = 7
 const DBETA_COLORS = [:darkgreen, :royalblue, :darkorange, :purple, :gray]      # of the vbPEPS at every Δβ, from small to large
+default(; markerstrokewidth = 0.3)
 # ======================================================================================================================
 
 # vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
@@ -186,6 +187,11 @@ function plot_dbeta(model, D, method, rows)
     ps = Any[(p1, order, zeros(length(βs)))]
     for (f, z, label) in ((order, zero_order, order_label(m)), (second, zero_second, second_label(m)))
         any(isfinite, z) || continue
+        if f === second
+            p = plot(; xlabel = "β", ylabel = label, legend = false)
+            ref === nothing || isempty(ref.second) || plot!(p, broken_line(X, first.(ref.second), last.(ref.second))...; color = :black, linewidth = 1.5, label = "")
+            push!(ps, (p, second, zeros(length(βs))))
+        end
         p = plot(; xlabel = "β", ylabel = "$label - $(zero_name[f] == "Δβ → 0" ? "(Δβ → 0)" : zero_name[f])", title = "Difference with $(zero_name[f])", legend = false)
         hline!(p, [0.0]; color = :black, linewidth = 1.5, label = "")
         known = findall(isfinite, zero_error[f])
@@ -197,7 +203,7 @@ function plot_dbeta(model, D, method, rows)
             c = filter(r -> pepo_dbeta(r) == db, rows)
             ys = [f(r) - z[findfirst(==(r.beta), βs)] for r in c]
             color = DBETA_COLORS[mod1(k, end)]
-            plot!(p, broken_line(X, [r.beta for r in c], ys)...; color, marker = :circle, markersize = 3, label = "Δβ = $db")
+            plot!(p, broken_line(X, [r.beta for r in c], ys)...; color, marker = :circle, markersize = 3, markerstrokewidth = 0, label = "Δβ = $db")
             bad = findall(crossed, c)
             isempty(bad) || scatter!(p, X.f.([r.beta for r in c[bad]]), ys[bad]; color, markershape = :xcross, markersize = 5, label = "")
         end
@@ -211,7 +217,7 @@ function plot_dbeta(model, D, method, rows)
         annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
     end
     panels = first.(ps)
-    println("saved ", save_figure(panel_figure(panels; layout = (1, length(panels)), size = (700 * length(panels), 520), margin = 5Plots.mm, left_margin = 12Plots.mm),
+    println("saved ", save_figure(panel_figure(panels; layout = (length(panels) ÷ 2, 2), size = (1400, 520 * (length(panels) ÷ 2)), margin = 5Plots.mm, left_margin = 12Plots.mm),
                                   joinpath(model_data_dir("comparing_algorithms", model), "vbpeps_dbeta_D$(D)_$method.png")))
     println("$model, D_CE $D, $method, VbPEPS $d, extrapolated from Δβ = $(join(dbs, ", ")). ratio: 1 when the error goes as Δβ²")
     @printf("%-8s %10s %9s %7s %10s %9s %10s %9s %7s %10s %9s\n", "β", "order", "error", "ratio", "- ref", "ref error", "second", "error", "ratio", "- ref", "ref error")
