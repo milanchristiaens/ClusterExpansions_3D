@@ -18,10 +18,10 @@ include(joinpath(@__DIR__, "..", "..", "reference", "references.jl"))
 # ======================================================================================================================
 const CHECK = "checks/check_imaginary_time_evolution_vbpeps"
 const PLOT_DIMS = get(ENV, "CE_DIMS", "")              # chienv_chipeps of the figures; empty: the one with the most results
-const COLORS = Dict("evolved" => :black, "local" => :royalblue, "once" => :darkorange, "local_bp" => :deepskyblue, "octant" => :red3, "bp_t" => :seagreen, "bp_beta" => :deeppink, "vbpeps" => :purple, "double" => :gray40)
-const MARKERS = Dict("evolved" => :hexagon, "local" => :circle, "once" => :rect, "local_bp" => :star5, "octant" => :utriangle, "bp_t" => :pentagon, "bp_beta" => :star8, "vbpeps" => :diamond, "double" => :xcross)
-const LABELS = Dict("local" => "Local", "once" => "Once", "local_bp" => "Local + BP", "octant" => "Local + octant", "bp_t" => "BP(t)", "bp_beta" => "BP(β)", "vbpeps" => "Local + boundary PEPS", "double" => "Doubling")
-const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps"]
+const COLORS = Dict("evolved" => :black, "local" => :royalblue, "once" => :darkorange, "local_bp" => :deepskyblue, "octant" => :red3, "bp_t" => :seagreen, "bp_beta" => :deeppink, "bp_beta_plus" => :darkviolet, "vbpeps" => :purple, "double" => :gray40)
+const MARKERS = Dict("evolved" => :hexagon, "local" => :circle, "once" => :rect, "local_bp" => :star5, "octant" => :utriangle, "bp_t" => :pentagon, "bp_beta" => :star8, "bp_beta_plus" => :star4, "vbpeps" => :diamond, "double" => :xcross)
+const LABELS = Dict("local" => "Local", "once" => "Once", "local_bp" => "Local + BP", "octant" => "Local + octant", "bp_t" => "BP(t)", "bp_beta" => "BP(β)", "bp_beta_plus" => "BP(β)+", "vbpeps" => "Local + boundary PEPS", "double" => "Doubling")
+const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t", "bp_beta", "bp_beta_plus", "vbpeps"]
 const FLOOR = 1.0e-7                                   # smaller differences are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
@@ -189,12 +189,12 @@ function main()
         t = table_rows(model, m, ref)
         t === nothing && continue
         println("\n$model, vbPEPS (χenv, χpeps) = ($(replace(t.dims, "_" => ", "))): $(order_label(m)) and $(t.names), minus QMC and minus the PEPO without a cut")
-        @printf("%-8s %-4s %-7s %-5s %9s %9s %9s %9s %9s %9s %9s %8s  %s\n", "method", "D_CE", "Δβ", "β", "order", "- QMC", "- no cut", "second", "- QMC", "- no cut", "f - no cut", "core h", "check")
+        @printf("%-12s %-4s %-7s %-5s %9s %9s %9s %9s %9s %9s %9s %8s  %s\n", "method", "D_CE", "Δβ", "β", "order", "- QMC", "- no cut", "second", "- QMC", "- no cut", "f - no cut", "core h", "check")
         open(joinpath(dir, "summary.csv"), "w") do io
             println(io, "method,dbeta,D_CE,beta,order,order_minus_qmc,order_minus_nocut,second,second_minus_qmc,second_minus_nocut,f,f_minus_nocut,build_s,core_h,converged")
             for r in t.rows
                 eo, es, h = r.order - r.qmc_order, r.second - r.qmc_second, r.time_s * r.cores / 3600
-                @printf("%-8s %-4d %-7g %-5g %9.5f %+9.5f %+9.5f %9.5f %+9.5f %+9.5f %+9.1e %8.2f  %s\n", r.method, r.D_CE, r.dbeta, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.cut_f, h, first(split(r.check, ';')))
+                @printf("%-12s %-4d %-7g %-5g %9.5f %+9.5f %+9.5f %9.5f %+9.5f %+9.5f %+9.1e %8.2f  %s\n", r.method, r.D_CE, r.dbeta, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.cut_f, h, first(split(r.check, ';')))
                 println(io, join((r.method, r.dbeta, r.D_CE, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.f, r.cut_f, r.build_s, h, r.ok), ","))
             end
         end
@@ -205,7 +205,7 @@ function main()
             βs = sort(unique(r.beta for r in t.rows if r.method == a && r.dbeta == db))
             isempty(βs) && continue
             x = precision(t.rows, a, db, βs)
-            @printf("  Δβ %-7g %-8s rms %.1e (%d values, β %s), %.1f s\n", db, a, x.rms, x.n, join(βs, " "), x.build_s)
+            @printf("  Δβ %-7g %-12s rms %.1e (%d values, β %s), %.1f s\n", db, a, x.rms, x.n, join(βs, " "), x.build_s)
         end
         for (name, fig) in (("", figure_methods(model, m, t)), ("_dbeta", figure_dbeta(model, m, t)), ("_cut", figure_cut(model, m, t)), ("_time", figure_time(model, m, t)), ("_dce", figure_dce(model, m, every_D)))
             fig === nothing || println("saved $(save_figure(fig, joinpath(dir, "time_evolution_vbpeps$name.png")))")

@@ -102,11 +102,12 @@ end
 #   octant:     as local_bp, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
 #   bp_t:       the BP cut of local_bp at every time step (to D_evolve), so with the environment at the current temperature t, and one octant cut to D_CE at the end; only for the tfim models with cube symmetry
 #   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β
+#   bp_beta_plus: as bp_beta, but with longer loops, corrections for the weight that the cuts throw away, and two layers of Δβ in every time step (so steps of 2Δβ)
 #   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for check_imaginary_time_evolution_vbpeps.jl
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
 #   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
 # trace, local_bp and steptrace may have the weight of the response behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT or UNIFORM_WEIGHT)
-const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps", "steptrace", "double")
+const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "bp_beta_plus", "vbpeps", "steptrace", "double")
 const TRACE_WEIGHT = 0.1
 const UNIFORM_WEIGHT = 0.0001
 base_method(method) = replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1")
@@ -115,6 +116,8 @@ trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? (met
 const PEPO_TRUNCATION = get(ENV, "CE_PEPO_TRUNCATION", "")
 base_method(PEPO_TRUNCATION) in ("", PEPO_METHODS...) || error("CE_PEPO_TRUNCATION = $PEPO_TRUNCATION: use one of $(join(PEPO_METHODS, ", "))")
 
+# the Δβ of one time step of the evolution
+step_dbeta(m) = pepo_truncation(m) == "bp_beta_plus" ? 2 * m.dbeta : m.dbeta
 pepo_truncation(m) = m.exact ? "exact" : isempty(PEPO_TRUNCATION) ? m.method : PEPO_TRUNCATION
 # The name of the PEPO in the file names and in the column pepo of the results, so that rows of different PEPOs are not mixed; D_CE has its own column
 pepo_name(m) = m.exact ? "exact" : "$(pepo_truncation(m))_dbeta$(m.dbeta)"
@@ -147,7 +150,7 @@ model_observables(m) = m.kind === :ising ? [SpinOperators.σᶻ(Float64, Trivial
                        m.kind in (:xy, :xxz, :xy_field) ? [SpinOperators.S_z(Float64, Trivial), SpinOperators.S_x(Float64, Trivial)] :
                        [BosonOperators.n(Float64, Trivial; cutoff = m.cutoff),
                         (BosonOperators.b⁻(Float64, Trivial; cutoff = m.cutoff) + BosonOperators.b⁺(Float64, Trivial; cutoff = m.cutoff)) / 2]
-# a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the methods local_bp, octant, bp_t and bp_beta
+# a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the methods local_bp, octant, bp_t, bp_beta and bp_beta_plus
 flip_operator(m) = m.kind === :xy_field ? ComplexF64[1 0; 0 -1] : m.kind === :bose_hubbard ? [n == k ? ComplexF64((-1)^n) : 0.0im for n in 0:m.cutoff, k in 0:m.cutoff] : Float64[0 1; 1 0]
 model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind in (:xy, :xxz, :xy_field) ? ("Sz", "Sx") : ("n", "b")
 
