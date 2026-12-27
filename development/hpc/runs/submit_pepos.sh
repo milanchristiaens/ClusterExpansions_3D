@@ -6,13 +6,15 @@ set -euo pipefail
 # ---------------- settings ----------------
 MODELS=${MODELS:-}
 TRUNCATION=${TRUNCATION:-}
+DBETAS=${DBETAS:-}                             # other Δβ besides that of the model, for the extrapolation of the vbPEPS, for example "0.0025 0.01"
 BETAS=${BETAS:-}
 # ------------------------------------------
 
 [ -n "$MODELS" ] || { echo 'Choose the models, for example MODELS="tfim_g0 tfim_g4.5_D3"'; exit 1; }
 ids=""
 for m in $MODELS; do
-    id=$(qsub -N "pepos_$m" -v "MODELS=$m${TRUNCATION:+,TRUNCATION=$TRUNCATION}${BETAS:+,BETAS=$BETAS}" development/hpc/runs/job_pepos.pbs)
+    dbs=""; [[ -n $DBETAS && $m != tfim_g0 ]] && dbs=",DBETAS=model_${DBETAS// /_}"
+    id=$(qsub -N "pepos_$m" -v "MODELS=$m${TRUNCATION:+,TRUNCATION=$TRUNCATION}${BETAS:+,BETAS=$BETAS}$dbs" development/hpc/runs/job_pepos.pbs)
     ids=${ids:+$ids:}${id%%.*}
 done
 echo "Submitted. Let the runs wait for these jobs with AFTER=$ids"

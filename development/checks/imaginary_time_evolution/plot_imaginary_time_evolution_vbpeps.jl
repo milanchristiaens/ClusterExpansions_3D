@@ -2,6 +2,7 @@
 # The reference is QMC, so the difference contains the errors of the evolution, of the cut and of the vbPEPS. The PEPO evolved at D_evolve without a cut has all of them but that of the cut:
 # the third figure shows the difference with that PEPO, also for the free energy f. The fourth one shows the precision of a method against the time that it needs for the PEPO of one β
 # (the evolution and the cuts, not the vbPEPS). The other two show the precision against D_CE, and that of every model.
+# With several Δβ the second figure and the table also give the values extrapolated to Δβ = 0.
 # A table goes to summary.csv and the terminal.
 
 ENV["GKSwstype"] = "nul"
@@ -10,6 +11,7 @@ using Plots
 using Printf
 include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
 include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "reference", "references.jl"))
 
@@ -87,17 +89,23 @@ function figure_methods(model, m, t)
     return panel_figure(ps; layout = grid(1, 2, widths = [0.42, 0.58]), size = (1200, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
 end
 
+# The difference with QMC against Δβ², so that the error of the time step is a straight line; the open marker at Δβ = 0 is the extrapolation (extrapolate_dbeta)
 function figure_dbeta(model, m, t)
     βs = filter(β -> length(unique(r.dbeta for r in t.rows if r.beta == β && r.method != "evolved")) > 1, sort(unique(r.beta for r in t.rows)))
     isempty(βs) && return nothing
     dbs = sort(unique(r.dbeta for r in t.rows))
     ps = Any[]
     for (k, q, name) in ((:order, :qmc_order, order_label(m)), (:second, :qmc_second, t.names)), (j, β) in enumerate(βs)
-        p = plot(; title = k === :order ? "$model, β $β" : "", xlabel = k === :order ? "" : "Δβ", ylabel = j == 1 ? "$name − QMC" : "", xscale = :log10, xticks = (dbs, string.(dbs)), legend = k === :order && j == length(βs) ? :outerright : false, legendfontsize = 7)
-        plot!(p, collect(extrema(dbs)), [0.0, 0.0]; color = :gray, linestyle = :dot, label = "QMC")
+        p = plot(; title = k === :order ? "$model, β $β" : "", xlabel = k === :order ? "" : "Δβ (the axis is Δβ²)", ylabel = j == 1 ? "$name − QMC" : "", xticks = ([0; dbs .^ 2], ["0"; [db^2 < 0.1 * maximum(dbs)^2 ? "" : string(db) for db in dbs]]), legend = k === :order && j == length(βs) ? :outerright : false, legendfontsize = 7)
+        plot!(p, [0.0, maximum(dbs)^2], [0.0, 0.0]; color = :gray, linestyle = :dot, label = "QMC")
         for a in methods_of(t.rows)
             c = filter(r -> r.method == a && r.beta == β, t.rows)
-            isempty(c) || plot!(p, [r.dbeta for r in c], [r[k] - r[q] for r in c]; style(a)..., label = method_label(a, m))
+            isempty(c) && continue
+            plot!(p, [r.dbeta^2 for r in c], [r[k] - r[q] for r in c]; style(a)..., label = method_label(a, m))
+            e = extrapolate_dbeta([r.dbeta for r in c], [r[k] for r in c])
+            isfinite(e.value) || continue
+            plot!(p, [0.0, c[1].dbeta^2], [e.value - c[1][q], c[1][k] - c[1][q]]; color = COLORS[a], linestyle = :dash, label = "")
+            scatter!(p, [0.0], [e.value - c[1][q]]; marker = MARKERS[a], markersize = 6, markercolor = :white, markerstrokecolor = COLORS[a], markerstrokewidth = 1.5, label = "")
         end
         push!(ps, p)
     end
@@ -206,6 +214,12 @@ function main()
             isempty(βs) && continue
             x = precision(t.rows, a, db, βs)
             @printf("  Δβ %-7g %-12s rms %.1e (%d values, β %s), %.1f s\n", db, a, x.rms, x.n, join(βs, " "), x.build_s)
+        end
+        println("extrapolated to Δβ = 0, minus QMC (ratio: 1 when the error goes as Δβ²):")
+        for a in methods_of(t.rows), β in sort(unique(r.beta for r in t.rows if r.method == a))
+            c = filter(r -> r.method == a && r.beta == β, t.rows)
+            e, f = extrapolate_dbeta([r.dbeta for r in c], [r.order for r in c]), extrapolate_dbeta([r.dbeta for r in c], [r.second for r in c])
+            isfinite(f.value) && @printf("  %-12s β %-5g order %.5f %+.5f (ratio %.2f), second %.5f %+.5f (ratio %.2f)\n", a, β, e.value, e.value - c[1].qmc_order, e.ratio, f.value, f.value - c[1].qmc_second, f.ratio)
         end
         for (name, fig) in (("", figure_methods(model, m, t)), ("_dbeta", figure_dbeta(model, m, t)), ("_cut", figure_cut(model, m, t)), ("_time", figure_time(model, m, t)), ("_dce", figure_dce(model, m, every_D)))
             fig === nothing || println("saved $(save_figure(fig, joinpath(dir, "time_evolution_vbpeps$name.png")))")

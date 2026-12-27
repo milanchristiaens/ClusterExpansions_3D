@@ -12,6 +12,7 @@ BUDGET_CORE_H=${BUDGET_CORE_H:-77}             # core hours per case: 64 for the
 CORES=${CORES:-4}
 WALLTIME=${WALLTIME:-30:00:00}
 TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not that of PEPO_CHOICE
+DBETAS=${DBETAS:-}                             # the vbPEPS also runs on the PEPOs with these other Δβ, for the extrapolation to Δβ = 0, for example "0.0025 0.01"
 EXTRA=${EXTRA:-}                               # more settings of the run scripts, for example "CE_INIT=random,CE_TRACE=100"
 AFTER=${AFTER:-}                               # job ids (separated by :) that these jobs wait for
 RUN=${RUN:-$(date +%Y%m%d_%H%M)}
@@ -36,10 +37,15 @@ for m in $MODELS; do
         d=${DIMS:-$(dims "$c" "$D")}
         cores=$CORES; [[ $D -ge 5 && $c != vbpeps_bp ]] && cores=$(( CORES > 5 ? CORES : 5 ))   # a CTMRG step at D_CE = 5 needs more memory
         job=ctmrg; [ "$c" = vbpeps_bp ] && job=vbpeps
-        qsub ${AFTER:+-W depend=afterok:$AFTER} -N "${m}_$c" -l nodes=1:ppn=$cores -l walltime=$WALLTIME \
-            -v "CE_TASK=comparing_algorithms,CE_MODEL=$m,CE_CASES=$c,CE_DIMS=$d,CE_BETAS=$BETAS,CE_RUN=$RUN,CE_CORES=$cores,CE_BUDGET_S=$(( BUDGET_CORE_H * 3600 / cores ))${TRUNCATION:+,CE_PEPO_TRUNCATION=$TRUNCATION}${EXTRA:+,$EXTRA}" \
-            development/hpc/runs/job_$job.pbs
-        n=$((n + 1))
+        dbs=model; [[ $c == vbpeps_bp && $m != tfim_g0 ]] && dbs="model $DBETAS"
+        for db in $dbs; do
+            name=${m}_$c; dbeta=""
+            [ "$db" = model ] || { name=${name}_$db; dbeta=",CE_PEPO_DBETA=$db"; }
+            qsub ${AFTER:+-W depend=afterok:$AFTER} -N "$name" -l nodes=1:ppn=$cores -l walltime=$WALLTIME \
+                -v "CE_TASK=comparing_algorithms,CE_MODEL=$m,CE_CASES=$c,CE_DIMS=$d,CE_BETAS=$BETAS,CE_RUN=$RUN,CE_CORES=$cores,CE_BUDGET_S=$(( BUDGET_CORE_H * 3600 / cores ))${TRUNCATION:+,CE_PEPO_TRUNCATION=$TRUNCATION}$dbeta${EXTRA:+,$EXTRA}" \
+                development/hpc/runs/job_$job.pbs
+            n=$((n + 1))
+        done
     done
 done
 echo "Submitted $n jobs of run $RUN, at most $(( n * BUDGET_CORE_H )) core hours and the compilation. Follow with: squeue --me"

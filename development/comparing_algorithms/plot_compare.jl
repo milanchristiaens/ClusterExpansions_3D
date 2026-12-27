@@ -1,5 +1,6 @@
 # Figures of the comparison of the algorithms (run_ctmrg.jl, run_vbpeps.jl): per model and PEPO the order parameter against β, the difference with the reference and the second observable, one curve per case.
 # A case is drawn at the dims of its newest run, with the newest row per β; the figure is data/comparing_algorithms/<model>/compare_D<D_CE>_<pepo>.
+# When the vbPEPS ran on PEPOs with several Δβ, it also gets its own figure vbpeps_dbeta_D<D_CE>_<method>: the vbPEPS at every Δβ and the extrapolation to Δβ = 0, without the other algorithms.
 # The x axis is compressed above the β near the transition (marked with //): the betas_high get XBREAK_SHARE of its width.
 
 ENV["GKSwstype"] = "nul"
@@ -8,6 +9,7 @@ using ClusterExpansions: bethe_ising_magnetization
 using LinearAlgebra, Plots, Printf
 include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
@@ -33,6 +35,7 @@ const CROSS_EPS_CTMRG = 1.0e-5
 const CROSS_GRAD_VBPEPS = 1.0e-4
 const XBREAK_SHARE = 0.2               # share of the x axis for the betas_high (beyond the break)
 const LEGEND_FONTSIZE = 7
+const DBETA_COLORS = [:darkgreen, :royalblue, :darkorange, :purple, :gray]      # of the vbPEPS at every Δβ, from small to large
 # ======================================================================================================================
 
 # vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
@@ -151,12 +154,88 @@ function plot_group(model, D, pepo, rows)
     return nothing
 end
 
+# ----------------------------------------------------------------------------------------------------------------------
+# The vbPEPS alone, at every Δβ and extrapolated to Δβ = 0
+# ----------------------------------------------------------------------------------------------------------------------
+pepo_method(r) = String(first(split(r.pepo, "_dbeta")))
+pepo_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
+
+function plot_dbeta(model, D, method, rows)
+    m = model_settings("$(model)_D$D")
+    # the (χenv, χpeps) that we have at the most Δβ
+    count_dbeta(d) = length(unique(r.pepo for r in rows if dims(r) == d))
+    d = argmax(d -> (count_dbeta(d), count(r -> dims(r) == d, rows)), unique(dims.(rows)))
+    count_dbeta(d) > 1 || return nothing
+    rows = sort(newest_rows(r -> (r.pepo, round(r.beta; digits = 8)), filter(r -> dims(r) == d, rows)); by = r -> (pepo_dbeta(r), r.beta))
+    dbs, βs = sort(unique(pepo_dbeta.(rows))), sort(unique(r.beta for r in rows))
+    ref, X = model_reference(m), x_axis(m, βs)
+    order(r) = order_parameter(m, r.obs1, r.obs2)
+    second(r) = m.kind in (:ising, :bose_hubbard, :xy_field) ? second_value(m, r) : NaN          # an angle has no extrapolation
+    at(β) = filter(r -> r.beta == β, rows)
+    extrapolated(f) = [extrapolate_dbeta(pepo_dbeta.(at(β)), f.(at(β))) for β in βs]
+    limit = Dict(order => extrapolated(order), second => extrapolated(second))
+    # what we subtract: the reference, or without one the extrapolated value
+    ref_second(β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), ref.second); i === nothing ? NaN : ref.second[i][2])
+    zero_order = ref === nothing ? [e.value for e in limit[order]] : [something(ref.value(β), NaN) for β in βs]
+    zero_second = ref === nothing || isempty(ref.second) ? [e.value for e in limit[second]] : ref_second.(βs)
+    zero_name = Dict(order => ref === nothing ? "Δβ → 0" : ref.label, second => ref === nothing || isempty(ref.second) ? "Δβ → 0" : ref.label)
+    p1 = plot(; xlabel = "β", ylabel = order_label(m), title = "$model, D_CE = $D, $method, VbPEPS ($(d[1]), $(d[2]))", legend = :bottomright)
+    ref === nothing || plot!(p1, broken_line(X, reference_line(m, ref, βs[1], βs[end])...)...; color = :black, linewidth = 1.5, label = ref.label)
+    ps = Any[(p1, order, zeros(length(βs)))]
+    for (f, z, label) in ((order, zero_order, order_label(m)), (second, zero_second, second_label(m)))
+        any(isfinite, z) || continue
+        p = plot(; xlabel = "β", ylabel = "$label - $(zero_name[f] == "Δβ → 0" ? "(Δβ → 0)" : zero_name[f])", title = "Difference with $(zero_name[f])", legend = false)
+        hline!(p, [0.0]; color = :black, linewidth = 1.5, label = "")
+        push!(ps, (p, f, z))
+    end
+    for (p, f, z) in ps
+        for (k, db) in enumerate(dbs)
+            c = filter(r -> pepo_dbeta(r) == db, rows)
+            ys = [f(r) - z[findfirst(==(r.beta), βs)] for r in c]
+            color = DBETA_COLORS[mod1(k, end)]
+            plot!(p, broken_line(X, [r.beta for r in c], ys)...; color, marker = :circle, markersize = 3, label = "Δβ = $db")
+            bad = findall(crossed, c)
+            isempty(bad) || scatter!(p, X.f.([r.beta for r in c[bad]]), ys[bad]; color, markershape = :xcross, markersize = 5, label = "")
+        end
+        e = limit[f]
+        have = findall(x -> isfinite(x.value), e)
+        isempty(have) || scatter!(p, X.f.(βs[have]), [e[i].value - z[i] for i in have]; yerror = [isfinite(e[i].error) ? e[i].error : 0.0 for i in have], color = :crimson, markershape = :diamond, markersize = 5, label = "Δβ → 0")
+        plot!(p; xticks = X.ticks, xlims = X.lims, legendfontsize = LEGEND_FONTSIZE)
+        vline!(p, [X.f(m.beta_c)]; color = :gray, linestyle = :dot, label = p === p1 ? "βc" : "")
+        X.xbreak === nothing && continue
+        vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
+        annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
+    end
+    panels = first.(ps)
+    println("saved ", save_figure(panel_figure(panels; layout = (1, length(panels)), size = (700 * length(panels), 520), margin = 5Plots.mm, left_margin = 12Plots.mm),
+                                  joinpath(model_data_dir("comparing_algorithms", model), "vbpeps_dbeta_D$(D)_$method.png")))
+    println("$model, D_CE $D, $method, VbPEPS $d, extrapolated from Δβ = $(join(dbs, ", ")). ratio: 1 when the error goes as Δβ²")
+    @printf("%-8s %10s %9s %7s %10s %10s %9s %7s %10s\n", "β", "order", "error", "ratio", "- ref", "second", "error", "ratio", "- ref")
+    for (i, β) in enumerate(βs)
+        a, b = limit[order][i], limit[second][i]
+        diff(f, z) = zero_name[f] == "Δβ → 0" ? NaN : limit[f][i].value - z[i]
+        @printf("%-8g %10.5f %9.1e %7.2f %+10.5f %10.5f %9.1e %7.2f %+10.5f\n", β, a.value, a.error, a.ratio, diff(order, zero_order), b.value, b.error, b.ratio, diff(second, zero_second))
+    end
+    return nothing
+end
+
 function main()
     models = isempty(PLOT_MODELS) ? models_with_results("comparing_algorithms") : PLOT_MODELS
     isempty(models) && println("no results in $(joinpath(DATA_DIR, "comparing_algorithms"))")
     for model in models
         rows = filter(r -> isfinite(r.obs1), read_results("comparing_algorithms", model))
+        is_vbpeps(r) = r.case == "vbpeps_bp" && occursin("_dbeta", r.pepo)
+        for (D, method) in sort(unique((r.D_CE, pepo_method(r)) for r in rows if is_vbpeps(r)))
+            try
+                plot_dbeta(model, D, method, filter(r -> is_vbpeps(r) && r.D_CE == D && pepo_method(r) == method, rows))
+            catch err
+                @error "$model, D_CE $D, $method: no figure of the Δβ" exception = (err, catch_backtrace())
+            end
+        end
         for (D, pepo) in sort(unique((r.D_CE, r.pepo) for r in rows))
+            # the other Δβ, with only the vbPEPS, are in the figure above
+            others(r) = r.D_CE == D && r.algorithm != "vbPEPS"
+            any(r -> others(r) && r.pepo == pepo, rows) || !any(r -> others(r) && pepo_method(r) == String(first(split(pepo, "_dbeta"))), rows) || continue
             try
                 plot_group(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows))
             catch err
