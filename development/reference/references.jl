@@ -9,8 +9,14 @@ const QMC_L_MIN = 16
 # closer to βc than the margin the smallest L grows as the correlation length, |β - βc|^-ν
 qmc_l_min(m, s, β) = QMC_L_MIN * max(1.0, (s.margin / (β - m.beta_c))^EXPONENTS[m.class][2])
 # For the Ising order of the tfim models and xxz_d2 p = 3. In heis_af, bh_b and xy_h1.5 the order may point in any direction (of space, or of the plane): the spin waves give p = 1, and the script measures
-# one of the three or two components, so m² = 3⟨m_z²⟩ or 2⟨m_z²⟩; for xy_h1.5 it measures ⟨m_x² + m_y²⟩ itself. Their reference has no field, while the models have the small field δ: near βc they differ.
+# one of the three or two components, so m² = 3⟨m_z²⟩ or 2⟨m_z²⟩; for xy_h1.5 it measures ⟨m_x² + m_y²⟩ itself.
+# These three models have the small field δ, and near βc the order depends a lot on it. So their reference is the QMC with the same field (hx = 2δ), at the largest L: with a field the correlation length is
+# finite and there is no 1/L.
 function qmc_settings(m)
+    if m.kind in (:xxz, :xy, :xy_field) && m.δ > 0
+        params = m.kind === :xxz ? (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0) : m.kind === :xy ? (; Jxy = 2 * m.t, Jz = 0.0, h = 0.0) : (; Jxy = m.J, Jz = 0.0, h = m.h)
+        return (; file = "xxz3d_order_field_qmc.csv", params = (; params..., hx = 2 * m.δ), column = :m, error = :dm, second = m.kind === :xy_field ? :mz : nothing, second_error = :dmz, components = 1, field = true)
+    end
     m.kind === :ising && return (; file = is_layered(m) ? "tfim3d_jz$(m.Jz)_qmc.csv" : "tfim3d_qmc.csv", params = (; g = m.g), column = :m_rms, error = :dm_abs, second = :sx, second_error = :dsx, components = 1, p = 3, margin = 0.005)
     m.kind === :xxz && return (; file = "xxz3d_qmc.csv", params = (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0), column = :m_rms_stag_z, error = :dm_stag_z, second = nothing,
                                components = m.Jz == m.Jxy ? 3 : 1, p = m.Jz == m.Jxy ? 1 : 3, margin = 0.02 * m.beta_c)
@@ -51,6 +57,13 @@ function model_reference(m)
         Ls = sort([k[1] for k in keys(qmc) if k[2] == β])
         s.second === nothing || push!(second, (β, qmc[(last(Ls), β)][s.second]))          # σˣ and Sᶻ hardly depend on L
         s.second === nothing || push!(second_errors, (β, qmc[(last(Ls), β)][s.second_error]))
+        if haskey(s, :field)
+            r = [qmc[(L, β)] for L in Ls]
+            push!(points, (β, r[end][:m]))
+            # at least the difference with the L before it
+            push!(errors, (β, length(r) > 1 ? max(r[end][:dm], abs(r[end][:m] - r[end-1][:m])) : r[end][:dm]))
+            continue
+        end
         β > m.beta_c || continue
         filter!(>=(qmc_l_min(m, s, β)), Ls)
         length(Ls) >= 3 || continue
@@ -63,12 +76,12 @@ function model_reference(m)
         misfit = sqrt(sum(abs2, (m2 - X * fit) ./ δ) / (length(Ls) - 2))
         push!(errors, (β, a > 0 ? max(1.0, misfit) * norm(pinv(X)[1, :] .* δ) / (2 * sqrt(a)) : NaN))
     end
-    value(β) = β < m.beta_c ? 0.0 : (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), points); i === nothing ? nothing : points[i][2])
+    value(β) = β < m.beta_c && !haskey(s, :field) ? 0.0 : (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), points); i === nothing ? nothing : points[i][2])
     at(list, β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), list); i === nothing ? NaN : list[i][2])
-    return (; label = "QMC", value, second, points, error = β -> at(errors, β), second_error = β -> at(second_errors, β))
+    return (; label = "QMC", value, second, points, error = β -> at(errors, β), second_error = β -> at(second_errors, β), field = haskey(s, :field))
 end
 
-# The line of the reference in a plot between two β: a fine grid for the fit (denser just above βc), otherwise 0 below βc and the QMC points
+# The line of the reference in a plot between two β: a fine grid for the fit (denser just above βc), otherwise 0 below βc (without a field) and the QMC points
 function reference_line(m, ref, lo, hi)
     if ref.points === nothing
         near = m.beta_c ./ (1 .- 10 .^ range(-9, -2; length = 200))
@@ -76,5 +89,6 @@ function reference_line(m, ref, lo, hi)
         return βs, ref.value.(βs)
     end
     pts = filter(p -> lo <= p[1] <= hi, ref.points)
+    ref.field && return first.(pts), last.(pts)
     return vcat(lo, m.beta_c, NaN, first.(pts)), vcat(0.0, 0.0, NaN, last.(pts))
 end

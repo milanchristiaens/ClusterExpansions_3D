@@ -6,23 +6,26 @@
 # stiffness is not measured (NaN), because this H also has S⁺S⁺ and S⁻S⁻.
 # With a field (xy_h1.5) the order also lies in the xy plane, but the axes cannot be rotated. The two ends of a loop under construction are an S⁺ and an S⁻, so from how often they are at the same
 # imaginary time we get Σ ⟨S⁺ᵢS⁻ⱼ⟩, and from this m_rms_xy = √⟨m_x² + m_y²⟩ (Dorneich and Troyer, PRE 64, 066701 (2001)). These results have their own file.
+# With a small field along the order, - hx Σ Sˣ (the 2δ of the models), H also has the one-site operators hx/2 (S⁺ + S⁻) and a constant hx/2 per site, with the same weight. A line of flipped spins can
+# then begin and end at such an operator (string_update!), and m = ⟨Sˣ⟩ is the mean number of S⁺ and S⁻ divided by β hx per site. For the antiferromagnets hx is a staggered field.
 using Random, Printf, Statistics
 
 const JXY    = parse(Float64, get(ENV, "QMC_JXY", "1.0"))
 const JZ     = parse(Float64, get(ENV, "QMC_JZ", "1.0"))
 const HZ     = parse(Float64, get(ENV, "QMC_H", "0.0"))
+const HX     = parse(Float64, get(ENV, "QMC_HX", "0.0"))
 const LS     = parse.(Int, split(get(ENV, "QMC_LS", "6,8,12"), r"[,_ ]+"; keepempty = false))
 const BETAS  = parse.(Float64, split(get(ENV, "QMC_BETAS", "1.02,1.057,1.09"), r"[,_ ]+"; keepempty = false))
 const SWEEPS = parse(Int, get(ENV, "QMC_SWEEPS", "20000"))
 const THERM  = parse(Int, get(ENV, "QMC_THERM", "2000"))
 const SEED   = parse(Int, get(ENV, "QMC_SEED", "1"))
-const FIELD = HZ != 0
-const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "..", "data", "reference", FIELD ? "xxz3d_field_qmc.csv" : "xxz3d_qmc.csv"))
+const FIELD = HZ != 0 && HX == 0
+const OUT_CSV = get(ENV, "QMC_OUT", joinpath(@__DIR__, "..", "..", "..", "data", "reference", HX > 0 ? "xxz3d_order_field_qmc.csv" : FIELD ? "xxz3d_field_qmc.csv" : "xxz3d_qmc.csv"))
 const NBINS  = 20
 
 # The bond operator is C - H_bond ≥ 0 with the field split over the 6 bonds of a site. A vertex is (s1, s2, s1', s2') below and above the operator (spins ±1).
-const PLANAR = JZ == 0 && HZ == 0
-const SHIFT = PLANAR ? 0.0 : 0.25
+const PLANAR = JZ == 0 && HZ == 0 && HX == 0
+const SHIFT = PLANAR ? 0.0 : 0.25 * JXY
 diag_energy(s1, s2) = (PLANAR ? -JXY : JZ) * s1 * s2 / 4 - HZ * (s1 + s2) / 12
 const CDIAG = maximum(diag_energy(a, b) for a in (-1, 1), b in (-1, 1)) + SHIFT
 vertex_index(s1, s2, s3, s4) = 1 + (s1 + 1) ÷ 2 + (s2 + 1) + 2 * (s3 + 1) + 4 * (s4 + 1)
@@ -54,7 +57,7 @@ mutable struct Sse
     L::Int
     β::Float64
     s::Vector{Int8}
-    op::Vector{Int}          # 0: no operator, 2b: diagonal, 2b + 1: off-diagonal on bond b
+    op::Vector{Int}          # 0: no operator, 2b: diagonal, 2b + 1: off-diagonal on bond b; b = number of bonds + i: the one-site operator of site i
     n::Int
     bonds::Matrix{Int}       # sites of the bonds; bond b points along direction (b - 1) % 3 + 1
 end
@@ -74,24 +77,29 @@ function Sse(L, β)
 end
 
 function diagonal_update!(c, rng)
-    M, nb = length(c.op), size(c.bonds, 2)
+    M, bonds = length(c.op), size(c.bonds, 2)
+    nb = bonds + (HX > 0 ? length(c.s) : 0)
+    weight(b) = b > bonds ? HX / 2 : CDIAG - diag_energy(c.s[c.bonds[1, b]], c.s[c.bonds[2, b]])
     for p in 1:M
         o = c.op[p]
         if o == 0
             b = rand(rng, 1:nb)
-            w = CDIAG - diag_energy(c.s[c.bonds[1, b]], c.s[c.bonds[2, b]])
+            w = weight(b)
             if rand(rng) * (M - c.n) < c.β * nb * w
                 c.op[p] = 2b; c.n += 1
             end
         elseif iseven(o)
-            b = o ÷ 2
-            w = CDIAG - diag_energy(c.s[c.bonds[1, b]], c.s[c.bonds[2, b]])
+            w = weight(o ÷ 2)
             if rand(rng) * c.β * nb * w < M - c.n + 1
                 c.op[p] = 0; c.n -= 1
             end
         else
             b = o ÷ 2
-            c.s[c.bonds[1, b]] *= -1; c.s[c.bonds[2, b]] *= -1
+            if b > bonds
+                c.s[b-bonds] *= -1
+            else
+                c.s[c.bonds[1, b]] *= -1; c.s[c.bonds[2, b]] *= -1
+            end
         end
     end
     # room for a third more operators
@@ -107,21 +115,52 @@ function segment(a, b, M)
     return lo, mod(hi - lo - 1, M) + 1
 end
 
+function exit_leg(rng, l, v)
+    u, x = rand(rng), 1
+    while u > PEXIT[x, l, v] && x < 4
+        x += 1
+    end
+    return x
+end
+
+# lines of flipped spins from one one-site operator to another one: both change between the constant and S⁺ or S⁻. As many lines as there are one-site operators
+function string_update!(c, rng, link, vtx)
+    bonds = size(c.bonds, 2)
+    ends = findall(o -> o ÷ 2 > bonds, c.op)
+    for _ in eachindex(ends)
+        p, l = rand(rng, ends), rand(rng, (1, 3))
+        vtx[p] = flipleg(vtx[p], l)
+        leg = link[4(p-1)+l]
+        while true
+            p, l = (leg - 1) ÷ 4 + 1, (leg - 1) % 4 + 1
+            v = vtx[p]
+            c.op[p] ÷ 2 > bonds && (vtx[p] = flipleg(v, l); break)
+            x = exit_leg(rng, l, v)
+            vtx[p] = flipleg(flipleg(v, l), x)
+            leg = link[4(p-1)+x]
+        end
+    end
+    return nothing
+end
+
 # one sweep of directed loops: nloops loops, returns the total length and (only with a field) the mean number of times that the head of a loop is at the imaginary time of its tail, on another site.
 # The tail should be uniform over all sites and levels; we choose a leg, so a loop has the weight 2n × (levels of its segment) / (sites × levels)
 function loop_update!(c, rng, nloops, link, vtx, first, last)
-    M = length(c.op)
+    M, bonds = length(c.op), size(c.bonds, 2)
     resize!(link, 4M); resize!(vtx, M); fill!(first, 0); fill!(last, 0)
+    HX > 0 && fill!(link, 0)
     s = copy(c.s)
     for p in 1:M
         o = c.op[p]
         o == 0 && continue
         b = o ÷ 2
-        i, j = c.bonds[1, b], c.bonds[2, b]
-        a1, a2 = s[i], s[j]
-        isodd(o) && (s[i] = -a1; s[j] = -a2)
-        vtx[p] = vertex_index(a1, a2, s[i], s[j])
+        # a one-site operator only has the legs 1 (below) and 3 (above)
+        i, j = b > bonds ? (b - bonds, 0) : (c.bonds[1, b], c.bonds[2, b])
+        a1, a2 = s[i], j == 0 ? -1 : s[j]
+        isodd(o) && (s[i] = -a1; j == 0 || (s[j] = -a2))
+        vtx[p] = vertex_index(a1, a2, s[i], j == 0 ? -1 : s[j])
         for (k, site) in ((1, i), (2, j))
+            site == 0 && continue
             leg = 4(p - 1) + k
             if last[site] == 0
                 first[site] = leg
@@ -141,17 +180,17 @@ function loop_update!(c, rng, nloops, link, vtx, first, last)
             leg0 = 0
             while true
                 p = rand(rng, 1:M)
-                c.op[p] == 0 || (leg0 = 4(p - 1) + rand(rng, 1:4); break)
+                c.op[p] == 0 && continue
+                leg0 = 4(p - 1) + rand(rng, 1:4)
+                link[leg0] == 0 || break
             end
             leg = leg0
             lo, levels = FIELD ? segment(leg0, link[leg0], M) : (0, 0)
             tail, crossings = FIELD ? lo + rand(rng, 1:levels) : 0, 0
             while true
                 p, l = (leg - 1) ÷ 4 + 1, (leg - 1) % 4 + 1
-                v, u, x = vtx[p], rand(rng), 1
-                while u > PEXIT[x, l, v] && x < 4
-                    x += 1
-                end
+                v = vtx[p]
+                x = c.op[p] ÷ 2 > bonds ? 4 - l : exit_leg(rng, l, v)
                 vtx[p] = flipleg(flipleg(v, l), x)
                 len += 1
                 out = 4(p - 1) + x
@@ -166,6 +205,7 @@ function loop_update!(c, rng, nloops, link, vtx, first, last)
             visits += crossings * 2 * c.n * levels / (length(c.s) * M)
         end
     end
+    HX > 0 && string_update!(c, rng, link, vtx)
     # back to operators and spins
     for p in 1:M
         c.op[p] == 0 && continue
@@ -185,6 +225,7 @@ end
 
 # (staggered magnetization averaged over the operators, uniform magnetization, (W_x² + W_y² + W_z²)/3 of the winding numbers)
 function measure(c, stag)
+    HX > 0 && return count(o -> isodd(o) && o ÷ 2 > size(c.bonds, 2), c.op) / (c.β * HX * length(c.s)), 0.0, 0.0, sum(c.s) / 2length(c.s), 0.0
     s = copy(c.s)
     m, w, acc, k = sum(stag .* s), zeros(Int, 3), 0.0, 0
     ms = 0.0; m2 = 0.0; m4 = 0.0; mu = sum(s) / 2
@@ -232,7 +273,8 @@ end
 
 function main()
     mkpath(dirname(OUT_CSV))
-    header = FIELD ? "Jxy,Jz,h,L,beta,sweeps,therm,seed,m_rms_xy,dm_rms_xy,mz,dmz,rho_s_L,drho_s_L,time_s" :
+    header = HX > 0 ? "Jxy,Jz,h,hx,L,beta,sweeps,therm,seed,m,dm,mz,dmz,time_s" :
+             FIELD ? "Jxy,Jz,h,L,beta,sweeps,therm,seed,m_rms_xy,dm_rms_xy,mz,dmz,rho_s_L,drho_s_L,time_s" :
              "Jxy,Jz,h,L,beta,sweeps,therm,seed,m_stag_z,dm_stag_z,m_rms_stag_z,binder_stag_z,mz,dmz,rho_s_L,drho_s_L,time_s"
     isfile(OUT_CSV) || open(io -> println(io, header), OUT_CSV, "w")
     points = [(L, β) for L in sort(LS; rev = true) for β in BETAS]
@@ -242,10 +284,11 @@ function main()
         t = @elapsed r = run_point(L, β, SEED + 1000 * k)
         @printf("Jxy %.2f Jz %.2f h %.2f L %3d β %.4f: ρs·L %.4f ± %.4f  staggered |mz| %.5f ± %.5f  U %.4f  mz %.5f ± %.5f  m_xy %.5f ± %.5f  (%.0f s)\n",
                 JXY, JZ, HZ, L, β, r.rhoL, r.drhoL, r.ms, r.dms, r.binder, r.mz, r.dmz, FIELD ? r.mxy : NaN, FIELD ? r.dmxy : NaN, t)
-        values = FIELD ? (r.mxy, r.dmxy, r.mz, r.dmz, r.rhoL, r.drhoL) : (r.ms, r.dms, r.mrms, r.binder, r.mz, r.dmz, r.rhoL, r.drhoL)
+        HX > 0 && @printf("    with hx = %g: m %.5f ± %.5f\n", HX, r.ms, r.dms)
+        values = HX > 0 ? (r.ms, r.dms, r.mz, r.dmz) : FIELD ? (r.mxy, r.dmxy, r.mz, r.dmz, r.rhoL, r.drhoL) : (r.ms, r.dms, r.mrms, r.binder, r.mz, r.dmz, r.rhoL, r.drhoL)
         flush(stdout)
         lock(lk) do
-            open(io -> println(io, join((JXY, JZ, HZ, L, β, SWEEPS, THERM, SEED, values..., round(t; digits = 1)), ",")), OUT_CSV, "a")
+            open(io -> println(io, join((JXY, JZ, HZ, (HX > 0 ? (HX,) : ())..., L, β, SWEEPS, THERM, SEED, values..., round(t; digits = 1)), ",")), OUT_CSV, "a")
         end
     end
     return nothing
