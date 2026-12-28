@@ -4,8 +4,10 @@ using LinearAlgebra: norm, pinv
 include(joinpath(@__DIR__, "ising", "ising_3d_reference.jl"))
 
 const REFERENCE_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "reference")
-# m∞ from ⟨m²⟩_L = m∞² + c / L^p (L ≥ QMC_L_MIN, at least three L), only further than the margin above βc; 0 below βc
+# m∞ from ⟨m²⟩_L = m∞² + c / L^p with at least three L ≥ qmc_l_min; 0 below βc
 const QMC_L_MIN = 16
+# closer to βc than the margin the smallest L grows as the correlation length, |β - βc|^-ν
+qmc_l_min(m, s, β) = QMC_L_MIN * max(1.0, (s.margin / (β - m.beta_c))^EXPONENTS[m.class][2])
 # For the Ising order of the tfim models and xxz_d2 p = 3. In heis_af, bh_b and xy_h1.5 the order may point in any direction (of space, or of the plane): the spin waves give p = 1, and the script measures
 # one of the three or two components, so m² = 3⟨m_z²⟩ or 2⟨m_z²⟩; for xy_h1.5 it measures ⟨m_x² + m_y²⟩ itself. Their reference has no field, while the models have the small field δ: near βc they differ.
 function qmc_settings(m)
@@ -49,8 +51,8 @@ function model_reference(m)
         Ls = sort([k[1] for k in keys(qmc) if k[2] == β])
         s.second === nothing || push!(second, (β, qmc[(last(Ls), β)][s.second]))          # σˣ and Sᶻ hardly depend on L
         s.second === nothing || push!(second_errors, (β, qmc[(last(Ls), β)][s.second_error]))
-        β < m.beta_c + s.margin && continue
-        filter!(>=(QMC_L_MIN), Ls)
+        β > m.beta_c || continue
+        filter!(>=(qmc_l_min(m, s, β)), Ls)
         length(Ls) >= 3 || continue
         X = [ones(length(Ls)) [1 / L^s.p for L in Ls]]
         m2 = [s.components * qmc[(L, β)][s.column]^2 for L in Ls]

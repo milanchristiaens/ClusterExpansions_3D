@@ -15,7 +15,7 @@
 # kind :xxz: H = Jxy Σ (SˣSˣ + SʸSʸ) + Jz Σ SᶻSᶻ, antiferromagnetic, with a rotation by π around y on one sublattice: H = -Jxy Σ SˣSˣ + Jxy Σ SʸSʸ - Jz Σ SᶻSᶻ + 2δ Σ Sᶻ.
 # Every bond term is then positive in real numbers (SʸSʸ = -(iSʸ)(iSʸ)), so O is real and cube symmetric, and ⟨Sᶻ⟩, ⟨Sˣ⟩ are the staggered magnetizations. heis_af: D_CE = 4, 1 and the three spin operators.
 # kind :xy_field: H = -J Σ (SˣSˣ + SʸSʸ) - h Σ Sᶻ + 2δ Σ Sˣ, hard-core bosons away from half filling: complex O as :bose_hubbard. Observables Sᶻ (magnetization along the field) and Sˣ (the order).
-# beta_c: our estimate of the true βc (the dotted line of the figures, and the start of the fit of the extrapolation): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24 and 32,
+# beta_c: our estimate of the true βc (the dotted line of the figures, and the start of the fit of the extrapolation): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24, 32 and 48,
 # for bh_b the QMC value Tc = 2.0169 t (Carrasquilla and Rigol, PRA 86, 043629 (2012)), for bh_a that value for the effective hard-core bosons between
 # n = 1 and n = 2 (hopping 2t at μ = U, corrections of order t/U), for heis_af Tc = 0.946 J (Sandvik, PRL 80, 5196 (1998)), for xxz_d2 and xy_h1.5 the crossings of
 # xxz_3d_qmc.jl at L = 6, 10 and 14; betas: the β of the observations, from just below the BP βc to above beta_c;
@@ -24,29 +24,33 @@
 # D_CE, D_evolve: cuts between two groups of equal singular values of the bond (a cut inside a group breaks the symmetry of the model): 1 + 2 + 2 + 3 + 2 for bh_a, bh_b and xy_h1.5,
 # 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. The method local_bp can also cut inside a group
 # with one leading direction (D_CE = 3 of xxz_d2), but not inside the 1 + 3 of heis_af. bh_a and xy_h1.5: D_CE = 3, only there the traced O is real
+# D_beta: the bond dimension in the evolution of bp_beta and bp_beta_plus, D_layer: that of the PEPO of one time step in it (tfim with cube symmetry: D_evolve and STEP_LAYER_D)
 # exact = true (tfim_g0): the PEPO is exact at D_CE = 2 (no time steps, so any β); betas_pepo: more β in its PEPO file. With another D_CE (tfim_g0_D3) it is evolved as for the other models
 const MODELS = Dict(
     "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "local", dbeta = 0.0025, beta_c = 0.2216546,
                     betas = [0.21, 0.22, 0.221, 0.2217, 0.2222, 0.2225, 0.2235, 0.225, 0.23, 0.25], betas_high = [0.30, 0.35],
                     betas_near = [0.2212, 0.2214, 0.2215, 0.2216, 0.2217, 0.2218, 0.222, 0.2223, 0.2225, 0.223, 0.224, 0.225, 0.2275, 0.23],
                     betas_pepo = [0.15, 0.19, 0.195, 0.20, 0.205, 0.215, 0.2175, 0.2205, 0.2208, 0.24]),
-    "tfim_g2"   => (; kind = :ising, class = :ising, J = 1.0, g = 2.0, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2385,
-                    betas = [0.205, 0.215, 0.225, 0.23, 0.235, 0.24, 0.245, 0.25, 0.26, 0.27], betas_high = [0.35, 0.45]),
-    "tfim_g3.5" => (; kind = :ising, class = :ising, J = 1.0, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2826,
-                    betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33], betas_high = [0.42, 0.55]),
-    "tfim_g4.5" => (; kind = :ising, class = :ising, J = 1.0, g = 4.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.3845,
-                    betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75]),
-    "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.421,
+    "tfim_g2"   => (; kind = :ising, class = :ising, J = 1.0, g = 2.0, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2364,
+                    betas = [0.205, 0.215, 0.225, 0.23, 0.235, 0.24, 0.245, 0.25, 0.26, 0.27], betas_high = [0.35, 0.45],
+                    betas_near = [0.2361, 0.2371, 0.2375, 0.238, 0.2383, 0.2385, 0.2387, 0.239, 0.2395, 0.2399, 0.2409, 0.2423, 0.2447, 0.248]),
+    "tfim_g3.5" => (; kind = :ising, class = :ising, J = 1.0, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2815,
+                    betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33], betas_high = [0.42, 0.55],
+                    betas_near = [0.2798, 0.2809, 0.2815, 0.282, 0.2823, 0.2826, 0.2829, 0.2832, 0.2837, 0.2843, 0.2854, 0.2871, 0.2899, 0.2939]),
+    "tfim_g4.5" => (; kind = :ising, class = :ising, J = 1.0, g = 4.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.3832,
+                    betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75],
+                    betas_near = [0.3807, 0.3822, 0.383, 0.3837, 0.3841, 0.3845, 0.3849, 0.3853, 0.386, 0.3868, 0.3883, 0.3907, 0.3945, 0.3999]),
+    "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 3, D_evolve = 6, D_beta = 6, D_layer = 2, dbeta = 0.005, beta_c = 0.421,
                     betas = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41, 0.42, 0.43, 0.45], betas_high = [0.60, 0.80]),
-    "bh_a"      => (; kind = :bose_hubbard, class = :xy, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 3, D_evolve = 5, dbeta = 0.005, beta_c = 0.248,
+    "bh_a"      => (; kind = :bose_hubbard, class = :xy, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 3, D_evolve = 5, D_beta = 6, D_layer = 3, dbeta = 0.005, beta_c = 0.248,
                     betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30], betas_high = [0.40, 0.50]),
-    "bh_b"      => (; kind = :xy, class = :xy, t = 1.0, δ = 0.002, D_CE = 3, D_evolve = 10, dbeta = 0.005, beta_c = 0.496,
+    "bh_b"      => (; kind = :xy, class = :xy, t = 1.0, δ = 0.002, D_CE = 3, D_evolve = 10, D_beta = 6, D_layer = 3, dbeta = 0.005, beta_c = 0.496,
                     betas = [0.42, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.515, 0.525, 0.53], betas_high = [0.70, 0.90]),
-    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, dbeta = 0.01, beta_c = 1.057,
+    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, D_beta = 9, D_layer = 4, dbeta = 0.01, beta_c = 1.057,
                     betas = [0.86, 0.90, 0.94, 0.98, 1.01, 1.04, 1.07, 1.10, 1.15, 1.25], betas_high = [1.5, 2.0]),
-    "xxz_d2"    => (; kind = :xxz, class = :ising, Jxy = 1.0, Jz = 2.0, δ = 0.0, D_CE = 3, D_evolve = 10, dbeta = 0.01, beta_c = 0.454,
+    "xxz_d2"    => (; kind = :xxz, class = :ising, Jxy = 1.0, Jz = 2.0, δ = 0.0, D_CE = 3, D_evolve = 10, D_beta = 8, D_layer = 4, dbeta = 0.01, beta_c = 0.454,
                     betas = [0.40, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.49, 0.52], betas_high = [0.70, 0.90]),
-    "xy_h1.5"   => (; kind = :xy_field, class = :xy, J = 1.0, h = 1.5, δ = 0.002, D_CE = 3, D_evolve = 8, dbeta = 0.01, beta_c = 1.151,
+    "xy_h1.5"   => (; kind = :xy_field, class = :xy, J = 1.0, h = 1.5, δ = 0.002, D_CE = 3, D_evolve = 8, D_beta = 9, D_layer = 3, dbeta = 0.01, beta_c = 1.151,
                     betas = [0.95, 1.0, 1.05, 1.08, 1.10, 1.12, 1.15, 1.2, 1.25, 1.35], betas_high = [1.7, 2.2]),
 )
 
@@ -107,6 +111,7 @@ end
 #   bp_t:       the BP cut of local_bp at every time step (to D_evolve), so with the environment at the current temperature t, and one octant cut to D_CE at the end; only for the tfim models with cube symmetry
 #   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β
 #   bp_beta_plus: as bp_beta, but with longer loops, corrections for the weight that the cuts throw away, and two layers of Δβ in every time step (so steps of 2Δβ)
+#               the other models use the general version of both (evolve_final_general), where bp_beta_plus is bp_beta with the corrections; tfim_layer only has bp_beta
 #   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for check_imaginary_time_evolution_vbpeps.jl
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
 #   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
@@ -114,14 +119,16 @@ end
 const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "bp_beta_plus", "vbpeps", "steptrace", "double")
 const TRACE_WEIGHT = 0.1
 const UNIFORM_WEIGHT = 0.0001
-base_method(method) = replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1")
+# bp_beta and bp_beta_plus may have the bond dimension of the evolution behind their name, for example bp_beta_plus_D12 (otherwise D_evolve for tfim with cube symmetry and D_beta for the other models)
+base_method(method) = replace(replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1"), r"^(bp_beta|bp_beta_plus)_D[0-9]+$" => s"\1")
+evolution_D(m, method) = (D = match(r"_D([0-9]+)$", method); max(m.D_CE, D === nothing ? get(m, :D_beta, m.D_evolve) : parse(Int, D[1])))
 trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? (method == "local_bp" ? UNIFORM_WEIGHT : TRACE_WEIGHT) : parse(Float64, w[1]))
 # CE_PEPO_TRUNCATION: one method for all models instead of PEPO_CHOICE (also the runs that read the PEPO file need it)
 const PEPO_TRUNCATION = get(ENV, "CE_PEPO_TRUNCATION", "")
 base_method(PEPO_TRUNCATION) in ("", PEPO_METHODS...) || error("CE_PEPO_TRUNCATION = $PEPO_TRUNCATION: use one of $(join(PEPO_METHODS, ", "))")
 
 # the Δβ of one time step of the evolution
-step_dbeta(m) = pepo_truncation(m) == "bp_beta_plus" ? 2 * m.dbeta : m.dbeta
+step_dbeta(m) = base_method(pepo_truncation(m)) == "bp_beta_plus" && is_tfim_cube(m) ? 2 * m.dbeta : m.dbeta
 pepo_truncation(m) = m.exact ? "exact" : isempty(PEPO_TRUNCATION) ? m.method : PEPO_TRUNCATION
 # The name of the PEPO in the file names and in the column pepo of the results, so that rows of different PEPOs are not mixed; D_CE has its own column
 pepo_name(m) = m.exact ? "exact" : "$(pepo_truncation(m))_dbeta$(m.dbeta)"
@@ -132,6 +139,7 @@ pepo_file(name) = (m = model_settings(name); joinpath(PEPO_DIR, m.name, "D$(m.D_
 # The Hamiltonian and the observables
 # ----------------------------------------------------------------------------------------------------------------------
 is_layered(m) = m.kind === :ising && haskey(m, :Jz)
+is_tfim_cube(m) = m.kind === :ising && !is_layered(m)
 model_rot_invariance(m) = is_layered(m) ? :layer : true
 model_has_octant(m) = !is_layered(m) && !(m.kind in (:bose_hubbard, :xy_field))
 # every cube-symmetric model uses the symmetry "Oh" in the cluster expansion (all six legs equal); a layered model has one expansion per plane, without it
@@ -156,6 +164,16 @@ model_observables(m) = m.kind === :ising ? [SpinOperators.σᶻ(Float64, Trivial
                         (BosonOperators.b⁻(Float64, Trivial; cutoff = m.cutoff) + BosonOperators.b⁺(Float64, Trivial; cutoff = m.cutoff)) / 2]
 # a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the methods local_bp, octant, bp_t, bp_beta and bp_beta_plus
 flip_operator(m) = m.kind === :xy_field ? ComplexF64[1 0; 0 -1] : m.kind === :bose_hubbard ? [n == k ? ComplexF64((-1)^n) : 0.0im for n in 0:m.cutoff, k in 0:m.cutoff] : Float64[0 1; 1 0]
+# The other symmetries of the legs for bp_beta and bp_beta_plus (GeneralEnvTruncation): keep leaves the order parameter the same, turn rotates it over 45 degrees, turn2 is the rotation around the z-axis of the
+# antiferromagnets, which goes in the opposite direction on the other sublattice
+function order_symmetries(m)
+    keep, z_turn = [1.0 0; 0 -1], Matrix(Diagonal([cis(π / 8), cis(-π / 8)]))
+    y_turn = [cos(π / 8) sin(π / 8); -sin(π / 8) cos(π / 8)]
+    m.kind === :ising && return (;)
+    m.kind === :xy && return (; keep, turn = y_turn)
+    m.kind === :xxz && return (; keep, turn = m.Jxy == m.Jz ? y_turn : nothing, turn2 = z_turn, spin = true)
+    return (; turn = m.kind === :xy_field ? z_turn : Matrix(Diagonal([cis(π / 4 * n) for n in 0:m.cutoff])))
+end
 model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind in (:xy, :xxz, :xy_field) ? ("Sz", "Sx") : ("n", "b")
 
 # The order parameter from the two observables of a row: |⟨σᶻ⟩|, |⟨b⟩|, |⟨Sˣ⟩|, or the length of ⟨S⟩

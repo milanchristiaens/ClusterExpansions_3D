@@ -69,14 +69,14 @@ step_alg(m, method, D) = method == "local" ? NoEnvTruncation(truncrank(D)) :
 # temperature, bp_beta and bp_beta_plus that at the final β.
 # The layer of one time step first goes to its STEP_LAYER_D largest directions (the others are of higher order in Δβ), so that the exact product with O stays small.
 const STEP_LAYER_D = 2
-const PLUS_LOOPS = [4, 6, 8]                       # the lengths of the loops of bp_beta_plus
+const PLUS_LOOPS = [4, 6, 8]                       # the lengths of the loops of bp_beta_plus (tfim with cube symmetry)
 # ρ(2Δβ) from two layers of Δβ: only the cut of their exact product to STEP_LAYER_D is an approximation
 double_layer(O) = first(approximate_state((O, O), NoEnvTruncation(truncrank(STEP_LAYER_D)); rot_invariance = true))
 function step_env_pepos(m, method, betas, layer; evolve_s, cut_s)
-    m.kind === :ising && !is_layered(m) || error("the method $method is only for the tfim models with cube symmetry, not $(m.name)")
+    is_tfim_cube(m) || return general_env_pepos(m, method, betas, layer; evolve_s, cut_s)
     small = Dict{Float64, Any}()
     small_layer(dβ) = dβ == 0 ? layer(dβ) : get!(() -> first(approximate_state((layer(dβ), layer(0.0)), NoEnvTruncation(truncrank(STEP_LAYER_D)); rot_invariance = true)), small, dβ)
-    D, flip = max(m.D_evolve, m.D_CE), flip_operator(m)
+    D, flip, method = evolution_D(m, method), flip_operator(m), base_method(method)
     two_layers(dβ) = double_layer(small_layer(dβ / 2))
     plus = FinalEnvTruncation(D; weight = UNIFORM_WEIGHT, flip, loops = PLUS_LOOPS, sources = [[1.0 0; 0 -1], [0 1.0; 1 0]])
     Os = method == "bp_t" ? evolve_pepos(m, betas, small_layer, BPEnvTruncation(D; Dmid = 0, weight = UNIFORM_WEIGHT, flip); seconds = evolve_s) :
@@ -88,6 +88,21 @@ function step_env_pepos(m, method, betas, layer; evolve_s, cut_s)
         push!(cut_s, time() - t0)
         Ocut
     end
+end
+
+# bp_beta and bp_beta_plus of the other models (evolve_final_general): the evolution at D_beta and the cut to D_CE that keeps the observables of BP. bp_beta_plus also has the
+# corrections, but only the squares and one layer in every time step (longer loops made heis_af worse).
+function general_env_pepos(m, method, betas, layer; evolve_s, cut_s)
+    base_method(method) in ("bp_beta", "bp_beta_plus") || error("the method $method is only for the tfim models with cube symmetry, not $(m.name)")
+    plus = base_method(method) == "bp_beta_plus"
+    plus && is_layered(m) && error("bp_beta_plus needs six equal legs, not $(m.name): use bp_beta")
+    small, rot = Dict{Float64, Any}(), model_rot_invariance(m)
+    small_layer(dβ) = get!(() -> first(approximate_state((layer(dβ), layer(0.0)), NoEnvTruncation(truncrank(m.D_layer)); rot_invariance = rot)), small, dβ)
+    ops = [real(convert(Array, op)) for op in model_observables(m)]
+    order, conserved = m.kind in (:bose_hubbard, :xy_field) ? (ops[2], ops[1]) : (ops[1], nothing)
+    sources = !plus ? Matrix{Float64}[] : conserved === nothing ? [order] : [order, conserved]
+    alg = GeneralEnvTruncation(evolution_D(m, method); flip = flip_operator(m), order_symmetries(m)..., weight = UNIFORM_WEIGHT, sources)
+    return evolve_final_general(small_layer, betas, m.dbeta, m.D_CE, alg; rot, order, conserved, seconds = evolve_s, cut_seconds = cut_s)
 end
 
 # The single cut to D of the methods once, trace, local_bp and octant
@@ -138,7 +153,7 @@ function build_pepos(m; truncation = "local", betas = pepo_betas(m), layer = tim
     truncation == "vbpeps" && return Any[cut_vbpeps(m, β; evolve_s, cut_s) for β in betas]
     layer(m.dbeta)
     truncation == "double" && return Any[timed(() -> double_pepo(m, β, layer, m.D_CE), evolve_s) for β in betas]
-    truncation in ("bp_t", "bp_beta", "bp_beta_plus") && return step_env_pepos(m, truncation, betas, layer; evolve_s, cut_s)
+    base_method(truncation) in ("bp_t", "bp_beta", "bp_beta_plus") && return step_env_pepos(m, truncation, betas, layer; evolve_s, cut_s)
     alg = step_alg(m, truncation, m.D_CE)
     alg === nothing || return evolve_pepos(m, betas, layer, alg; seconds = evolve_s)
     return Any[timed(() -> cut_pepo(m, O, truncation, m.D_CE, layer(0.0)), cut_s) for O in evolve_pepos(m, betas, layer, NoEnvTruncation(truncrank(max(m.D_evolve, m.D_CE))); seconds = evolve_s)]

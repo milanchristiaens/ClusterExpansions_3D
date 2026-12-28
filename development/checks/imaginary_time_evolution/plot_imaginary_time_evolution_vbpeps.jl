@@ -31,7 +31,11 @@ default(; markerstrokewidth = 0.5)
 # the method and the Δβ of a row, from its column pepo; local at D_evolve is the evolution without a cut
 row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
-method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, a, a)
+# a method with the D of its evolution behind the name, for example bp_beta_plus_D12, looks like the method itself in another colour
+method_D(a) = (D = match(r"_D([0-9]+)$", a); D === nothing ? 0 : parse(Int, D[1]))
+method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, base_method(a), a) * (method_D(a) > 0 ? ", D $(method_D(a))" : "")
+method_color(a) = method_D(a) > 0 ? [:teal, :sienna, :goldenrod][mod1(method_D(a), 3)] : COLORS[a]
+method_order(a) = (findfirst(==(base_method(a)), ORDER), method_D(a))
 # the second observable: obs2, but for bh_a and xy_h1.5 obs2 is the order parameter and obs1 the density or Sᶻ
 second_is_obs1(m) = m.kind in (:bose_hubbard, :xy_field)
 second_value(m, r) = second_is_obs1(m) ? r.obs1 : r.obs2
@@ -67,13 +71,13 @@ function table_rows(model, m, ref)
         r.method == "vbpeps" && (r = (; r..., build_s = r.build_s + (e === nothing ? NaN : t[e].time_s)))
         (; r..., cut_order = diff(:order), cut_second = diff(:second), cut_f = diff(:f))
     end
-    return (; dims = d, names = second_name(m, rs), rows = sort(t; by = r -> (findfirst(==(r.method), ORDER), r.D_CE, r.dbeta, r.beta)))
+    return (; dims = d, names = second_name(m, rs), rows = sort(t; by = r -> (method_order(r.method), r.D_CE, r.dbeta, r.beta)))
 end
 
 # the rows at the D_CE of the model, and those of the evolved PEPO
 main_rows(m, t) = (; t..., rows = filter(r -> r.method == "evolved" || r.D_CE == m.D_CE, t.rows))
-methods_of(rows) = filter(a -> any(r -> r.method == a, rows), ORDER)
-style(a) = (; color = COLORS[a], marker = MARKERS[a], markersize = 4, linestyle = a == "evolved" ? :dash : :solid)
+methods_of(rows) = sort(unique(r.method for r in rows); by = method_order)
+style(a) = (; color = method_color(a), marker = MARKERS[base_method(a)], markersize = 4, linestyle = a == "evolved" ? :dash : :solid)
 
 function figure_methods(model, m, t)
     rows = filter(r -> isapprox(r.dbeta, m.dbeta), t.rows)
@@ -88,7 +92,7 @@ function figure_methods(model, m, t)
             c = filter(r -> r.method == a && isfinite(r[q]), rows)
             isempty(c) || plot!(p, [r.beta for r in c], [r[k] - r[q] for r in c]; style(a)..., label = method_label(a, m))
             bad = filter(r -> !r.ok, c)
-            isempty(bad) || scatter!(p, [r.beta for r in bad], [r[k] - r[q] for r in bad]; marker = :circle, markersize = 8, markercolor = :transparent, markerstrokecolor = COLORS[a], label = "")
+            isempty(bad) || scatter!(p, [r.beta for r in bad], [r[k] - r[q] for r in bad]; marker = :circle, markersize = 8, markercolor = :transparent, markerstrokecolor = method_color(a), label = "")
         end
         push!(ps, p)
     end
@@ -111,8 +115,8 @@ function figure_dbeta(model, m, t)
             plot!(p, [r.dbeta^2 for r in c], [r[k] - r[q] for r in c]; style(a)..., label = method_label(a, m))
             e = extrapolate_dbeta([r.dbeta for r in c], [r[k] for r in c])
             isfinite(e.value) || continue
-            plot!(p, [0.0, c[1].dbeta^2], [e.value - c[1][q], c[1][k] - c[1][q]]; color = COLORS[a], linestyle = :dash, label = "")
-            scatter!(p, [0.0], [e.value - c[1][q]]; marker = MARKERS[a], markersize = 6, markercolor = :white, markerstrokecolor = COLORS[a], markerstrokewidth = 1.5, label = "")
+            plot!(p, [0.0, c[1].dbeta^2], [e.value - c[1][q], c[1][k] - c[1][q]]; color = method_color(a), linestyle = :dash, label = "")
+            scatter!(p, [0.0], [e.value - c[1][q]]; marker = MARKERS[base_method(a)], markersize = 6, markercolor = :white, markerstrokecolor = method_color(a), markerstrokewidth = 1.5, label = "")
         end
         push!(ps, p)
     end
@@ -172,7 +176,7 @@ function figure_dce(model, m, t)
         hline!(p, [0.0]; color = :gray, linestyle = :dot, label = "QMC")
         for (i, (a, β)) in enumerate(several)
             c = sort(filter(r -> (r.method, r.beta) == (a, β) && isfinite(r[q]), rows); by = r -> r.D_CE)
-            isempty(c) || plot!(p, [r.D_CE for r in c], [r[k] - r[q] for r in c]; color = i, marker = MARKERS[a], label = "$(method_label(a, m)), β $β")
+            isempty(c) || plot!(p, [r.D_CE for r in c], [r[k] - r[q] for r in c]; color = i, marker = MARKERS[base_method(a)], label = "$(method_label(a, m)), β $β")
         end
         p
     end
@@ -182,7 +186,7 @@ end
 # the rms difference with QMC of every method for every model, over the β that all its methods have. all: model => (settings, rows)
 function figure_models(all)
     p = plot(; xlabel = "", ylabel = "rms difference with QMC", yscale = :log10, xticks = (eachindex(all), first.(all)), xlims = (0.5, length(all) + 0.5), legend = :outerright, legendfontsize = 7)
-    for a in filter(!=("evolved"), ORDER)
+    for a in filter(!=("evolved"), methods_of(reduce(vcat, [t.rows for (_, (_, t)) in all])))
         c = Tuple{Int, Float64}[]
         for (i, (_, (m, t))) in enumerate(all)
             rows = filter(r -> isapprox(r.dbeta, m.dbeta) && r.method != "evolved", t.rows)
@@ -190,7 +194,7 @@ function figure_models(all)
             x = isempty(βs) ? nothing : precision(rows, a, m.dbeta, βs)
             x === nothing || !isfinite(x.rms) || push!(c, (i, x.rms))
         end
-        isempty(c) || plot!(p, first.(c), last.(c); style(a)..., markersize = 6, label = LABELS[a])
+        isempty(c) || plot!(p, first.(c), last.(c); style(a)..., markersize = 6, label = method_label(a, nothing))
     end
     return plot!(p; size = (760, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
 end
