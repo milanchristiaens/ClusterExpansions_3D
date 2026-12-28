@@ -472,7 +472,8 @@ function _general_corrections(X, R, M, P, alg)
         return [3 * (dot(metric, diagview(G)) - sum(kept)) / bond, 3 * sum(kept[odd]) / bond, value]
     end
     δ = [(weights(source, SOURCE_STRENGTH) - weights(source, -SOURCE_STRENGTH)) / 2SOURCE_STRENGTH for source in alg.sources]
-    field || return [δ[1][1] / δ[1][2], 0.0]
+    # without order nothing changes with this source, and then there is no correction
+    field || return [abs(δ[1][2]) > 1.0e-4 ? δ[1][1] / δ[1][2] : 0.0, 0.0]
     return pinv([δ[1][2] δ[1][3]; δ[2][2] δ[2][3]]; rtol = 1.0e-3) * [δ[1][1], δ[2][1]]
 end
 # ⟨op⟩ with op on the upper or the lower physical leg of the site y (the mean of both)
