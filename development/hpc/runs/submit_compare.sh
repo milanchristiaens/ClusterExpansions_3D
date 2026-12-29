@@ -11,7 +11,7 @@ BETAS=${BETAS:-compare}                        # compare (betas and betas_high o
 BUDGET_CORE_H=${BUDGET_CORE_H:-77}             # core hours per case: 64 for the ten β near the transition, and the same per β for the two high β
 CORES=${CORES:-4}
 WALLTIME=${WALLTIME:-30:00:00}
-TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not that of PEPO_CHOICE
+TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not bp_beta
 DBETAS=${DBETAS:-}                             # the vbPEPS also runs on the PEPOs with these other Δβ, for the extrapolation to Δβ = 0, for example "0.0025 0.01"
 EXTRA=${EXTRA:-}                               # more settings of the run scripts, for example "CE_INIT=random,CE_TRACE=100"
 AFTER=${AFTER:-}                               # job ids (separated by :) that these jobs wait for

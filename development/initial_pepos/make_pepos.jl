@@ -34,7 +34,7 @@ function make_pepo_file(name)
     t0 = time()
     layer, evolve_s, cut_s = time_layers(m), Float64[], Float64[]
     # the check compares the times of the methods: first a short evolution, so that they do not contain the compilation
-    only_betas && build_pepos(m; truncation = pepo_truncation(m), betas = pepo_truncation(m) == "vbpeps" ? betas[1:1] : [4 * step_dbeta(m)], layer)
+    only_betas && build_pepos(m; truncation = pepo_truncation(m), betas = pepo_truncation(m) == "vbpeps" ? betas[1:1] : [4 * m.dbeta], layer)
     Os = TimerOutputs.timeit(() -> build_pepos(m; truncation = pepo_truncation(m), betas, layer, evolve_s, cut_s), ClusterExpansions.to, "PEPOs of all β")
     asym = maximum(O -> lattice_asymmetry(O, m), Os)
     eltypes = unique(string(scalartype(O)) for O in Os)

@@ -20,10 +20,10 @@ include(joinpath(@__DIR__, "..", "..", "reference", "references.jl"))
 # ======================================================================================================================
 const CHECK = "checks/check_imaginary_time_evolution_vbpeps"
 const PLOT_DIMS = get(ENV, "CE_DIMS", "")              # chienv_chipeps of the figures; empty: the one with the most results
-const COLORS = Dict("evolved" => :black, "local" => :royalblue, "once" => :darkorange, "local_bp" => :deepskyblue, "octant" => :red3, "bp_t" => :seagreen, "bp_beta" => :deeppink, "bp_beta_plus" => :darkviolet, "vbpeps" => :purple, "double" => :gray40)
-const MARKERS = Dict("evolved" => :hexagon, "local" => :circle, "once" => :rect, "local_bp" => :star5, "octant" => :utriangle, "bp_t" => :pentagon, "bp_beta" => :star8, "bp_beta_plus" => :star4, "vbpeps" => :diamond, "double" => :xcross)
-const LABELS = Dict("local" => "Local", "once" => "Once", "local_bp" => "Local + BP", "octant" => "Local + octant", "bp_t" => "BP(t)", "bp_beta" => "BP(β)", "bp_beta_plus" => "BP(β)+", "vbpeps" => "Local + boundary PEPS", "double" => "Doubling")
-const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t", "bp_beta", "bp_beta_plus", "vbpeps"]
+const COLORS = Dict("evolved" => :black, "local" => :royalblue, "once" => :darkorange, "local_bp" => :deepskyblue, "octant" => :red3, "bp_t" => :seagreen, "bp_beta" => :deeppink, "vbpeps" => :purple, "double" => :gray40)
+const MARKERS = Dict("evolved" => :hexagon, "local" => :circle, "once" => :rect, "local_bp" => :star5, "octant" => :utriangle, "bp_t" => :pentagon, "bp_beta" => :star8, "vbpeps" => :diamond, "double" => :xcross)
+const LABELS = Dict("local" => "Local", "once" => "Once", "local_bp" => "Local + BP", "octant" => "Local + octant", "bp_t" => "BP(t)", "bp_beta" => "BP(β)", "vbpeps" => "Local + boundary PEPS", "double" => "Doubling")
+const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps"]
 const FLOOR = 1.0e-7                                   # smaller differences are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
@@ -31,7 +31,7 @@ default(; markerstrokewidth = 0.5)
 # the method and the Δβ of a row, from its column pepo; local at D_evolve is the evolution without a cut
 row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
-# a method with the D of its evolution behind the name, for example bp_beta_plus_D12, looks like the method itself in another colour
+# a method with the D of its evolution behind the name, for example bp_beta_D12, looks like the method itself in another colour
 method_D(a) = (D = match(r"_D([0-9]+)$", a); D === nothing ? 0 : parse(Int, D[1]))
 method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, base_method(a), a) * (method_D(a) > 0 ? ", D $(method_D(a))" : "")
 method_color(a) = method_D(a) > 0 ? [:teal, :sienna, :goldenrod][mod1(method_D(a), 3)] : COLORS[a]

@@ -10,6 +10,7 @@ using Graphs
 using Zygote, OptimKit
 using TensorOperations
 using TensorOperations: ManualAllocator
+using LinearAlgebra: BLAS
 using GenericLinearAlgebra, GenericSchur
 import TimerOutputs     # TimerOutputs is imported WITHOUT its macros: the package defines its own `@timeit` below.
 using TimerOutputs: TimerOutput
@@ -58,7 +59,6 @@ include("time_evolution/local_truncation_cubic.jl")
 include("time_evolution/bp_truncation.jl")
 include("time_evolution/octant_truncation.jl")
 include("time_evolution/final_truncation.jl")
-include("time_evolution/final_truncation_general.jl")
 include("time_evolution/boundary_truncation.jl")
 include("time_evolution/simple_update_cubic.jl")
 
@@ -107,7 +107,7 @@ export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral, boundary_free_energy, fold_
 export bp_fixed_point, bp_expectation_value, bethe_ising_magnetization
 export BPEnvTruncation, truncate_bp
 export OctantEnvTruncation, truncate_octant
-export FinalEnvTruncation, evolve_final, GeneralEnvTruncation, evolve_final_general
+export FinalEnvTruncation, evolve_final
 export truncate_boundary, boundary_density_matrix
 
 export SUWeight3D, InfiniteWeightPEPS3D, InfinitePEPS3D, product_peps3D

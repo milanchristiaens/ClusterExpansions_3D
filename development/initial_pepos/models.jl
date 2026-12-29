@@ -24,7 +24,7 @@
 # D_CE, D_evolve: cuts between two groups of equal singular values of the bond (a cut inside a group breaks the symmetry of the model): 1 + 2 + 2 + 3 + 2 for bh_a, bh_b and xy_h1.5,
 # 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. The method local_bp can also cut inside a group
 # with one leading direction (D_CE = 3 of xxz_d2), but not inside the 1 + 3 of heis_af. bh_a and xy_h1.5: D_CE = 3, only there the traced O is real
-# D_beta: the bond dimension in the evolution of bp_beta and bp_beta_plus, D_layer: that of the PEPO of one time step in it (tfim with cube symmetry: D_evolve and STEP_LAYER_D)
+# dbeta: the Δβ of the checks that compare the methods of the evolution; that of the long runs is in BP_BETA
 # exact = true (tfim_g0): the PEPO is exact at D_CE = 2 (no time steps, so any β); betas_pepo: more β in its PEPO file. With another D_CE (tfim_g0_D3) it is evolved as for the other models
 const MODELS = Dict(
     "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "local", dbeta = 0.0025, beta_c = 0.2216546,
@@ -40,32 +40,43 @@ const MODELS = Dict(
     "tfim_g4.5" => (; kind = :ising, class = :ising, J = 1.0, g = 4.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.3832,
                     betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75],
                     betas_near = [0.3807, 0.3822, 0.383, 0.3837, 0.3841, 0.3845, 0.3849, 0.3853, 0.386, 0.3868, 0.3883, 0.3907, 0.3945, 0.3999]),
-    "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 3, D_evolve = 6, D_beta = 6, D_layer = 2, dbeta = 0.005, beta_c = 0.421,
+    "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.421,
                     betas = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41, 0.42, 0.43, 0.45], betas_high = [0.60, 0.80]),
-    "bh_a"      => (; kind = :bose_hubbard, class = :xy, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 3, D_evolve = 5, D_beta = 6, D_layer = 3, dbeta = 0.005, beta_c = 0.248,
+    "bh_a"      => (; kind = :bose_hubbard, class = :xy, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 3, D_evolve = 5, dbeta = 0.005, beta_c = 0.248,
                     betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30], betas_high = [0.40, 0.50]),
-    "bh_b"      => (; kind = :xy, class = :xy, t = 1.0, δ = 0.002, D_CE = 3, D_evolve = 10, D_beta = 6, D_layer = 3, dbeta = 0.005, beta_c = 0.496,
+    "bh_b"      => (; kind = :xy, class = :xy, t = 1.0, δ = 0.002, D_CE = 3, D_evolve = 10, dbeta = 0.005, beta_c = 0.496,
                     betas = [0.42, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.515, 0.525, 0.53], betas_high = [0.70, 0.90]),
-    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, D_beta = 9, D_layer = 4, dbeta = 0.01, beta_c = 1.057,
+    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, dbeta = 0.01, beta_c = 1.057,
                     betas = [0.86, 0.90, 0.94, 0.98, 1.01, 1.04, 1.07, 1.10, 1.15, 1.25], betas_high = [1.5, 2.0]),
-    "xxz_d2"    => (; kind = :xxz, class = :ising, Jxy = 1.0, Jz = 2.0, δ = 0.0, D_CE = 3, D_evolve = 10, D_beta = 8, D_layer = 4, dbeta = 0.01, beta_c = 0.454,
+    "xxz_d2"    => (; kind = :xxz, class = :ising, Jxy = 1.0, Jz = 2.0, δ = 0.0, D_CE = 3, D_evolve = 10, dbeta = 0.005, beta_c = 0.454,
                     betas = [0.40, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.49, 0.52], betas_high = [0.70, 0.90]),
-    "xy_h1.5"   => (; kind = :xy_field, class = :xy, J = 1.0, h = 1.5, δ = 0.002, D_CE = 3, D_evolve = 8, D_beta = 9, D_layer = 3, dbeta = 0.01, beta_c = 1.151,
+    "xy_h1.5"   => (; kind = :xy_field, class = :xy, J = 1.0, h = 1.5, δ = 0.002, D_CE = 3, D_evolve = 8, dbeta = 0.01, beta_c = 1.151,
                     betas = [0.95, 1.0, 1.05, 1.08, 1.10, 1.12, 1.15, 1.2, 1.25, 1.35], betas_high = [1.7, 2.2]),
+)
+
+# The settings of the method bp_beta (PEPO_METHODS below), which makes the PEPOs of all long runs. The rule is the same for all models, only these numbers differ:
+#   D_beta:  the bond dimension in the evolution: every cut goes back to it (also in bp_t)
+#   D_layer: the bond dimension of the PEPO of one time step; what we leave out there is of higher order in Δβ
+#   D_CE:    that of the final PEPO after the last cut, in MODELS above
+#   dbeta:   the time step Δβ, 50 to 150 steps up to βc
+#   octant:  the last cut takes its directions from the octant instead of BP (only for a real PEPO with cube symmetry)
+const BP_BETA = Dict(
+    "tfim_g0"    => (; D_beta = 4, D_layer = 2, dbeta = 0.0025, octant = false),
+    "tfim_g2"    => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
+    "tfim_g3.5"  => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
+    "tfim_g4.5"  => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
+    "tfim_layer" => (; D_beta = 6, D_layer = 2, dbeta = 0.005,  octant = false),
+    "bh_a"       => (; D_beta = 6, D_layer = 3, dbeta = 0.005,  octant = false),
+    "bh_b"       => (; D_beta = 6, D_layer = 3, dbeta = 0.005,  octant = false),
+    "heis_af"    => (; D_beta = 9, D_layer = 4, dbeta = 0.01,   octant = false),
+    "xxz_d2"     => (; D_beta = 8, D_layer = 4, dbeta = 0.005,  octant = false),
+    "xy_h1.5"    => (; D_beta = 9, D_layer = 4, dbeta = 0.01,   octant = false),
 )
 
 # (β, ν) of m ~ (β - βc)^β and ξ ~ |β - βc|^-ν in three dimensions: Ising (conformal bootstrap), XY and Heisenberg (Campostrini e.a., cond-mat/0010360 and cond-mat/0110336)
 const EXPONENTS = Dict(:ising => (0.326419, 0.629971), :xy => (0.3485, 0.67155), :heisenberg => (0.3689, 0.7112))
 
-# The PEPO of the long runs for a model at a given D_CE, chosen from the figures of plot_imaginary_time_evolution.jl: the truncation method (PEPO_METHODS below, trace with its weight) and Δβ.
-# A model and D_CE that are not in the table use the method of the model (otherwise "local_bp") and its dbeta.
-const PEPO_CHOICE = Dict{Tuple{String, Int}, @NamedTuple{method::String, dbeta::Float64}}(
-    ("tfim_g2", 3)   => (; method = "bp_beta_plus", dbeta = 0.0025),
-    ("tfim_g3.5", 3) => (; method = "bp_beta_plus", dbeta = 0.0025),
-    ("tfim_g4.5", 3) => (; method = "bp_beta_plus", dbeta = 0.0025),
-)
-
-# CE_PEPO_DBETA: another Δβ than that of the table (also the runs that read the PEPO file need it)
+# CE_PEPO_DBETA: another Δβ than that of BP_BETA (also the runs that read the PEPO file need it)
 const PEPO_DBETA = get(ENV, "CE_PEPO_DBETA", "")
 # <model>_D<D>: the same model with another D_CE, for example tfim_g4.5_D3
 base_model(name) = haskey(MODELS, name) ? String(name) : String(replace(name, r"_D\d+$" => ""))
@@ -74,12 +85,11 @@ function model_settings(name)
     haskey(MODELS, base) || error("unknown model $name: the models are $(join(sort(collect(keys(MODELS))), ", ")), with _D<D_CE> behind the name for another D_CE")
     m = MODELS[base]
     D_CE = base == name ? m.D_CE : parse(Int, match(r"_D(\d+)$", name)[1])
-    m = (; exact = false, method = "local_bp", m..., D_CE, name = base)
+    m = (; exact = false, method = "bp_beta", m..., D_CE, name = base, BP_BETA[base]...)
     m = (; m..., exact = m.exact && D_CE == m.D_CE && D_CE == MODELS[base].D_CE)
-    m = (; m..., get(PEPO_CHOICE, (base, D_CE), (;))...)
     return m.exact || isempty(PEPO_DBETA) ? m : (; m..., dbeta = parse(Float64, PEPO_DBETA))
 end
-# the settings with the Δβ of MODELS, not that of PEPO_CHOICE: for the checks that compare the methods of the evolution
+# the settings with the Δβ of MODELS, not that of BP_BETA: for the checks that compare the methods of the evolution
 evolution_settings(name) = (m = model_settings(name); (; m..., MODELS[m.name].dbeta))
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -109,26 +119,22 @@ end
 #   local_bp:   as trace, but with the response to the same operator on all sites and both signs of the order parameter: also for the complex PEPOs of bh_a and xy_h1.5
 #   octant:     as local_bp, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
 #   bp_t:       the BP cut of local_bp at every time step (to D_evolve), so with the environment at the current temperature t, and one octant cut to D_CE at the end; only for the tfim models with cube symmetry
-#   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β
-#   bp_beta_plus: as bp_beta, but with longer loops, corrections for the weight that the cuts throw away, and two layers of Δβ in every time step (so steps of 2Δβ)
-#               the other models use the general version of both (evolve_final_general), where bp_beta_plus is bp_beta with the corrections; tfim_layer only has bp_beta
+#   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β, and after every cut a factor keeps the observables; for all models
 #   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for check_imaginary_time_evolution_vbpeps.jl
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
 #   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
 # trace, local_bp and steptrace may have the weight of the response behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT or UNIFORM_WEIGHT)
-const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "bp_beta_plus", "vbpeps", "steptrace", "double")
+const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps", "steptrace", "double")
 const TRACE_WEIGHT = 0.1
 const UNIFORM_WEIGHT = 0.0001
-# bp_beta and bp_beta_plus may have the bond dimension of the evolution behind their name, for example bp_beta_plus_D12 (otherwise D_evolve for tfim with cube symmetry and D_beta for the other models)
-base_method(method) = replace(replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1"), r"^(bp_beta|bp_beta_plus)_D[0-9]+$" => s"\1")
-evolution_D(m, method) = (D = match(r"_D([0-9]+)$", method); max(m.D_CE, D === nothing ? get(m, :D_beta, m.D_evolve) : parse(Int, D[1])))
+# bp_beta may have the bond dimension of the evolution behind its name, for example bp_beta_D12 (otherwise D_beta)
+base_method(method) = replace(replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1"), r"^bp_beta_D[0-9]+$" => "bp_beta")
+evolution_D(m, method) = (D = match(r"_D([0-9]+)$", method); max(m.D_CE, D === nothing ? m.D_beta : parse(Int, D[1])))
 trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? (method == "local_bp" ? UNIFORM_WEIGHT : TRACE_WEIGHT) : parse(Float64, w[1]))
-# CE_PEPO_TRUNCATION: one method for all models instead of PEPO_CHOICE (also the runs that read the PEPO file need it)
+# CE_PEPO_TRUNCATION: one method for all models instead of that of the model (also the runs that read the PEPO file need it)
 const PEPO_TRUNCATION = get(ENV, "CE_PEPO_TRUNCATION", "")
 base_method(PEPO_TRUNCATION) in ("", PEPO_METHODS...) || error("CE_PEPO_TRUNCATION = $PEPO_TRUNCATION: use one of $(join(PEPO_METHODS, ", "))")
 
-# the Δβ of one time step of the evolution
-step_dbeta(m) = base_method(pepo_truncation(m)) == "bp_beta_plus" && is_tfim_cube(m) ? 2 * m.dbeta : m.dbeta
 pepo_truncation(m) = m.exact ? "exact" : isempty(PEPO_TRUNCATION) ? m.method : PEPO_TRUNCATION
 # The name of the PEPO in the file names and in the column pepo of the results, so that rows of different PEPOs are not mixed; D_CE has its own column
 pepo_name(m) = m.exact ? "exact" : "$(pepo_truncation(m))_dbeta$(m.dbeta)"
@@ -162,9 +168,9 @@ model_observables(m) = m.kind === :ising ? [SpinOperators.σᶻ(Float64, Trivial
                        m.kind in (:xy, :xxz, :xy_field) ? [SpinOperators.S_z(Float64, Trivial), SpinOperators.S_x(Float64, Trivial)] :
                        [BosonOperators.n(Float64, Trivial; cutoff = m.cutoff),
                         (BosonOperators.b⁻(Float64, Trivial; cutoff = m.cutoff) + BosonOperators.b⁺(Float64, Trivial; cutoff = m.cutoff)) / 2]
-# a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the methods local_bp, octant, bp_t, bp_beta and bp_beta_plus
+# a rotation of the physical legs that reverses the order parameter and leaves H the same (up to the field δ), for the methods local_bp, octant, bp_t and bp_beta
 flip_operator(m) = m.kind === :xy_field ? ComplexF64[1 0; 0 -1] : m.kind === :bose_hubbard ? [n == k ? ComplexF64((-1)^n) : 0.0im for n in 0:m.cutoff, k in 0:m.cutoff] : Float64[0 1; 1 0]
-# The other symmetries of the legs for bp_beta and bp_beta_plus (GeneralEnvTruncation): keep leaves the order parameter the same, turn rotates it over 45 degrees, turn2 is the rotation around the z-axis of the
+# The other symmetries of the legs for bp_beta (FinalEnvTruncation): keep leaves the order parameter the same, turn rotates it over 45 degrees, turn2 is the rotation around the z-axis of the
 # antiferromagnets, which goes in the opposite direction on the other sublattice
 function order_symmetries(m)
     keep, z_turn = [1.0 0; 0 -1], Matrix(Diagonal([cis(π / 8), cis(-π / 8)]))

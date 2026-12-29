@@ -1,7 +1,7 @@
 # Plots of check_imaginary_time_evolution.jl. Per model: the BP value of the order parameter against β with its error and that of the second observable (one column per D_CE, one colour per method),
 # the same errors in one panel per observable (one colour per D_CE), the error against Δβ, and the errors with BP next to those with the octant (_octant).
 # All errors are differences with the reference (D_REF of the check, smallest Δβ) in the same contraction.
-# The figures of a model are in the folder of the model. A table with the rms errors goes to summary.csv and the terminal, with one score per method: the rms error of both observables together. We choose PEPO_CHOICE in models.jl from the
+# The figures of a model are in the folder of the model. A table with the rms errors goes to summary.csv and the terminal, with one score per method: the rms error of both observables together. We choose the method of the long runs from the
 # scores with the octant. The figure time_evolution_weights shows the score against the weight of trace for all models, with BP and with the octant.
 
 ENV["GKSwstype"] = "nul"
