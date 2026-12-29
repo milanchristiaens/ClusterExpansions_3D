@@ -11,7 +11,7 @@ CASES=${CASES:-$([ "$KIND" = near ] && echo vbpeps_bp || true)}
 SETS=${SETS:-}                                 # only these sets, for example "12_3 15_3"; empty: all sets of scan_sets.csv
 BETAS=${BETAS:-}                               # other β (separated by _); empty: compare (wide) or near (near)
 BUDGET_CORE_H=${BUDGET_CORE_H:-64}             # at most this per job; the small sets need much less, and only the time that is used counts
-TOL=${TOL:-1e-6}                               # near: the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
+TOL=${TOL:-1e-5}                               # near: the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
 TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not bp_beta
 AFTER=${AFTER:-}                               # job ids (separated by :) that these jobs wait for
 DRY=${DRY:-}                                   # true: only print the jobs

@@ -19,9 +19,9 @@ BETAS=${BETAS:-0.4_0.55_0.75}
 BETAS_DBETA=${BETAS_DBETA:-0.4_0.55}              # the β of the other Δβ
 BETA_PILOT=${BETA_PILOT:-0.4}
 DIMS=${DIMS:-$([ "$PART" = pilot ] && echo "18_3 18_4" || true)}   # chienv_chipeps: several for the pilot, one for the methods
-TOL=${TOL:-1e-6}                                  # the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
+TOL=${TOL:-1e-5}                                  # the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
 BUDGET_CORE_H=${BUDGET_CORE_H:-8}                 # at most this per β at D_CE; the evolved PEPO gets three times as much
-CORES=${CORES:-4}
+CORES=${CORES:-3}
 AFTER=${AFTER:-}                                  # job ids (separated by :) that the PEPO jobs wait for
 # ------------------------------------------
 

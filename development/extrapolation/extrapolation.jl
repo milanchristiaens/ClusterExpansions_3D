@@ -18,7 +18,7 @@ include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 # ======================================================================================================================
 const FIT_MODELS = split(get(ENV, "CE_MODELS", ""), '+'; keepempty = false)   # empty: every model with a scan
 const CASE = "vbpeps_bp"
-const GRAD_TOL = 1.0e-5                     # only converged points: ‖∇f‖ at the stop below this
+const GRAD_TOL = 1.0e-5                     # only converged points: the column converged, or ‖∇f‖ at the stop below this
 const MIN_CHIPEPS = 3                       # χpeps = 2 is far from scaling
 const MIN_POINTS = 4                        # a set needs this many usable β in T_RANGE
 const T_RANGE = (-0.0075, 0.0178)           # β/βc - 1 of the points
@@ -41,7 +41,7 @@ beta_range(c::Critical, tmax = T_RANGE[2]) = (c.bc * (1 + T_RANGE[1]), c.bc * (1
 function load_data(m, rows)
     data, xis = Dict{Tuple{Int,Int},Dict{Float64,Float64}}(), Dict(key => Dict{Tuple{Int,Int},Dict{Float64,NTuple{3,Float64}}}() for (key, _) in LENGTHS)
     for r in sort(rows; by = r -> r.eps_last, rev = true)
-        (r.timed_out === true || occursin("ERROR", r.check) || occursin("stopped", r.check) || !(r.eps_last <= GRAD_TOL) || !isfinite(r.obs1)) && continue
+        (r.timed_out === true || occursin("ERROR", r.check) || occursin("stopped", r.check) || !(r.converged === true || r.eps_last <= GRAD_TOL) || !isfinite(r.obs1)) && continue
         s, o = (r.chi_peps, r.chi_env), order_parameter(m, r.obs1, r.obs2)
         get!(data, s, Dict{Float64,Float64}())[r.beta] = o
         for (key, _) in LENGTHS

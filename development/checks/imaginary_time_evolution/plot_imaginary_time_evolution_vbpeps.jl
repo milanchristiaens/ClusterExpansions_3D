@@ -31,6 +31,12 @@ default(; markerstrokewidth = 0.5)
 # the method and the Δβ of a row, from its column pepo; local at D_evolve is the evolution without a cut
 row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
+# the Δβ at which we compare a method: that of BP_BETA for bp_beta, that of the model for the others, or the closest one with results
+function own_dbeta(m, rows, a)
+    dbeta = base_method(a) == "bp_beta" ? BP_BETA[m.name].dbeta : m.dbeta
+    return argmin(x -> abs(x - dbeta), unique(r.dbeta for r in rows if r.method == a))
+end
+own_rows(m, rows) = filter(r -> r.dbeta == own_dbeta(m, rows, r.method), rows)
 # a method with the D of its evolution behind the name, for example bp_beta_D12, looks like the method itself in another colour
 method_D(a) = (D = match(r"_D([0-9]+)$", a); D === nothing ? 0 : parse(Int, D[1]))
 method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, base_method(a), a) * (method_D(a) > 0 ? ", D $(method_D(a))" : "")
@@ -80,17 +86,17 @@ methods_of(rows) = sort(unique(r.method for r in rows); by = method_order)
 style(a) = (; color = method_color(a), marker = MARKERS[base_method(a)], markersize = 4, linestyle = a == "evolved" ? :dash : :solid)
 
 function figure_methods(model, m, t)
-    rows = filter(r -> isapprox(r.dbeta, m.dbeta), t.rows)
+    rows = own_rows(m, t.rows)
     isempty(rows) && return nothing
     ps = Any[]
     for (k, q, dq, name) in ((:order, :qmc_order, :qmc_order_error, order_label(m)), (:second, :qmc_second, :qmc_second_error, t.names))
-        p = plot(; title = "$model, Δβ $(m.dbeta), vbPEPS ($(replace(t.dims, "_" => ",")))", xlabel = "β", ylabel = "$name − QMC", legend = k === :second ? :outerright : false, legendfontsize = 7)
+        p = plot(; title = "$model, vbPEPS ($(replace(t.dims, "_" => ",")))", xlabel = "β", ylabel = "$name − QMC", legend = k === :second ? :outerright : false, legendfontsize = 7)
         plot!(p, collect(extrema(r.beta for r in rows)), [0.0, 0.0]; color = :gray, linestyle = :dot, label = "QMC")
         errors = unique((r.beta, r[dq]) for r in rows if isfinite(r[dq]))
         isempty(errors) || scatter!(p, first.(errors), zeros(length(errors)); yerror = last.(errors), color = :black, markershape = :square, markersize = 3, label = "")
         for a in methods_of(rows)
             c = filter(r -> r.method == a && isfinite(r[q]), rows)
-            isempty(c) || plot!(p, [r.beta for r in c], [r[k] - r[q] for r in c]; style(a)..., label = method_label(a, m))
+            isempty(c) || plot!(p, [r.beta for r in c], [r[k] - r[q] for r in c]; style(a)..., label = "$(method_label(a, m)), Δβ $(own_dbeta(m, rows, a))")
             bad = filter(r -> !r.ok, c)
             isempty(bad) || scatter!(p, [r.beta for r in bad], [r[k] - r[q] for r in bad]; marker = :circle, markersize = 8, markercolor = :transparent, markerstrokecolor = method_color(a), label = "")
         end
@@ -149,16 +155,16 @@ end
 function figure_time(model, m, t)
     dbs = sort(unique(r.dbeta for r in t.rows))
     βs(db) = sort(unique(r.beta for r in t.rows if r.dbeta == db))
-    lists = [([m.dbeta], βs(m.dbeta))]
+    lists = Any[(nothing, sort(unique(r.beta for r in own_rows(m, t.rows))))]
     length(dbs) > 1 && push!(lists, (dbs, intersect(map(βs, dbs)...)))
     ps = map(lists) do (list, βl)
-        p = plot(; title = "$model, Δβ $(join(list, ", ")), β $(join(βl, ", "))", xlabel = "time for the PEPO of one β (s)", ylabel = "rms difference with QMC", xscale = :log10, yscale = :log10,
+        p = plot(; title = "$model, Δβ $(list === nothing ? "of each method" : join(list, ", ")), β $(join(βl, ", "))", xlabel = "time for the PEPO of one β (s)", ylabel = "rms difference with QMC", xscale = :log10, yscale = :log10,
                  legend = :outerright, legendfontsize = 7, titlefontsize = 10)
         for a in methods_of(t.rows)
-            c = [x for db in list for x in (precision(t.rows, a, db, βl),) if x !== nothing && isfinite(x.rms) && isfinite(x.build_s) && x.build_s > 0]
+            c = [x for db in something(list, [own_dbeta(m, t.rows, a)]) for x in (precision(t.rows, a, db, βl),) if x !== nothing && isfinite(x.rms) && isfinite(x.build_s) && x.build_s > 0]
             isempty(c) && continue
             plot!(p, [x.build_s for x in c], [x.rms for x in c]; style(a)..., markersize = 6, label = method_label(a, m))
-            length(list) == 1 || annotate!(p, [(x.build_s, x.rms, text(" $(x.dbeta)", 6, :left, :bottom)) for x in c])
+            list === nothing || annotate!(p, [(x.build_s, x.rms, text(" $(x.dbeta)", 6, :left, :bottom)) for x in c])
         end
         p
     end
@@ -168,11 +174,11 @@ end
 
 # the difference with QMC against D_CE, for the methods and β with more than one D_CE
 function figure_dce(model, m, t)
-    rows = filter(r -> isapprox(r.dbeta, m.dbeta) && r.method != "evolved", t.rows)
+    rows = filter(r -> r.method != "evolved", own_rows(m, t.rows))
     several = filter(k -> length(unique(r.D_CE for r in rows if (r.method, r.beta) == k)) > 1, sort(unique((r.method, r.beta) for r in rows)))
     isempty(several) && return nothing
     ps = map(((:order, :qmc_order, order_label(m)), (:second, :qmc_second, t.names))) do (k, q, name)
-        p = plot(; title = "$model, Δβ $(m.dbeta)", xlabel = "D_CE", ylabel = "$name − QMC", xticks = sort(unique(r.D_CE for r in rows)), legend = k === :second ? :outerright : false, legendfontsize = 7)
+        p = plot(; title = "$model", xlabel = "D_CE", ylabel = "$name − QMC", xticks = sort(unique(r.D_CE for r in rows)), legend = k === :second ? :outerright : false, legendfontsize = 7)
         hline!(p, [0.0]; color = :gray, linestyle = :dot, label = "QMC")
         for (i, (a, β)) in enumerate(several)
             c = sort(filter(r -> (r.method, r.beta) == (a, β) && isfinite(r[q]), rows); by = r -> r.D_CE)
@@ -186,12 +192,12 @@ end
 # the rms difference with QMC of every method for every model, over the β that all its methods have. all: model => (settings, rows)
 function figure_models(all)
     p = plot(; xlabel = "", ylabel = "rms difference with QMC", yscale = :log10, xticks = (eachindex(all), first.(all)), xlims = (0.5, length(all) + 0.5), legend = :outerright, legendfontsize = 7)
-    for a in filter(!=("evolved"), methods_of(reduce(vcat, [t.rows for (_, (_, t)) in all])))
+    for a in filter(a -> a != "evolved" && method_D(a) == 0, methods_of(reduce(vcat, [t.rows for (_, (_, t)) in all])))
         c = Tuple{Int, Float64}[]
         for (i, (_, (m, t))) in enumerate(all)
-            rows = filter(r -> isapprox(r.dbeta, m.dbeta) && r.method != "evolved", t.rows)
+            rows = filter(r -> r.method != "evolved" && method_D(r.method) == 0, own_rows(m, t.rows))
             βs = intersect([[r.beta for r in rows if r.method == b] for b in methods_of(rows)]...)
-            x = isempty(βs) ? nothing : precision(rows, a, m.dbeta, βs)
+            x = isempty(βs) || !(a in methods_of(rows)) ? nothing : precision(rows, a, own_dbeta(m, rows, a), βs)
             x === nothing || !isfinite(x.rms) || push!(c, (i, x.rms))
         end
         isempty(c) || plot!(p, first.(c), last.(c); style(a)..., markersize = 6, label = method_label(a, nothing))

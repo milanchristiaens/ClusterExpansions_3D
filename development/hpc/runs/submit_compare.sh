@@ -9,7 +9,8 @@ CASES=${CASES:-"svd_P05 octantleadweighted vbpeps_bp"}   # vbpeps_bp or the case
 DIMS=${DIMS:-}                                 # chienv_chipeps for all cases; empty: the table below
 BETAS=${BETAS:-compare}                        # compare (betas and betas_high of models.jl), near, high or a list separated by _
 BUDGET_CORE_H=${BUDGET_CORE_H:-77}             # core hours per case: 64 for the ten β near the transition, and the same per β for the two high β
-CORES=${CORES:-4}
+CORES=${CORES:-4}                              # of the CTMRG3D cases
+CORES_VBPEPS=${CORES_VBPEPS:-3}
 WALLTIME=${WALLTIME:-30:00:00}
 TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not bp_beta
 DBETAS=${DBETAS:-}                             # the vbPEPS also runs on the PEPOs with these other Δβ, for the extrapolation to Δβ = 0, for example "0.0025 0.01"
@@ -36,7 +37,7 @@ for m in $MODELS; do
         [[ $base == tfim_layer && $c == octant* ]] && c=octantgeneral
         d=${DIMS:-$(dims "$c" "$D")}
         cores=$CORES; [[ $D -ge 5 && $c != vbpeps_bp ]] && cores=$(( CORES > 5 ? CORES : 5 ))   # a CTMRG step at D_CE = 5 needs more memory
-        job=ctmrg; [ "$c" = vbpeps_bp ] && job=vbpeps
+        job=ctmrg; [ "$c" = vbpeps_bp ] && { job=vbpeps; cores=$CORES_VBPEPS; }
         dbs=model; [[ $c == vbpeps_bp && $m != tfim_g0 ]] && dbs="model $DBETAS"
         for db in $dbs; do
             name=${m}_$c; dbeta=""

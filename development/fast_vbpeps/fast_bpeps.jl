@@ -1,5 +1,5 @@
 # The vbPEPS of ClusterExpansions (src/bpeps/) on BetterPEPSKit (Lander Burgelman e.a.), the fast variant of the vbPEPS compare (VBPEPS_IMPL = :betterpepskit). It runs in its own environment (development/fast_vbpeps), because BetterPEPSKit needs MPSKit 0.14 and OptimKit 0.5,
-# and reads O, M and the start states from the PEPO file as plain arrays. It is the algorithm of bpeps_optimize / bpeps_observables with the improvements of Lander's example.jl: block-Krylov decompositions, a gap cut of the spectrum (truncgap), ImplicitGradient with GMRES and a start environment grown from a product state.
+# and reads O, M and the start states from the PEPO file as plain arrays. It is the algorithm of bpeps_optimize / bpeps_observables with the improvements of Lander's example.jl: block-Krylov decompositions, a gap cut of the spectrum (truncgap), ImplicitGradient with GMRES, a start environment grown from a product state and a preconditioner for the LBFGS.
 module FastBpeps
 
 using LinearAlgebra
@@ -135,7 +135,8 @@ end
 # ----------------------------------------------------------------------------------------------------------------------
 # bpeps_optimize / bpeps_observables: as in bpeps_main.jl, with O the 2D PEPO tensor (bpeps_pepo_tensor of ClusterExpansions) and the start state psi0 (an InfinitePEPS) given, because its power method is a function of ClusterExpansions.
 # Keywords as bpeps_optimize, and: boundary_c4v (C4vCTMRG, or SimultaneousCTMRG), symmetric (RotateReflect() or none), sparse (block-Krylov or dense decompositions),
-# truncation_window and truncation_rtol (the gap cut of truncgap), gradient_tol, gradient_maxiter and gradient_krylovdim (the GMRES solver of ImplicitGradient)
+# truncation_window and truncation_rtol (the gap cut of truncgap), gradient_tol, gradient_maxiter and gradient_krylovdim (the GMRES solver of ImplicitGradient),
+# precondition and regularization (LocalPreconditioner), stall_iterations, stall_calls and stall_tol (stop when f no longer decreases; stall_tol = 0: never)
 # ----------------------------------------------------------------------------------------------------------------------
 struct BpepsTimeLimit <: Exception end
 struct BpepsGuardStop <: Exception end
@@ -156,6 +157,7 @@ function bpeps_optimize(
         boundary_tol = 1.0e-8, boundary_maxiter = 400, boundary_verbosity = 0,
         gradient_tol = 1.0e-6, gradient_maxiter = 20, gradient_krylovdim = 30,
         optimizer_memory = 64, optimizer_tol = 1.0e-5, optimizer_maxiter = 75, optimizer_verbosity = 0,
+        precondition::Bool = true, regularization = 100.0, stall_iterations::Int = 10, stall_calls::Int = 30, stall_tol = 1.0e-8,
         state0 = nothing, differentiate_environment::Bool = false, max_seconds = Inf,
         guard_every::Int = 0, guard_early_every::Int = 10, guard_early_until::Int = 50, guard_tol = 1.0e-5, guard_jump = 100.0, guard_reset::Bool = true,
     )
@@ -181,6 +183,28 @@ function bpeps_optimize(
     costfun = generate_bpeps_cost_function(T; symmetrization, boundary_alg2 = deepcopy(boundary_alg), boundary_alg3 = deepcopy(boundary_alg),
                                            gradient_alg, differentiate_environment)
     retract, finalize! = bpeps_symmetrize_retract_and_finalize!(symmetrization, bpeps_retract)
+
+    # Preconditioner: instead of the gradient g the LBFGS uses g̃ with (N + δ) g̃ = g, N = the environment of one tensor of <psi|psi> (the overlap of two
+    # changes of the tensor) and δ = regularization * |g|^2 / iteration. The steps then account for how much a change of the tensor changes the state.
+    preconditioner = precondition ? PEPSKit.LocalPreconditioner(; regularization, krylovdim = 30, tol = 1.0e-10) : nothing
+    tol_state = Ref((; iter = 0, gradnorm = 1.0))
+    function precondition_gradient(x, g)
+        precondition || return deepcopy(g)
+        return @timeit to "bPEPS: preconditioner" begin
+            g̃ = PEPSKit.peps_precondition((x[1], x[2]), g, tol_state[], preconditioner)
+            symmetrize!(PEPSKit.peps_project_tangent(g̃, x[1]), symmetrization)
+        end
+    end
+
+    # Extra stop: the lowest f went down by less than stall_tol in the last stall_iterations iterations, or in the last stall_calls calls of the cost function
+    # (line searches without progress). Near βc the gradient can stay above optimizer_tol, because f makes small jumps when the gap cut changes the boundary dimension.
+    f_lowest = Tuple{Int, Float64}[]    # (calls, lowest f) after every iteration
+    stalled = Ref(false)
+    function shouldstop(x, f, g, numfg, numiter, t)
+        push!(f_lowest, (numfg, isempty(f_lowest) ? f : min(f, f_lowest[end][2])))
+        old = max(length(f_lowest) - stall_iterations, something(findlast(p -> p[1] <= numfg - stall_calls, f_lowest), 0))
+        return numiter >= optimizer_maxiter || (old >= 1 && f_lowest[old][2] - f_lowest[end][2] < stall_tol)
+    end
 
     ncalls = Ref(0)
     iters_done = Ref(0)
@@ -215,9 +239,10 @@ function bpeps_optimize(
         x, f, g = finalize!(x, f, g, numiter)
         last_state[] = (x, f)
         iters_done[] = numiter
+        # x = (peps, env2, env3), needed to give because g⋅g depends on location x of curved parameter space
+        ng = sqrt(PEPSKit.real_inner(x, g, g))
+        tol_state[] = (; iter = numiter, gradnorm = ng)
         if guard_every > 0
-            # x = (peps, env2, env3), needed to give because g⋅g depends on location x of curved parameter space
-            ng = sqrt(PEPSKit.real_inner(x, g, g))
             # Smallest norm seen so far
             ng_min[] = min(ng_min[], ng)
             
@@ -235,6 +260,7 @@ function bpeps_optimize(
                 
                 # If guard reset is True: replace carried environments by fresh environments
                 if guard_reset
+                    f_fresh - f > stall_tol && empty!(f_lowest)
                     # Recalculate the cost and gradient (before this x had still old env's )
                     x, f, g = finalize!((x[1], env2f, env3f), counted_costfun((x[1], env2f, env3f))..., numiter)
                     ng = sqrt(PEPSKit.real_inner(x, g, g))
@@ -259,7 +285,19 @@ function bpeps_optimize(
         (psi, env2, env3), cost, _, numfg, normgradhistory = @timeit to "bPEPS: LBFGS optimization" optimize(
             counted_costfun, (psi_start, env2_0, env3_0), optimizer_alg;
             inner = PEPSKit.real_inner, retract, (transport!) = bpeps_transport!, (finalize!) = finalize_limited!,
+            precondition = precondition_gradient, shouldstop,
         )
+        # stopped by shouldstop, or by OptimKit because a line search made no progress
+        stalled[] = last(normgradhistory) > optimizer_tol && iters_done[] < optimizer_maxiter
+        # The last state must pass the guard too, otherwise we go back to the last state that passed
+        if guard_every > 0
+            f_fresh, = @timeit to "bPEPS: guard (fresh cost)" fresh_environments(psi)
+            guard_checks[] += 1
+            if !(abs(f_fresh - cost) <= guard_tol) && guard_good_iter[] > 0
+                (psi, env2, env3), cost, ng_good = last_good[]
+                normgradhistory = [ng_good]
+            end
+        end
     catch err
         (err isa BpepsTimeLimit || err isa BpepsGuardStop) || rethrow()
         numfg = ncalls[]
@@ -273,7 +311,7 @@ function bpeps_optimize(
         end
     end
     normgrad = normgradhistory === nothing ? NaN : last(normgradhistory)
-    return (; psi, env2, env3, cost, numfg, normgrad, timed_out, guard_checks = guard_checks[], guard_stopped = guard_stopped[],
+    return (; psi, env2, env3, cost, numfg, normgrad, timed_out, stalled = stalled[], guard_checks = guard_checks[], guard_stopped = guard_stopped[],
              guard_good_iter = guard_good_iter[])
 end
 
@@ -328,7 +366,7 @@ function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; wa
     STATES[key] = (result.r.psi, result.r.env2, result.r.env3)
     f_fresh = fresh_check ? bpeps_fresh_cost(O, result.r.psi, χenv; kwargs...) : NaN
     sp = spectra ? (; bpeps_transfer_spectra(result.r)..., psi = convert(Array, result.r.psi[1, 1])) : (;)
-    return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, normgrad = result.r.normgrad,
+    return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, stalled = result.r.stalled, normgrad = result.r.normgrad,
             m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh, guard_checks = result.r.guard_checks, guard_stopped = result.r.guard_stopped,
             guard_good_iter = result.r.guard_good_iter, sp...)
 end
