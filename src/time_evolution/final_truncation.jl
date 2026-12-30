@@ -45,11 +45,12 @@ _physical(X::LayerProduct) = size(X.A.x, 1)
 _nclasses(A) = length(A.legs)
 _first_leg(A, c) = findfirst(==(c), A.classes)
 
-# D: directions kept in the evolution (fewer when the cut would split directions that belong together); flip, keep, turn, turn2: the one-site operators of the symmetries of LegSymmetry;
+# D: directions kept in the second evolution (fewer when the cut would split directions that belong together); D_first: those of the first evolution, which only gives the environment; flip, keep, turn, turn2: the one-site operators of the symmetries of LegSymmetry;
 # spin: the odd directions are all but the first one, otherwise those of the flip; weight: of the uniform response (BPEnvTruncation) in the first evolution and the last cut;
 # loops: the lengths of the loops around the bond in the cuts of the evolution; last_loops: those in the observables that the last cut keeps
 struct FinalEnvTruncation <: EnvTruncation
     D::Int
+    D_first::Int
     flip::Matrix
     keep::Union{Nothing,Matrix}
     turn::Union{Nothing,Matrix}
@@ -60,8 +61,8 @@ struct FinalEnvTruncation <: EnvTruncation
     last_loops::Vector{Int}
     tol::Float64
 end
-FinalEnvTruncation(D::Int; flip, keep = nothing, turn = nothing, turn2 = nothing, spin = false, weight = 1.0e-4, loops = [4], last_loops = [4, 6, 8], tol = 1.0e-7) =
-    FinalEnvTruncation(D, flip, keep, turn, turn2, spin, weight, loops, last_loops, tol)
+FinalEnvTruncation(D::Int; D_first = D, flip, keep = nothing, turn = nothing, turn2 = nothing, spin = false, weight = 1.0e-4, loops = [4], last_loops = [4, 6, 8], tol = 1.0e-7) =
+    FinalEnvTruncation(D, D_first, flip, keep, turn, turn2, spin, weight, loops, last_loops, tol)
 const SMALLEST_ORDER = 1.0e-4                             # below this there is no order, and then we do not keep the order parameter in the cuts
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -561,14 +562,14 @@ function _first_evolution(L::RealPEPO, n, alg)
     As, Ps, seconds, t0 = RealPEPO[], Vector{Matrix{Float64}}[], Float64[], time()
     for k in 1:n
         X = k == 1 ? L : _layer_product(A, L)
-        if all(length.(X.legs) .<= alg.D)
+        if all(length.(X.legs) .<= alg.D_first)
             A, _ = _normalized(k == 1 ? L : _stack(A, L))
             v = nothing
             P = [Matrix(1.0I, length(s), length(s)) for s in X.legs]
         else
             start = v === nothing ? nothing : [normalize(kron(v[c], [1.0; fill(1.0e-3, length(L.legs[c]) - 1)]) .+ 1.0e-6) for c in eachindex(v)]
             Gs, u = _uniform_grams(X, alg.weight; start)
-            P = [_final_projector(Gs[c], alg.D, X.legs[c]; response = true) for c in eachindex(Gs)]
+            P = [_final_projector(Gs[c], alg.D_first, X.legs[c]; response = true) for c in eachindex(Gs)]
             A, _ = _normalized(_cut(X, P))
             v = [normalize(P[c]' * (X.legs[c].metric .* u[c]) .* A.legs[c].metric) for c in eachindex(P)]
         end
@@ -635,10 +636,10 @@ function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = 
     shapes = _loop_shapes(alg.last_loops, L.classes)
     run = _first_evolution(L, maximum(first, steps), alg)
     rests = [rest > 1.0e-9 ? _real_pepo(layer(rest), alg, rot) : nothing for (_, rest) in steps]
-    # the second evolutions do not depend on each other: one thread for every β
+    # the second evolutions do not depend on each other: one thread for every β, and the threads that are left go to the matrix products
     evolved, times = Vector{Any}(undef, length(steps)), zeros(length(steps))
     blas_threads = BLAS.get_num_threads()
-    Threads.nthreads() > 1 && BLAS.set_num_threads(1)
+    Threads.nthreads() > 1 && BLAS.set_num_threads(max(1, Threads.nthreads() ÷ length(steps)))
     @sync for i in sortperm(first.(steps); rev = true)
         Threads.@spawn begin
             t0 = time()

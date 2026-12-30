@@ -75,7 +75,7 @@ function step_env_pepos(m, method, betas, layer; evolve_s, cut_s)
         Os = evolve_pepos(m, betas, dβ -> dβ == 0 ? layer(dβ) : small_layer(dβ), BPEnvTruncation(D; Dmid = 0, weight = UNIFORM_WEIGHT, flip = flip_operator(m)); seconds = evolve_s)
         return map(O -> (t0 = time(); Ocut = cut_pepo(m, O, "octant", m.D_CE, nothing); push!(cut_s, time() - t0); Ocut), Os)
     end
-    alg = FinalEnvTruncation(D; flip = flip_operator(m), order_symmetries(m)..., weight = UNIFORM_WEIGHT)
+    alg = FinalEnvTruncation(D; D_first = min(D, max(m.D_beta, m.D_CE)), flip = flip_operator(m), order_symmetries(m)..., weight = UNIFORM_WEIGHT)
     return evolve_final(small_layer, betas, m.dbeta, m.D_CE, alg; rot, ops = kept_operators(m), octant = m.octant, seconds = evolve_s, cut_seconds = cut_s)
 end
 # the operators that the cuts of bp_beta keep: that of the order parameter and the second observable of the figures, if it is not the order parameter in another direction

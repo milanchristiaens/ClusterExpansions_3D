@@ -22,6 +22,7 @@ DIMS=${DIMS:-$([ "$PART" = pilot ] && echo "18_3 18_4" || true)}   # chienv_chip
 TOL=${TOL:-1e-6}                                  # the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
 BUDGET_CORE_H=${BUDGET_CORE_H:-8}                 # at most this per β at D_CE; the evolved PEPO gets three times as much
 CORES=${CORES:-3}
+CORES_PEPO=${CORES_PEPO:-6}                       # of the PEPO jobs; with another number all of them are threads
 AFTER=${AFTER:-}                                  # job ids (separated by :) that the PEPO jobs wait for
 # ------------------------------------------
 
@@ -32,7 +33,7 @@ total=0
 # pepos method D Δβs β after [dims]: the PEPO files, prints the job id
 pepos() {
     local id
-    id=$(qsub ${5:+-W depend=afterok:$5} -N "itv_pepos_$1_D$2" -v "MODELS=${MODEL}_D$2,TRUNCATION=$1,DBETAS=${3// /_},BETAS=$4,ONLY_BETAS=true${6:+,DIMS=$6}" development/hpc/runs/job_pepos.pbs)
+    id=$(qsub ${5:+-W depend=afterok:$5} -N "itv_pepos_$1_D$2" -l nodes=1:ppn=$CORES_PEPO -v "MODELS=${MODEL}_D$2,TRUNCATION=$1,CORES=$CORES_PEPO$([ "$CORES_PEPO" = 6 ] || echo ",THREADS=$CORES_PEPO"),DBETAS=${3// /_},BETAS=$4,ONLY_BETAS=true${6:+,DIMS=$6}" development/hpc/runs/job_pepos.pbs)
     echo "${id%%.*}"
 }
 # vbpeps method D Δβ β dims after [more settings]: one vbPEPS job, sets JOB
