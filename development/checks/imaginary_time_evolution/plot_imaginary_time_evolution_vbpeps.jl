@@ -39,7 +39,7 @@ end
 own_rows(m, rows) = filter(r -> r.dbeta == own_dbeta(m, rows, r.method), rows)
 # a method with the D of its evolution behind the name, for example bp_beta_D12, looks like the method itself in another colour
 method_D(a) = (D = match(r"_D([0-9]+)$", a); D === nothing ? 0 : parse(Int, D[1]))
-method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, base_method(a), a) * (method_D(a) > 0 ? ", D $(method_D(a))" : "")
+method_label(a, m) = a == "evolved" ? "No cut (D $(m.D_evolve))" : get(LABELS, base_method(a), a) * (startswith(a, "bp_beta_bpcut") ? ", BP cut" : "") * (method_D(a) > 0 ? ", D $(method_D(a))" : "")
 method_color(a) = method_D(a) > 0 ? [:teal, :sienna, :goldenrod][mod1(method_D(a), 3)] : COLORS[a]
 method_order(a) = (findfirst(==(base_method(a)), ORDER), method_D(a))
 # the second observable: obs2, but for bh_a and xy_h1.5 obs2 is the order parameter and obs1 the density or Sᶻ
@@ -58,11 +58,11 @@ function pepo_seconds(m, r)
     return NaN, NaN
 end
 
-function table_rows(model, m, ref)
+function table_rows(model, m, ref; set = PLOT_DIMS)
     rs = filter(r -> isfinite(r.obs1) && isfinite(r.obs2), read_results(CHECK, model))
     isempty(rs) && return nothing
     dims = ["$(r.chi_env)_$(r.chi_peps)" for r in rs]
-    d = isempty(PLOT_DIMS) ? argmax(d -> count(==(d), dims), unique(dims)) : PLOT_DIMS
+    d = isempty(set) ? argmax(d -> count(==(d), dims), unique(dims)) : set
     rs = newest_rows(r -> (row_method(r, m), row_dbeta(r), r.beta, r.D_CE), rs[dims .== d])
     qmc_second(β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), ref.second); i === nothing ? NaN : ref.second[i][2])
     value(x) = x === nothing ? NaN : x
@@ -189,17 +189,25 @@ function figure_dce(model, m, t)
     return panel_figure(ps; layout = grid(1, 2, widths = [0.42, 0.58]), size = (1200, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
 end
 
-# the rms difference with QMC of every method for every model, over the β that all its methods have. all: model => (settings, rows)
+# the rms difference with QMC of every method for every model: every method with its largest (χenv, χpeps) that has MODEL_POINTS β, and all its β there. all: model => (settings, reference)
+const MODEL_POINTS = 3
+function model_precision(model, m, ref)
+    sets = unique("$(r.chi_env)_$(r.chi_peps)" for r in read_results(CHECK, model) if isfinite(r.obs1))
+    best = Dict{String, Any}()
+    for d in sort(sets; by = d -> reverse(parse.(Int, split(d, '_'))))
+        rows = filter(r -> r.method != "evolved" && method_D(r.method) == 0, own_rows(m, main_rows(m, table_rows(model, m, ref; set = d)).rows))
+        for a in unique(r.method for r in rows)
+            βs = [r.beta for r in rows if r.method == a && isfinite(r.qmc_order)]
+            length(βs) >= MODEL_POINTS && (best[a] = precision(rows, a, own_dbeta(m, rows, a), βs))
+        end
+    end
+    return best
+end
 function figure_models(all)
     p = plot(; xlabel = "", ylabel = "rms difference with QMC", yscale = :log10, xticks = (eachindex(all), first.(all)), xlims = (0.5, length(all) + 0.5), legend = :outerright, legendfontsize = 7)
-    for a in filter(a -> a != "evolved" && method_D(a) == 0, methods_of(reduce(vcat, [t.rows for (_, (_, t)) in all])))
-        c = Tuple{Int, Float64}[]
-        for (i, (_, (m, t))) in enumerate(all)
-            rows = filter(r -> r.method != "evolved" && method_D(r.method) == 0, own_rows(m, t.rows))
-            βs = intersect([[r.beta for r in rows if r.method == b] for b in methods_of(rows)]...)
-            x = isempty(βs) || !(a in methods_of(rows)) ? nothing : precision(rows, a, own_dbeta(m, rows, a), βs)
-            x === nothing || !isfinite(x.rms) || push!(c, (i, x.rms))
-        end
+    points = [model_precision(model, m, ref) for (model, (m, ref)) in all]
+    for a in sort(unique(reduce(vcat, collect.(keys.(points)))); by = method_order)
+        c = [(i, x[a].rms) for (i, x) in enumerate(points) if haskey(x, a) && isfinite(x[a].rms)]
         isempty(c) || plot!(p, first.(c), last.(c); style(a)..., markersize = 6, label = method_label(a, nothing))
     end
     return plot!(p; size = (760, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
@@ -224,7 +232,7 @@ function main()
             end
         end
         every_D, t = t, main_rows(m, t)
-        push!(all, model => (m, t))
+        push!(all, model => (m, ref))
         println("rms difference with QMC of both observables and the mean time for the PEPO of one β:")
         for db in sort(unique(r.dbeta for r in t.rows)), a in methods_of(t.rows)
             βs = sort(unique(r.beta for r in t.rows if r.method == a && r.dbeta == db))

@@ -1,5 +1,6 @@
 # Figures of the comparison of the algorithms (run_ctmrg.jl, run_vbpeps.jl): per model and PEPO the order parameter against β, the difference with the reference and the second observable, one curve per case.
 # A case is drawn at the dims of its newest run, with the newest row per β; the figure is data/comparing_algorithms/<model>/compare_D<D_CE>_<pepo>.
+# The legend gives the core hours of every curve: the evolution of the PEPO, which is the same for all algorithms, plus the contraction (only the contraction when the PEPO is exact).
 # When the vbPEPS ran on PEPOs with several Δβ (or at one with BP(β)), it also gets its own figure vbpeps_dbeta_D<D_CE>_<method>: the vbPEPS at every Δβ and the extrapolation to Δβ = 0, without the other algorithms.
 # Its differences with QMC have the error bars of the QMC on the zero line.
 # The x axis is compressed above the β near the transition (marked with //): the betas_high get XBREAK_SHARE of its width.
@@ -13,6 +14,8 @@ include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "tools", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
+include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
+include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -20,8 +23,8 @@ include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 const PLOT_MODELS = String[]           # empty: every model with results
 # the cases in the order of the legend: name, label, colour (cases that are not in the list come last)
 const CASE_STYLES = [
-    ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :darkorange),
-    ("oblique", "Oblique", :crimson), ("octantleadweighted", "Octant (lead)", :purple), ("octantsigmaweighted", "Octant (sigma)", :teal), ("octantunweighted", "Octant (unw.)", :olive),
+    ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
+    ("oblique", "Oblique", :crimson), ("obliqueclass", "Oblique (P = 0, class)", :darkorange), ("octantleadweighted", "Octant (lead)", :purple), ("octantsigmaweighted", "Octant (sigma)", :teal), ("octantunweighted", "Octant (unw.)", :olive),
     ("octantgeneral", "Octant (general)", :mediumorchid), ("octantfold", "Octant (hybrid)", :deeppink), ("octantfull", "Octant (full cube)", :orangered), ("vbpeps_bp", "VbPEPS", :darkgreen),
 ]
 # for these models the figure of the vbPEPS alone also uses its results on the BP(β) PEPOs of the check of the evolution (submit_check_imaginary_time_evolution_vbpeps.sh)
@@ -34,72 +37,33 @@ const CASE_DIMS = Dict("octantleadweighted" => (17, 5))       # (χenv, χpeps) 
 const FROM_RUN = Dict(c => "20261202_1500" for c in ("octantunweighted", "octantsigmaweighted", "octantleadweighted"))
 # Figures for a talk, in the subfolder steps: the reference alone, then BP, then one more of these cases per figure
 const STEPS = Dict("tfim_g0" => ["svd_P05", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_bp"])
-# a cross: a failed check, no progress, or not converged with ϵ (CTMRG3D) or the gradient (vbPEPS) above these
-const CROSS_EPS_CTMRG = 1.0e-5
-const CROSS_GRAD_VBPEPS = 1.0e-4
-const XBREAK_SHARE = 0.2               # share of the x axis for the betas_high (beyond the break)
 const LEGEND_FONTSIZE = 7
 const DBETA_COLORS = [:darkgreen, :royalblue, :darkorange, :purple, :gray]      # of the vbPEPS at every Δβ, from small to large
 default(; markerstrokewidth = 0.3)
 # ======================================================================================================================
 
-# vbPEPS timed out without a known gradient but with a passed fresh-f check: no cross but an open marker
-open_marker(r) = r.algorithm == "vbPEPS" && r.timed_out === true && occursin("Δf", r.check) && !occursin("check failed", r.check) && isnan(r.eps_last)
-crossed(r) = any(t -> occursin(t, r.check), ("check failed", "unphysical", "stopped (no progress)")) ||
-             (!open_marker(r) && r.algorithm != "BP" && r.converged !== true && !(r.eps_last <= (r.algorithm == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG)))
-
-dims(r) = (r.chi_env, r.chi_peps)
-function case_curve(case, rows)
+function case_curve(case, rows, model)
     recent = filter(r -> r.run >= get(FROM_RUN, case, ""), rows)
     isempty(recent) || (rows = recent)
     d = get(CASE_DIMS, case, nothing)
     d in dims.(rows) || (d = dims(rows[argmax([r.run for r in rows])]))
     rows = sort(newest_rows(r -> round(r.beta; digits = 8), filter(r -> dims(r) == d, rows)); by = r -> r.beta)
     k = findfirst(s -> s[1] == case, CASE_STYLES)
-    label = (k === nothing ? case : CASE_STYLES[k][2]) * (case == "bp" ? "" : ": ($(d[1]), $(d[2]))")
+    label = (k === nothing ? case : CASE_STYLES[k][2]) * (case == "bp" ? "" : ": ($(d[1]), $(d[2]))") * ", " * cost_label(pepo_core_hours(model, rows[1].D_CE, rows[1].pepo, [r.beta for r in rows]), core_hours(rows))
     return (; case, rows, label, color = k === nothing ? nothing : CASE_STYLES[k][3], order = something(k, length(CASE_STYLES) + 1))
 end
-function all_curves(rows)
-    curves = sort([case_curve(c, filter(r -> r.case == c, rows)) for c in unique(r.case for r in rows)]; by = c -> (c.order, c.case))
+function all_curves(rows, model)
+    curves = sort([case_curve(c, filter(r -> r.case == c, rows), model) for c in unique(r.case for r in rows)]; by = c -> (c.order, c.case))
     n = 0
     return map(c -> c.color === nothing ? merge(c, (; color = EXTRA_COLORS[mod1(n += 1, end)])) : c, curves)
 end
-
-# Compressed x axis: the β up to the largest of betas as they are, those above squeezed into XBREAK_SHARE of the width. Returns the map, the ticks and the position of the break (nothing: no break)
-function x_axis(m, βs)
-    lo, b = min(minimum(βs), minimum(m.betas)), maximum(vcat(m.betas, near_betas(m)))
-    high = sort(unique(filter(>(b), βs)))
-    if isempty(high)
-        pad = 0.03 * (maximum(βs) - lo)
-        return (; f = identity, ticks = :auto, xbreak = nothing, lims = (lo - pad, maximum(βs) + pad))
-    end
-    s = XBREAK_SHARE / (1 - XBREAK_SHARE) * (b - lo) / (maximum(high) - b)
-    f(x) = x <= b ? x : b + (x - b) * s
-    steps = [0.005, 0.01, 0.02, 0.05, 0.1]
-    step = steps[something(findfirst(>=((b - lo) / 6), steps), length(steps))]
-    lows = collect(ceil(lo / step) * step:step:b + 1.0e-9)
-    marks = length(high) > 3 ? high[[1, end]] : high
-    ticks = (vcat(lows, f.(marks)), vcat([@sprintf("%g", round(x; digits = 3)) for x in lows], [@sprintf("%g", x) for x in marks]))
-    pad = 0.03 * (f(maximum(high)) - lo)
-    return (; f, ticks, xbreak = (b + f(minimum(high))) / 2, lims = (lo - pad, f(maximum(high)) + pad))
-end
-# a line does not cross the break: NaN between the last point before and the first point after it
-function broken_line(X, βs, ys)
-    x = X.f.(βs)
-    i = X.xbreak === nothing ? nothing : findfirst(>(X.xbreak), x)
-    (i === nothing || i == 1) && return x, ys
-    return vcat(x[1:(i - 1)], NaN, x[i:end]), vcat(ys[1:(i - 1)], NaN, ys[i:end])
-end
-
-second_label(m) = m.kind === :ising ? "⟨σˣ⟩" : m.kind === :bose_hubbard ? "⟨n⟩" : m.kind === :xy_field ? "⟨Sᶻ⟩" : "Angle of ⟨S⟩ to the field axis (°)"
-second_value(m, r) = m.kind in (:ising,) ? r.obs2 : m.kind in (:bose_hubbard, :xy_field) ? r.obs1 : hypot(r.obs1, r.obs2) < 0.02 ? NaN : atand(abs(r.obs2), abs(r.obs1))
 
 # One figure of these curves; X and lims (the y ranges of the first two panels) are the same for the steps
 function figure(m, name, curves, ref, X, lims)
     order(r) = order_parameter(m, r.obs1, r.obs2)
     difference(r) = (v = ref.value(r.beta); v === nothing ? NaN : order(r) - v)
     lo, hi = X.βs[1], X.βs[end]
-    p1 = plot(; xlabel = "β", ylabel = order_label(m), title = name, legend = :bottomright, legendfontsize = LEGEND_FONTSIZE, ylims = lims[1])
+    p1 = plot(; xlabel = "β", ylabel = order_label(m), title = name, legend = :topleft, legendfontsize = LEGEND_FONTSIZE, ylims = lims[1])
     p2 = ref === nothing ? nothing : plot(; xlabel = "β", ylabel = "$(order_label(m)) - $(ref.label)", title = "Difference with $(ref.label)", legend = false, ylims = lims[2])
     p3 = any(r -> isfinite(second_value(m, r)), r for c in curves for r in c.rows) && !(m.kind === :ising && m.g == 0) ? plot(; xlabel = "β", ylabel = second_label(m), legend = false) : nothing
     if ref !== nothing
@@ -133,7 +97,7 @@ end
 function plot_group(model, D, pepo, rows)
     m = model_settings("$(model)_D$D")
     out = model_data_dir("comparing_algorithms", model)
-    all = all_curves(rows)
+    all = all_curves(rows, model)
     # tfim_g0: BP is known in closed form
     if m.kind === :ising && m.g == 0
         βs = collect(range(extrema(r.beta for r in rows)...; length = 200))
@@ -147,7 +111,9 @@ function plot_group(model, D, pepo, rows)
     order(r) = order_parameter(m, r.obs1, r.obs2)
     reference(β) = ref === nothing ? NaN : something(ref.value(β), NaN)
     # the y ranges of the curves in the figure, not of the hidden cases
-    y_ranges(curves) = (range_of(vcat([order(r) for c in curves for r in c.rows], reference.(βs))), ref === nothing ? :auto : range_of([order(r) - reference(r.beta) for c in curves for r in c.rows]))
+    # above the curves of the first panel there is room for the legend
+    with_legend(y, n) = y === :auto ? y : (y[1], y[2] + 0.055 * (n + 2) * (y[2] - y[1]))
+    y_ranges(curves) = (with_legend(range_of(vcat([order(r) for c in curves for r in c.rows], reference.(βs))), length(curves)), ref === nothing ? :auto : range_of([order(r) - reference(r.beta) for c in curves for r in c.rows]))
     name = "$model, D_CE = $D" * (pepo == "exact" ? " (exact)" : ", $(replace(pepo, "_dbeta" => ", Δβ = "))")
     shown = filter(c -> !(c.case in HIDE_CASES), all)
     println("saved ", save_figure(figure(m, name, shown, ref, X, y_ranges(shown)), joinpath(out, "compare_D$(D)_$pepo.png")))
@@ -178,6 +144,7 @@ function plot_dbeta(model, D, method, rows)
     dbs, βs = sort(unique(pepo_dbeta.(rows))), sort(unique(r.beta for r in rows))
     ref, X = model_reference(m), x_axis(m, βs)
     order(r) = order_parameter(m, r.obs1, r.obs2)
+    hours_pepo(c) = pepo_core_hours(model, D, c[1].pepo, [r.beta for r in c])
     second(r) = m.kind in (:ising, :bose_hubbard, :xy_field) ? second_value(m, r) : NaN          # an angle has no extrapolation
     at(β) = filter(r -> r.beta == β, rows)
     # a run that did not converge is drawn with a cross, and the extrapolation uses the other Δβ
@@ -211,13 +178,13 @@ function plot_dbeta(model, D, method, rows)
             c = filter(r -> pepo_dbeta(r) == db, rows)
             ys = [f(r) - z[findfirst(==(r.beta), βs)] for r in c]
             color = DBETA_COLORS[mod1(k, end)]
-            plot!(p, broken_line(X, [r.beta for r in c], ys)...; color, marker = :circle, markersize = 3, markerstrokewidth = 0, label = "Δβ = $db")
+            plot!(p, broken_line(X, [r.beta for r in c], ys)...; color, marker = :circle, markersize = 3, markerstrokewidth = 0, label = "Δβ = $db, " * cost_label(hours_pepo(c), core_hours(c)))
             bad = findall(crossed, c)
             isempty(bad) || scatter!(p, X.f.([r.beta for r in c[bad]]), ys[bad]; color, markershape = :xcross, markersize = 5, label = "")
         end
         e = limit[f]
         have = findall(x -> isfinite(x.value), e)
-        isempty(have) || scatter!(p, X.f.(βs[have]), [e[i].value - z[i] for i in have]; yerror = [isfinite(e[i].error) ? e[i].error : 0.0 for i in have], color = :crimson, markershape = :diamond, markersize = 5, label = "Δβ → 0")
+        isempty(have) || scatter!(p, X.f.(βs[have]), [e[i].value - z[i] for i in have]; yerror = [isfinite(e[i].error) ? e[i].error : 0.0 for i in have], color = :crimson, markershape = :diamond, markersize = 5, label = "Δβ → 0, " * cost_label(sum(db -> hours_pepo(filter(r -> pepo_dbeta(r) == db, rows)), dbs), core_hours(rows)))
         plot!(p; xticks = X.ticks, xlims = X.lims, legendfontsize = LEGEND_FONTSIZE)
         vline!(p, [X.f(m.beta_c)]; color = :gray, linestyle = :dot, label = p === p1 ? "βc" : "")
         X.xbreak === nothing && continue

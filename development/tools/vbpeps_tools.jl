@@ -5,7 +5,7 @@
 # a lower tolerance only runs to boundary_maxiter. The gradient keeps the environments fixed (differentiate_environment = false).
 const VBPEPS_KWARGS = (;
     boundary_c4v = true, symmetric = true, sparse = true, truncation_window = 4, truncation_rtol = 1.0e-3,
-    boundary_tol = 1.0e-6, boundary_tol_fresh = 1.0e-8,          # in the optimization, and for the guard and the result
+    boundary_tol = env_override("CE_BOUNDARY_TOL", s -> parse(Float64, s), 1.0e-6), boundary_tol_fresh = 1.0e-8,          # in the optimization, and for the guard and the result
     boundary_maxiter = env_override("CE_BOUNDARY_MAXITER", s -> parse(Int, s), 100),
     boundary_verbosity = env_override("CE_BOUNDARY_VERBOSITY", s -> parse(Int, s), 1),   # 3: the error of every boundary CTMRG iteration
     gradient_tol = env_override("CE_GRADIENT_TOL", s -> parse(Float64, s), 1.0e-6), gradient_maxiter = 20, gradient_krylovdim = 30,

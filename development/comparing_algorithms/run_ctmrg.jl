@@ -10,6 +10,7 @@ include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "pepos.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
+include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
 
 # ======================================================================================================================
 # Settings (a job passes CE_MODEL, CE_DIMS, CE_CASES, CE_BETAS, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR, CE_MAXITER, CE_RAM_GIB, CE_INIT, CE_INIT_SEED, CE_TRACE, CE_VERBOSITY and CE_FOLD_EXPONENTS)
@@ -19,7 +20,7 @@ const M = model_settings(MODEL)
 const chienv, chipeps = job_dims((8, 4))
 const β_obs = job_betas(M, get(ENV, "CE_BETAS", "compare"))                       # compare, near, high or a list (models.jl)
 const CORES = env_override("CE_CORES", s -> parse(Int, s), Threads.nthreads())    # Julia and BLAS threads
-const BUDGET_S = env_override("CE_BUDGET_S", s -> parse(Float64, s), default_budget_s(CORES))
+const BUDGET_S = contraction_budget_s(env_override("CE_BUDGET_S", s -> parse(Float64, s), default_budget_s(CORES)), CORES, M.name, M.D_CE, pepo_name(M), β_obs)
 const MAX_OBS_FACTOR = env_override("CE_MAX_OBS_FACTOR", s -> parse(Float64, s), 2.0)   # one β gets at most this times its equal share of the budget
 const MIN_SECONDS_OBS = 60.0
 const MINITER = 3
@@ -45,7 +46,8 @@ const CASES_ALL = [
     "svd_P0long" => (; projectors = :svd, projector_exponent = 0.0, init = :random),
     # the fixed point of :oblique depends on west_updates (check_ctmrg3d_west_updates.jl), so we keep :auto; the others use one West update per side
     "oblique" => (; projectors = :oblique, west_updates = :auto, STAGNATION...),
-    "obliqueclass" => (; projectors = :oblique, class_projectors = true, west_updates = :auto, STAGNATION...),
+    # P = 0: the corner spectrum settles after about 10 iterations, long before the observables, so ϵ alone would stop it too early
+    "obliqueclass" => (; projectors = :oblique, class_projectors = true, west_updates = :auto, miniter = 100, STAGNATION...),
     "octantunweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :unweighted),
     "octantsigmaweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :sigma_weighted),
     "octantleadweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted),
@@ -164,7 +166,7 @@ function main()
     open(io -> println(io, "CTMRG3D $MODEL ($M), PEPO $(pepo_name(M)), (χenv, χpeps, D_CE) = ($chienv, $chipeps, $(M.D_CE)), β = $β_obs, cases = $(first.(CASES)), budget $BUDGET_S s on $CORES cores, MAXITER = $MAXITER, ",
                        "MAXITERS = $MAXITERS, TOLS = $TOLS, INIT = $INIT, INIT_SEED = $INIT_SEED, TRACE = $TRACE, RAM_GIB = $RAM_GIB, Julia $VERSION, host $(gethostname())"), joinpath(outdir, "settings.txt"), "a")
     obss = model_observables(M)
-    Os = load_pepos(MODEL, β_obs)
+    Os = load_pepos(MODEL, β_obs; version = :cube)
     @info "$MODEL: PEPO $(pepo_name(M)), D_CE $(M.D_CE), run folder $outdir"
     # compilation at tiny dimensions, not measured
     for (case, kw) in CASES

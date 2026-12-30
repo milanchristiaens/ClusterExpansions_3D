@@ -1,5 +1,5 @@
 # Makes the PEPO files of the models of CE_MODELS (names separated by +): the PEPOs at all β of the model, their 2D tensors for the vbPEPS and, for the checks of the starts, random start states.
-# A job may also pass CE_PEPO_TRUNCATION, CE_PEPO_DBETA (models.jl), CE_PEPO_BETAS (more β) and CE_PEPO_ONLY_BETAS = true (only those β and no random start states). A file that is made again keeps the β it had.
+# A job may also pass CE_PEPO_TRUNCATION, CE_PEPO_DBETA (models.jl), CE_PEPO_BETAS (more β: a list, compare or near) and CE_PEPO_ONLY_BETAS = true (only those β and no random start states). A file that is made again keeps the β it had.
 
 using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions
 using JLD2, LinearAlgebra, Random, TimerOutputs
@@ -24,7 +24,7 @@ function make_pepo_file(name)
     only_betas = get(ENV, "CE_PEPO_ONLY_BETAS", "false") == "true"
     # the β of the model, those of CE_PEPO_BETAS and those already in the file
     in_file = isfile(path) ? JLD2.load(path, "beta") : Float64[]
-    betas = vcat(only_betas ? Float64[] : pepo_betas(m), env_override("CE_PEPO_BETAS", parse_betas, Float64[]))
+    betas = vcat(only_betas ? Float64[] : pepo_betas(m), env_override("CE_PEPO_BETAS", s -> job_betas(m, s), Float64[]))
     if only_betas && pepo_truncation(m) != "vbpeps" && isfile(seconds_file(path)) && all(β -> any(b -> isapprox(b, β; atol = 1.0e-10), in_file), betas)
         @info "$name: $path has all β of $betas"
         return nothing
@@ -32,19 +32,27 @@ function make_pepo_file(name)
     betas = sort(unique(round.(vcat(betas, in_file); digits = 8)))
     reset_timer!(ClusterExpansions.to)
     t0 = time()
-    layer, evolve_s, cut_s = time_layers(m), Float64[], Float64[]
+    layer, evolve_s, cut_s, first_s = time_layers(m), Float64[], Float64[], Float64[]
     # the check compares the times of the methods: first a short evolution, so that they do not contain the compilation
     only_betas && build_pepos(m; truncation = pepo_truncation(m), betas = pepo_truncation(m) == "vbpeps" ? betas[1:1] : [4 * m.dbeta], layer)
-    Os = TimerOutputs.timeit(() -> build_pepos(m; truncation = pepo_truncation(m), betas, layer, evolve_s, cut_s), ClusterExpansions.to, "PEPOs of all β")
+    Os = TimerOutputs.timeit(() -> build_pepos(m; truncation = pepo_truncation(m), betas, layer, evolve_s, cut_s, first_s), ClusterExpansions.to, "PEPOs of all β")
+    Os = map(transpose_symmetric_pepo, Os)
     asym = maximum(O -> lattice_asymmetry(O, m), Os)
     eltypes = unique(string(scalartype(O)) for O in Os)
-    # a complex PEPO (bh_a, xy_h1.5): we save its real part (all we need for the traces), the real PEPO without cube symmetry and the complex PEPO itself
+    # a complex PEPO (bh_a, xy_h1.5): we save its real part (all we need for the traces), the real PEPO without cube symmetry and the complex PEPO itself.
+    # When the traced O is complex (D_CE > 3) there is no real part, so also no 2D tensors for the vbPEPS
     nosym = any(O -> scalartype(O) <: Complex, Os) ? (; pepo3d_nosym = [pack_tensor(nosym_pepo(O)) for O in Os], pepo3d_complex = map(pack_tensor, Os)) : (;)
-    Os = map(real_part_pepo, Os)
-    O2 = map(ClusterExpansions.bpeps_pepo_tensor, Os)
-    M2 = [[pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O, obs)) for obs in model_observables(m)] for O in Os]
-    data = (; model = m.name, beta = betas, D_CE = m.D_CE, dbeta = m.dbeta, pepo = pepo_name(m), pepo3d = map(pack_tensor, Os), nosym..., O = map(pack_tensor, O2), M = M2, evolve_s, cut_s)
-    chipeps = only_betas && !(isfile(path) && haskey(JLD2.load(path), "chipeps")) ? Int[] : get(START_CHIPEPS, m.name, Int[])
+    real_O = all(has_real_trace, Os)
+    data = (; model = m.name, beta = betas, D_CE = m.D_CE, dbeta = m.dbeta, pepo = pepo_name(m), nosym..., evolve_s, cut_s)
+    if real_O
+        Os = map(real_part_pepo, Os)
+        O2 = map(ClusterExpansions.bpeps_pepo_tensor, Os)
+        M2 = [[pack_tensor(ClusterExpansions.bpeps_pepo_tensor(O, obs)) for obs in model_observables(m)] for O in Os]
+        data = (; data..., pepo3d = map(pack_tensor, Os), O = map(pack_tensor, O2), M = M2)
+    else
+        @info "$name: the traced O is complex (imaginary part $(maximum(traced_imag, Os))), so only CTMRG3D and BP can use this PEPO"
+    end
+    chipeps = !real_O || only_betas && !(isfile(path) && haskey(JLD2.load(path), "chipeps")) ? Int[] : get(START_CHIPEPS, m.name, Int[])
     if !isempty(chipeps)
         starts = [bpeps_start_states(O, chipeps, psi0_seed(β, m.dbeta)) for (β, O) in zip(betas, O2)]
         psi_start = [[[starts[i][j][k] for i in eachindex(Os)] for k in eachindex(chipeps)] for j in eachindex(START_STEPS)]
@@ -57,7 +65,8 @@ function make_pepo_file(name)
     mv(tmp, path; force = true)
     write_timer_csv(replace(path, r"\.jld2$" => "_timing.csv"), timer_rows(ClusterExpansions.to))
     second(v, i) = isempty(v) ? 0.0 : v[i]
-    write(seconds_file(path), "beta,evolve_s,cut_s,threads\n" * join([join((β, second(evolve_s, i), second(cut_s, i), Threads.nthreads()), ",") * "\n" for (i, β) in enumerate(betas)]))
+    cores = env_override("CE_CORES", s -> parse(Int, s), Threads.nthreads())
+    write(seconds_file(path), "beta,evolve_s,cut_s,threads,first_s,cores\n" * join([join((β, second(evolve_s, i), second(cut_s, i), Threads.nthreads(), second(first_s, i), cores), ",") * "\n" for (i, β) in enumerate(betas)]))
     @info "$name: $(length(Os)) PEPOs in $(round(time() - t0; digits = 1)) s, element type $(join(eltypes, ", ")), largest lattice asymmetry $asym, saved to $path"
     asym < 1.0e-10 || @warn "$name: O does not have the symmetry of its lattice ($asym)"
     return nothing

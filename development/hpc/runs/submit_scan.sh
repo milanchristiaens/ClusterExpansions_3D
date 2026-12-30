@@ -10,17 +10,20 @@ KIND=${KIND:-wide}                             # wide or near
 CASES=${CASES:-$([ "$KIND" = near ] && echo vbpeps_bp || true)}
 SETS=${SETS:-}                                 # only these sets, for example "12_3 15_3"; empty: all sets of scan_sets.csv
 BETAS=${BETAS:-}                               # other β (separated by _); empty: compare (wide) or near (near)
-BUDGET_CORE_H=${BUDGET_CORE_H:-64}             # at most this per job; the small sets need much less, and only the time that is used counts
+BUDGET_CORE_H=${BUDGET_CORE_H:-$([ "$KIND" = near ] && echo 600 || echo 64)}   # at most this per job; the small sets need much less, and only the time that is used counts
+STALL_TOL=${STALL_TOL:-1e-9}                   # near: the optimization stops when f goes down by less than this; stricter than elsewhere, because f is very flat around βc
 TOL=${TOL:-1e-6}                               # near: the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
 TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not bp_beta
 AFTER=${AFTER:-}                               # job ids (separated by :) that these jobs wait for
 DRY=${DRY:-}                                   # true: only print the jobs
 CORES_CTMRG=4
-CORES_VBPEPS=3
+CORES_VBPEPS=${CORES_VBPEPS:-}                 # empty: what the memory of the set needs (cores.sh)
 WALLTIME_CTMRG=20:00:00
-WALLTIME_VBPEPS=40:00:00
+WALLTIME_VBPEPS=72:00:00
+MAX_H_VBPEPS=66                                # no budget longer than this, so that the job ends before the walltime
 # ------------------------------------------
 
+source development/hpc/runs/cores.sh
 [ -n "$MODELS" ] && [ -n "$CASES" ] || { echo 'Choose the models and the cases, for example MODELS=tfim_g4.5_D3 CASES="octantleadweighted vbpeps_bp", or KIND=near'; exit 1; }
 submit() { if [ "$DRY" = true ]; then echo "qsub $*"; else qsub "$@"; fi; }
 RUN=${RUN:-$(date +%Y%m%d_%H%M)}
@@ -35,10 +38,12 @@ for m in $MODELS; do
         for d in $sets; do
             common="CE_TASK=scan_algorithms,CE_MODEL=$m,CE_CASES=$c,CE_DIMS=$d,CE_RUN=$RUN,CE_MAX_OBS_FACTOR=1.2${TRUNCATION:+,CE_PEPO_TRUNCATION=$TRUNCATION}"
             if [ "$c" = vbpeps_bp ]; then
+                cores=${CORES_VBPEPS:-$(vbpeps_cores "$d" "$D")}
+                budget_s=$(( BUDGET_CORE_H * 3600 / cores )); [ $budget_s -le $(( MAX_H_VBPEPS * 3600 )) ] || budget_s=$(( MAX_H_VBPEPS * 3600 ))
                 extra="CE_BETAS=${BETAS:-compare}"
-                [ "$KIND" = near ] && extra="CE_BETAS=${BETAS:-near},CE_XI=true,CE_MAXITER=2000,CE_BOUNDARY_MAXITER=200,CE_OPTIMIZER_TOL=$TOL,CE_GRADIENT_TOL=$(awk -v t="$TOL" 'BEGIN { printf "%g", t / 10 }')"
-                submit ${AFTER:+-W depend=afterok:$AFTER} -N "scan_${m}_$d" -l nodes=1:ppn=$CORES_VBPEPS -l walltime=$WALLTIME_VBPEPS \
-                    -v "$common,$extra,CE_CORES=$CORES_VBPEPS,CE_BUDGET_S=$(( BUDGET_CORE_H * 3600 / CORES_VBPEPS ))" development/hpc/runs/job_vbpeps.pbs
+                [ "$KIND" = near ] && extra="CE_BETAS=${BETAS:-near},CE_XI=true,CE_STALL_TOL=$STALL_TOL,CE_BOUNDARY_TOL=1e-7,CE_MAXITER=2000,CE_BOUNDARY_MAXITER=200,CE_OPTIMIZER_TOL=$TOL,CE_GRADIENT_TOL=$(awk -v t="$TOL" 'BEGIN { printf "%g", t / 10 }')"
+                submit ${AFTER:+-W depend=afterok:$AFTER} -N "scan_${m}_$d" -l nodes=1:ppn=$cores -l walltime=$WALLTIME_VBPEPS \
+                    -v "$common,$extra,CE_CORES=$cores,CE_BUDGET_S=$budget_s" development/hpc/runs/job_vbpeps.pbs
             else
                 submit ${AFTER:+-W depend=afterok:$AFTER} -N "scan_${m}_${c}_$d" -l nodes=1:ppn=$CORES_CTMRG -l walltime=$WALLTIME_CTMRG \
                     -v "$common,CE_BETAS=${BETAS:-compare},CE_CORES=$CORES_CTMRG,CE_BUDGET_S=$(( BUDGET_CORE_H * 3600 / CORES_CTMRG ))" development/hpc/runs/job_ctmrg.pbs

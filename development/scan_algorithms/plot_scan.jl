@@ -1,5 +1,6 @@
 # Figures of the bond-dimension scans (submit_scan.sh): per model, PEPO and case the order parameter against β for every (χenv, χpeps), and its difference with the reference (without a reference:
-# with the largest set). The set of the comparison of the algorithms is one more point of the scan. scan_<case>: all β; near_<case>: only the β around βc. The legend gives the core hours of every set.
+# with the largest set). The set of the comparison of the algorithms is one more point of the scan. scan_<case>: all β; near_<case>: only the β around βc. The legend gives the core hours of every set: the evolution of the PEPO
+# plus the contraction (only the contraction when the PEPO is exact).
 
 ENV["GKSwstype"] = "nul"
 
@@ -9,6 +10,7 @@ include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
+include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -26,7 +28,6 @@ const PAD = 0.1                                   # free space around the points
 # ======================================================================================================================
 
 not_converged(r) = r.converged !== true || r.timed_out === true || !startswith(r.check, "ok") || occursin("check failed", r.check) || occursin("unphysical", r.check)
-core_hours(rs) = sum(r.time_s * max(r.cores, 1) for r in rs if isfinite(r.time_s); init = 0.0) / 3600
 
 # (χenv, χpeps) => the newest row per β
 function sets_of(rows, lo, hi, minimum_points)
@@ -70,7 +71,7 @@ function plot_sets(model, D, pepo, case, rows, bp_rows, range, minimum_points, p
     for (i, k) in enumerate(ks)
         b = [r.beta for r in sets[k]]; o = order.(sets[k]); d = o .- value.(b)
         plot!(p1, b, o; color = cols[i], marker = :circle, markersize = 3, label = "")
-        plot!(p2, b, d; color = cols[i], marker = :circle, markersize = 3, label = "(χenv, χpeps) = $k, $(round(core_hours(sets[k]); digits = 1)) core h")
+        plot!(p2, b, d; color = cols[i], marker = :circle, markersize = 3, label = "(χenv, χpeps) = $k, $(cost_label(pepo_core_hours(model, D, pepo, b), core_hours(sets[k])))")
         bad = findall(not_converged, sets[k])
         isempty(bad) || scatter!(p1, b[bad], o[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")
         isempty(bad) || scatter!(p2, b[bad], d[bad]; color = cols[i], markershape = :xcross, markersize = 5, label = "")

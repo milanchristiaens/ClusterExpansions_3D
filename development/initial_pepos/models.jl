@@ -127,8 +127,9 @@ end
 const PEPO_METHODS = ("local", "once", "trace", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps", "steptrace", "double")
 const TRACE_WEIGHT = 0.1
 const UNIFORM_WEIGHT = 0.0001
-# bp_beta may have the bond dimension of the evolution behind its name, for example bp_beta_D12 (otherwise D_beta); the first evolution, for the environment, stays at D_beta
-base_method(method) = replace(replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1"), r"^bp_beta_D[0-9]+$" => "bp_beta")
+# bp_beta may have the bond dimension of the evolution behind its name, for example bp_beta_D12 (otherwise D_beta); the first evolution, for the environment, stays at D_beta.
+# bp_beta_bpcut, bp_beta_bpcut_D4: the last cut takes its directions from BP, also for the models with octant = true in BP_BETA: much faster for the cheap PEPOs
+base_method(method) = replace(replace(method, r"^(trace|local_bp|steptrace)_w[0-9.]+$" => s"\1"), r"^bp_beta(_bpcut)?(_D[0-9]+)?$" => "bp_beta")
 evolution_D(m, method) = (D = match(r"_D([0-9]+)$", method); max(m.D_CE, D === nothing ? m.D_beta : parse(Int, D[1])))
 trace_weight(method) = (w = match(r"_w([0-9.]+)$", method); w === nothing ? (method == "local_bp" ? UNIFORM_WEIGHT : TRACE_WEIGHT) : parse(Float64, w[1]))
 # CE_PEPO_TRUNCATION: one method for all models instead of that of the model (also the runs that read the PEPO file need it)

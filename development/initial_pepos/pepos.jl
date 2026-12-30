@@ -67,7 +67,7 @@ step_alg(m, method, D) = method == "local" ? NoEnvTruncation(truncrank(D)) :
 
 # The methods bp_t and bp_beta cut with an environment at every time step, back to D_beta, and once more to D_CE at the end. bp_t uses the environment at the current temperature, bp_beta that at the final β.
 # The layer of one time step first goes to its D_layer largest directions (the others are of higher order in Δβ), so that the product with O stays small.
-function step_env_pepos(m, method, betas, layer; evolve_s, cut_s)
+function step_env_pepos(m, method, betas, layer; evolve_s, cut_s, first_s = Float64[])
     small, rot, D = Dict{Float64, Any}(), model_rot_invariance(m), evolution_D(m, method)
     small_layer(dβ) = get!(() -> first(approximate_state((layer(dβ), layer(0.0)), NoEnvTruncation(truncrank(m.D_layer)); rot_invariance = rot)), small, dβ)
     if method == "bp_t"
@@ -76,7 +76,7 @@ function step_env_pepos(m, method, betas, layer; evolve_s, cut_s)
         return map(O -> (t0 = time(); Ocut = cut_pepo(m, O, "octant", m.D_CE, nothing); push!(cut_s, time() - t0); Ocut), Os)
     end
     alg = FinalEnvTruncation(D; D_first = min(D, max(m.D_beta, m.D_CE)), flip = flip_operator(m), order_symmetries(m)..., weight = UNIFORM_WEIGHT)
-    return evolve_final(small_layer, betas, m.dbeta, m.D_CE, alg; rot, ops = kept_operators(m), octant = m.octant, seconds = evolve_s, cut_seconds = cut_s)
+    return evolve_final(small_layer, betas, m.dbeta, m.D_CE, alg; rot, ops = kept_operators(m), octant = m.octant && !startswith(method, "bp_beta_bpcut"), seconds = evolve_s, cut_seconds = cut_s, first_seconds = first_s)
 end
 # the operators that the cuts of bp_beta keep: that of the order parameter and the second observable of the figures, if it is not the order parameter in another direction
 function kept_operators(m)
@@ -125,14 +125,15 @@ function cut_vbpeps(m, β; evolve_s = Float64[], cut_s = Float64[])
     return Ocut
 end
 
-# The CE PEPOs of the model at betas with one of PEPO_METHODS. evolve_s and cut_s get the time of every β: the evolution from β = 0 (without making the layer of one time step) and the cut to D_CE
-function build_pepos(m; truncation = "local", betas = pepo_betas(m), layer = time_layers(m), evolve_s = Float64[], cut_s = Float64[])
+# The CE PEPOs of the model at betas with one of PEPO_METHODS. evolve_s and cut_s get the time of every β: the evolution from β = 0 (without making the layer of one time step) and the cut to D_CE;
+# first_s: the part of evolve_s in the first evolution of bp_beta, which is the same for all β
+function build_pepos(m; truncation = "local", betas = pepo_betas(m), layer = time_layers(m), evolve_s = Float64[], cut_s = Float64[], first_s = Float64[])
     timed(f, seconds) = (t0 = time(); O = f(); push!(seconds, time() - t0); O)
     truncation == "exact" && return Any[exact_ising_pepo(β; J = m.J) for β in betas]
     truncation == "vbpeps" && return Any[cut_vbpeps(m, β; evolve_s, cut_s) for β in betas]
     layer(m.dbeta)
     truncation == "double" && return Any[timed(() -> double_pepo(m, β, layer, m.D_CE), evolve_s) for β in betas]
-    base_method(truncation) in ("bp_t", "bp_beta") && return step_env_pepos(m, truncation, betas, layer; evolve_s, cut_s)
+    base_method(truncation) in ("bp_t", "bp_beta") && return step_env_pepos(m, truncation, betas, layer; evolve_s, cut_s, first_s)
     alg = step_alg(m, truncation, m.D_CE)
     alg === nothing || return evolve_pepos(m, betas, layer, alg; seconds = evolve_s)
     return Any[timed(() -> cut_pepo(m, O, truncation, m.D_CE, layer(0.0)), cut_s) for O in evolve_pepos(m, betas, layer, NoEnvTruncation(truncrank(max(m.D_evolve, m.D_CE))); seconds = evolve_s)]
@@ -158,11 +159,30 @@ end
 # (the legs 1, x and p), up to the truncation; the next legs carry products such as xp - px, and then the traced O is complex although the whole network is real.
 const IMAG_TOL = 1.0e-3
 traced_imag(PEPO) = (x = convert(Array, PEPO); o = sum(x[i, i, :, :, :, :, :, :] for i in axes(x, 1)); norm(imag(o)) / norm(o))
+has_real_trace(PEPO) = scalartype(PEPO) <: Real || traced_imag(PEPO) < IMAG_TOL
 function real_part_pepo(PEPO)
     scalartype(PEPO) <: Real && return PEPO
-    im_O = traced_imag(PEPO)
-    im_O < IMAG_TOL || error("the traced O has an imaginary part of $im_O (relative): this D_CE or truncation method cannot be used with real numbers, choose another one")
+    has_real_trace(PEPO) || error("the traced O has an imaginary part of $(traced_imag(PEPO)) (relative): this D_CE or truncation method cannot be used with real numbers, choose another one")
     return TensorMap(real(convert(Array, PEPO)), space(PEPO))
+end
+
+# H is real, so ρ is equal to its transpose. On a leg of a complex PEPO that is a sign: -1 for a direction as p = i(b - b†), which changes sign under the transpose, and 1 for the others.
+# The cuts keep this only approximately, and then O has small elements with an odd number of legs p. The order parameter can turn freely into that direction, but with an imaginary angle, so
+# BP and CTMRG3D drift away instead of converging. Here we make the symmetry exact.
+function transpose_symmetric_pepo(PEPO)
+    scalartype(PEPO) <: Real && return PEPO
+    x = convert(Array, PEPO)
+    y, D = permutedims(x, (2, 1, 3, 4, 5, 6, 7, 8)), size(x, 3)
+    turned(signs) = y .* [prod(signs[i[k]] for k in 3:8) for i in CartesianIndices(y)]
+    signs = [real(dot(x[:, :, j, 1, 1, 1, 1, 1], y[:, :, j, 1, 1, 1, 1, 1])) < 0 ? -1.0 : 1.0 for j in 1:D]
+    # a direction without elements where it is alone: the sign that fits best
+    for j in 2:D
+        other = [i == j ? -s : s for (i, s) in enumerate(signs)]
+        norm(turned(other) - x) < norm(turned(signs) - x) && (signs = other)
+    end
+    z = turned(signs)
+    norm(z - x) < 0.2 * norm(x) || @warn "transpose_symmetric_pepo: the PEPO differs from its transpose by $(norm(z - x) / norm(x))"
+    return TensorMap((x + z) / 2, space(PEPO))
 end
 
 # The same PEPO in real numbers, without cube symmetry: x[..., a, ...] on U, N, E times conj(φ_a) and on D, S, W times φ_a with φ_a = 1 (real legs) or i (imaginary legs).
@@ -212,11 +232,13 @@ function pepo_index(f, β)
 end
 
 # The 3D PEPOs of the model at betas (as TensorMaps, in the ClusterExpansions environment); an exact PEPO needs no file.
-# version, only for bh_a and xy_h1.5: :real (the real part, cube symmetric), :nosym (real, without cube symmetry) or :complex (cube symmetric)
+# version, only for bh_a and xy_h1.5: :real (the real part, cube symmetric), :nosym (real, without cube symmetry), :complex (cube symmetric) or :cube (the real part, or the complex PEPO if the traced O is complex)
 function load_pepos(name, betas; version = :real)
     m = model_settings(name)
     m.exact && return [exact_ising_pepo(β; J = m.J) for β in betas]
-    f, key = read_pepo_file(name), version === :real ? "pepo3d" : "pepo3d_$version"
+    f = read_pepo_file(name)
+    version === :cube && (version = haskey(f, "pepo3d") ? :real : :complex)
+    key = version === :real ? "pepo3d" : "pepo3d_$version"
     haskey(f, key) || error("$(pepo_file(name)) has no $key")
     return [unpack_tensor(f[key][pepo_index(f, β)]) for β in betas]
 end
@@ -224,6 +246,7 @@ end
 # The 2D tensors of the vbPEPS at betas, packed: O and M = [M1, M2] (the two observables). starts = true: also the start states of this χpeps after START_STEPS power steps
 function load_bpeps_tensors(name, betas; chipeps = 0, starts = false)
     f = read_pepo_file(name)
+    haskey(f, "O") || error("$(pepo_file(name)) has no 2D tensors for the vbPEPS: its traced O is complex")
     is = [pepo_index(f, β) for β in betas]
     starts || return [(; O = f["O"][i], M = f["M"][i]) for i in is]
     k = haskey(f, "chipeps") ? findfirst(==(chipeps), f["chipeps"]) : nothing

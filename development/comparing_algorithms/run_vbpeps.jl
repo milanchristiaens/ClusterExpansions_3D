@@ -9,6 +9,7 @@ include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "pepos.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
+include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
 include(joinpath(@__DIR__, "..", "tools", "vbpeps_tools.jl"))
 
 # ======================================================================================================================
@@ -20,7 +21,7 @@ const chienv, chipeps = job_dims((12, 3))                                       
 const β_obs = job_betas(M, get(ENV, "CE_BETAS", "compare"))                     # compare, near, high or a list (models.jl)
 const CASE = "vbpeps_bp"
 const CORES = env_override("CE_CORES", s -> parse(Int, s), Threads.nthreads())  # one Julia thread per core, 1 BLAS thread each
-const BUDGET_S = env_override("CE_BUDGET_S", s -> parse(Float64, s), default_budget_s(CORES))
+const BUDGET_S = contraction_budget_s(env_override("CE_BUDGET_S", s -> parse(Float64, s), default_budget_s(CORES)), CORES, M.name, M.D_CE, pepo_name(M), β_obs)
 # one β gets between MIN_OBS_FACTOR and MAX_OBS_FACTOR times its equal share of the budget (near βc we need more time than elsewhere)
 const MAX_OBS_FACTOR = env_override("CE_MAX_OBS_FACTOR", s -> parse(Float64, s), 2.0)
 const MIN_OBS_FACTOR = 0.5

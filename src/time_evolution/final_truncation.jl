@@ -628,8 +628,8 @@ end
 
 # The PEPOs at all betas with bond dimension D_CE. layer(dβ) is the PEPO of one time step, of small bond dimension, and rot its rot_invariance. A β that is not a multiple of dbeta starts with the smaller step.
 # ops: the operator of the order parameter and, if there is one, a second one: the cuts keep both. octant: the last cut takes its directions from the octant instead of BP. seconds gets the time of every β,
-# the first evolution up to this β and its own second evolution, and cut_seconds that of the last cuts.
-function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = true, ops, octant = false, seconds = Float64[], cut_seconds = Float64[])
+# the first evolution up to this β and its own second evolution, cut_seconds that of the last cuts, and first_seconds that of the first evolution alone.
+function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = true, ops, octant = false, seconds = Float64[], cut_seconds = Float64[], first_seconds = Float64[])
     steps = [(n = floor(Int, β / dbeta + 1.0e-6); (n, β - n * dbeta)) for β in betas]
     O = layer(dbeta)
     L = _real_pepo(O, alg, rot)
@@ -648,7 +648,9 @@ function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = 
         end
     end
     BLAS.set_num_threads(blas_threads)
-    append!(seconds, times .+ [run.seconds[n] for (n, _) in steps])
+    shared = [run.seconds[n] for (n, _) in steps]
+    append!(first_seconds, shared)
+    append!(seconds, times .+ shared)
     return map(evolved) do (A, log_scale)
         t0 = time()
         B, scale = _last_cut(A, D_CE, ops, shapes, octant ? _octant_bond_matrices(_to_tensormap(A, O), A, D_CE, alg) : _trace_bond_matrices(A, alg), alg)
