@@ -5,17 +5,18 @@
 # a lower tolerance only runs to boundary_maxiter. The gradient keeps the environments fixed (differentiate_environment = false).
 const VBPEPS_KWARGS = (;
     boundary_c4v = true, symmetric = true, sparse = true, truncation_window = 4, truncation_rtol = 1.0e-3,
-    boundary_tol = 1.0e-8, boundary_maxiter = env_override("CE_BOUNDARY_MAXITER", s -> parse(Int, s), 100),
+    boundary_tol = 1.0e-6, boundary_tol_fresh = 1.0e-8,          # in the optimization, and for the guard and the result
+    boundary_maxiter = env_override("CE_BOUNDARY_MAXITER", s -> parse(Int, s), 100),
     boundary_verbosity = env_override("CE_BOUNDARY_VERBOSITY", s -> parse(Int, s), 1),   # 3: the error of every boundary CTMRG iteration
     gradient_tol = env_override("CE_GRADIENT_TOL", s -> parse(Float64, s), 1.0e-6), gradient_maxiter = 20, gradient_krylovdim = 30,
-    optimizer_memory = 64, optimizer_tol = env_override("CE_OPTIMIZER_TOL", s -> parse(Float64, s), 1.0e-5),
+    optimizer_memory = 64, optimizer_tol = env_override("CE_OPTIMIZER_TOL", s -> parse(Float64, s), 1.0e-6),
     optimizer_maxiter = env_override("CE_MAXITER", s -> parse(Int, s), 1000), optimizer_verbosity = 2, differentiate_environment = false,
-    precondition = env_override("CE_PRECONDITION", s -> parse(Bool, s), true), regularization = 100.0,
+    precondition = env_override("CE_PRECONDITION", s -> parse(Bool, s), true), regularization = 100.0, regularization_min = 1.0e-4,
     # stop when f went down by less than stall_tol in stall_iterations iterations or stall_calls calls
-    stall_iterations = 10, stall_calls = 30, stall_tol = env_override("CE_STALL_TOL", s -> parse(Float64, s), 1.0e-8),
+    stall_iterations = 5, stall_calls = 30, stall_tol = env_override("CE_STALL_TOL", s -> parse(Float64, s), 1.0e-8),
 )
-const STALL_GRADIENT = 1.0e-4            # a run that stopped because f no longer went down counts as converged if its gradient norm is below this
-const GUARD_EVERY = env_override("CE_GUARD_EVERY", s -> parse(Int, s), 50)   # with the guard: a fresh check of the cost every GUARD_EVERY iterations
+const STALL_GRADIENT = 5.0e-4            # a run that stopped because f no longer went down counts as converged if its gradient norm is below this
+const GUARD_EVERY = env_override("CE_GUARD_EVERY", s -> parse(Int, s), 25)   # with the guard: a fresh check of the cost every GUARD_EVERY iterations
 
 # One start of one observation with BetterPEPSKit. input: a row of load_bpeps_tensors; start = :bp, a number of power steps (START_STEPS of pepos.jl) or :warm (from the kept state of case name).
 # Every start keeps its own state (name#start). Returns (result, key of the state); the result has cost, numfg, timed_out, normgrad, m = [m1, m2], f_fresh, ...
@@ -53,8 +54,9 @@ function vbpeps_check_text(res, note)
     stalled = get(res, :stalled, false) && res.normgrad > VBPEPS_KWARGS.optimizer_tol
     conv = !res.timed_out && res.normgrad <= (stalled ? STALL_GRADIENT : VBPEPS_KWARGS.optimizer_tol)
     stalled && (note *= "; f no longer decreases")
+    rounds = (get(res, :round, 1) > 1 ? "; round $(res.round)" : "") * (get(res, :jumps, 0) > 0 ? "; $(res.jumps) jumps of f" : "")
     guard = get(res, :guard_checks, 0) > 0 ? "; guard: $(res.guard_checks) checks" * (res.guard_stopped ? ", stopped" : "") : ""
-    return conv, (conv ? "ok" : res.timed_out ? "timed out" : "not converged") * "; " * note * guard
+    return conv, (conv ? "ok" : res.timed_out ? "timed out" : "not converged") * "; " * note * rounds * guard
 end
 
 # ======================================================================================================================

@@ -180,7 +180,9 @@ function plot_dbeta(model, D, method, rows)
     order(r) = order_parameter(m, r.obs1, r.obs2)
     second(r) = m.kind in (:ising, :bose_hubbard, :xy_field) ? second_value(m, r) : NaN          # an angle has no extrapolation
     at(β) = filter(r -> r.beta == β, rows)
-    extrapolated(f) = [extrapolate_dbeta(pepo_dbeta.(at(β)), f.(at(β))) for β in βs]
+    # a run that did not converge is drawn with a cross, and the extrapolation uses the other Δβ
+    good(β) = filter(r -> !crossed(r), at(β))
+    extrapolated(f) = [extrapolate_dbeta(pepo_dbeta.(good(β)), f.(good(β))) for β in βs]
     limit = Dict(order => extrapolated(order), second => extrapolated(second))
     # what we subtract: the reference, or without one the extrapolated value
     ref_second(β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), ref.second); i === nothing ? NaN : ref.second[i][2])
