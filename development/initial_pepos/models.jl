@@ -102,11 +102,13 @@ compare_betas(m) = sort(unique(vcat(m.betas, m.betas_high)))
 # all β of the PEPO file
 pepo_betas(m) = sort(unique(vcat(compare_betas(m), near_betas(m), get(m, :betas_pepo, Float64[]))))
 # The β of a job: compare (betas and betas_high), near (around βc), high, or a list separated by _
+# CE_BETAS_PART = "i_n": only part i of n of them, for n jobs at the same time; every part takes each n-th β, so that all parts take about as long
 function job_betas(m, s)
-    s == "compare" && return compare_betas(m)
-    s == "near" && return near_betas(m)
-    s == "high" && return m.betas_high
-    return sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
+    betas = s == "compare" ? compare_betas(m) : s == "near" ? near_betas(m) : s == "high" ? m.betas_high : sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
+    part = get(ENV, "CE_BETAS_PART", "")
+    isempty(part) && return betas
+    i, n = parse.(Int, split(part, '_'))
+    return betas[i:n:end]
 end
 
 # ----------------------------------------------------------------------------------------------------------------------

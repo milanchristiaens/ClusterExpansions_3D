@@ -13,7 +13,7 @@ include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
 include(joinpath(@__DIR__, "..", "tools", "vbpeps_tools.jl"))
 
 # ======================================================================================================================
-# Settings (a job passes CE_MODEL, CE_DIMS, CE_BETAS, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR and CE_XI; those of the optimization are in vbpeps_tools.jl)
+# Settings (a job passes CE_MODEL, CE_DIMS, CE_BETAS, CE_BETAS_PART, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR and CE_XI; those of the optimization are in vbpeps_tools.jl)
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_MODEL", "tfim_g0")
 const M = model_settings(MODEL)
@@ -74,7 +74,7 @@ function main()
         GC.gc()
         flush(stdout); flush(stderr)
     end
-    write_timer_csv(joinpath(outdir, "timing_$(CASE)_$(chienv)_$(chipeps)_D$(M.D_CE).csv"), timer_rows(FastBpeps.timer_dict()))
+    write_timer_csv(joinpath(outdir, "timing_$(CASE)_$(chienv)_$(chipeps)_D$(M.D_CE)$(haskey(ENV, "CE_BETAS_PART") ? "_part" * ENV["CE_BETAS_PART"] : "").csv"), timer_rows(FastBpeps.timer_dict()))
     return nothing
 end
 

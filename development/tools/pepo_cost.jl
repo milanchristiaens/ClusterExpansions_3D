@@ -11,14 +11,14 @@ function pepo_core_hours(model, D_CE, pepo, βs)
     rows = [NamedTuple{Tuple(columns)}(Tuple(parse.(Float64, split(l, ',')))) for l in lines[2:end]]
     here = filter(r -> any(β -> isapprox(β, r.beta; atol = 1.0e-9), βs), rows)
     length(here) == length(unique(βs)) || return NaN
-    threads = here[1].threads
-    cores, first_s = hasproperty(here[1], :cores) ? here[1].cores : max(threads, 6), hasproperty(here[1], :first_s) ? [r.first_s for r in here] : zeros(length(here))
-    cut = sum(r.cut_s for r in here)
+    cores(r) = hasproperty(r, :cores) ? r.cores : max(r.threads, 6)
+    first_s(r) = hasproperty(r, :first_s) ? r.first_s : 0.0
+    cut = sum(cores(r) * r.cut_s for r in here)
     # one evolution for all β
-    startswith(pepo, "bp_beta") || return cores * (maximum(r.evolve_s for r in here) + cut) / 3600
-    # the first evolution is the same for all β; every β has its own second evolution, on its part of the threads
-    part = max(1, threads ÷ length(rows)) / threads
-    return cores * (maximum(first_s) + part * (sum(r.evolve_s for r in here) - sum(first_s)) + cut) / 3600
+    startswith(pepo, "bp_beta") || return (maximum(cores(r) * r.evolve_s for r in here) + cut) / 3600
+    # every β has its own second evolution, on its part of the threads of a job with betas_job β. The first evolution is the same for all β, so it counts once, also when several jobs did it
+    part(r) = max(1, r.threads ÷ (hasproperty(r, :betas_job) ? r.betas_job : length(rows))) / r.threads
+    return (maximum(cores(r) * first_s(r) for r in here) + sum(cores(r) * part(r) * (r.evolve_s - first_s(r)) for r in here) + cut) / 3600
 end
 
 # "3.1 core h (2.4 + 0.7)": the total, the evolution and the contraction

@@ -682,10 +682,24 @@ function _trace_bond_matrices(A, alg)
     M = [reshape(u, :, 1) for u in _trace_messages(A)]
     return _bond_matrices(A, _identity_pepo(_physical(A), A), M, _loop_shapes(alg.loops, A.classes))
 end
+# The mean of the traced PEPO o[U, N, E, D, S, W] over the 48 rotations and reflections of the cube: the octant needs this symmetry exactly, also after rounding errors
+function _cube_average(o)
+    all(isfinite, o) || error("FinalEnvTruncation: the PEPO before the last cut has elements that are not finite")
+    perms = [(1, 2, 3, 4, 5, 6)]
+    for p in perms, g in ((2, 1, 3, 5, 4, 6), (3, 2, 1, 6, 5, 4), (4, 2, 3, 1, 5, 6))
+        q = Tuple(p[i] for i in g)
+        q in perms || push!(perms, q)
+    end
+    mean = sum(p -> permutedims(o, p), perms) / length(perms)
+    change = norm(mean - o) / norm(o)
+    change < 1.0e-8 || @warn "FinalEnvTruncation: the PEPO before the last cut does not have the symmetry of the cube (relative difference $change)"
+    return mean
+end
 # The same from the octant, which sees more of the lattice than BP. T is the PEPO as a tensor of the package, real and with cube symmetry
 function _octant_bond_matrices(T, A, D, alg)
     @tensor o[-1 -2 -3 -4 -5 -6] := twist(T, 2)[1 1; -1 -2 -3 -4 -5 -6]
-    E, its, ϵ = octant_bond_matrix(flip(permute(o / norm(T), ((), (1, 2, 3, 4, 5, 6))), [4 5 6]), OctantEnvTruncation(D; alg.flip))
+    traced = flip(permute(o / norm(T), ((), (1, 2, 3, 4, 5, 6))), [4 5 6])
+    E, its, ϵ = octant_bond_matrix(TensorMap(_cube_average(convert(Array, traced)), space(traced)), OctantEnvTruncation(D; alg.flip))
     ϵ > 1.0e-6 && @warn "FinalEnvTruncation: the environment of the octant is not converged after $its iterations (ϵ = $ϵ)"
     return [_mean_over_turns(E, A.legs[1]; gram = true)]
 end

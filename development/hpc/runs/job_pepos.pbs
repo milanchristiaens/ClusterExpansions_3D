@@ -10,6 +10,7 @@ source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/developme
 export CE_MODELS=$MODELS CE_CORES=${CORES:-6}
 [ -n "${TRUNCATION:-}" ] && export CE_PEPO_TRUNCATION=$TRUNCATION
 [ -n "${BETAS:-}" ] && export CE_PEPO_BETAS=$BETAS
+[ -n "${BETAS_PART:-}" ] && export CE_BETAS_PART=$BETAS_PART
 [ -n "${ONLY_BETAS:-}" ] && export CE_PEPO_ONLY_BETAS=$ONLY_BETAS
 [ -n "${DIMS:-}" ] && export CE_DIMS=$DIMS
 HEAP_HINT_MIB=$(awk -v c=${CORES:-6} 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.7 }')

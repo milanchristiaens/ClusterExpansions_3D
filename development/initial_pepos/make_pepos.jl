@@ -1,5 +1,6 @@
 # Makes the PEPO files of the models of CE_MODELS (names separated by +): the PEPOs at all β of the model, their 2D tensors for the vbPEPS and, for the checks of the starts, random start states.
 # A job may also pass CE_PEPO_TRUNCATION, CE_PEPO_DBETA (models.jl), CE_PEPO_BETAS (more β: a list, compare or near) and CE_PEPO_ONLY_BETAS = true (only those β and no random start states). A file that is made again keeps the β it had.
+# With CE_PEPO_ONLY_BETAS we only make the β that the file does not have yet and add them, so jobs with other β (CE_BETAS_PART) can work on the same file at the same time.
 
 using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions
 using JLD2, LinearAlgebra, Random, TimerOutputs
@@ -10,6 +11,17 @@ include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
 
 # the time of every β (build_pepos), next to the PEPO file
 seconds_file(path) = replace(path, r"\.jld2$" => "_seconds.csv")
+# its rows; those of an older file, made by one job, get the columns that it does not have
+function old_seconds(path)
+    lines = filter(!isempty, readlines(path))
+    n = length(lines) - 1
+    return map(lines[2:end]) do l
+        p = split(l, ',')
+        length(p) == 4 && append!(p, ["0.0", string(max(6, parse(Int, p[4])))])
+        length(p) == 6 && push!(p, string(n))
+        join(p, ",")
+    end
+end
 # the largest relative change of O under the permutations of its six legs of the symmetry of the model (the cube, or a square layer and UP <-> DOWN)
 function lattice_asymmetry(PEPO, m)
     x = convert(Array, PEPO)
@@ -19,17 +31,36 @@ function lattice_asymmetry(PEPO, m)
     return maximum(norm(permutedims(o, p) - o) / norm(o) for p in perms)
 end
 
+# The data of a PEPO file together with those of the other β that were in it already, sorted by β; the start states of the checks are a list per step and χpeps.
+# What only one of the two has, such as the 2D tensors when the traced O of the other β is complex, we leave out.
+const PER_BETA = (:beta, :pepo3d, :pepo3d_nosym, :pepo3d_complex, :O, :M, :evolve_s, :cut_s)
+is_in(β, betas) = any(b -> isapprox(b, β; atol = 1.0e-10), betas)
+function merge_betas(data, old)
+    keep = findall(β -> !is_in(β, data.beta), old["beta"])
+    order = sortperm(vcat(old["beta"][keep], data.beta))
+    merged(x, y) = vcat(x[keep], y)[order]
+    value(k) = k in PER_BETA ? merged(old[String(k)], data[k]) : k === :psi_start ? [map(merged, x, y) for (x, y) in zip(old["psi_start"], data.psi_start)] : data[k]
+    return (; (k => value(k) for k in keys(data) if haskey(old, String(k)))...)
+end
+
 function make_pepo_file(name)
     m, path = model_settings(name), pepo_file(name)
     only_betas = get(ENV, "CE_PEPO_ONLY_BETAS", "false") == "true"
     # the β of the model, those of CE_PEPO_BETAS and those already in the file
     in_file = isfile(path) ? JLD2.load(path, "beta") : Float64[]
     betas = vcat(only_betas ? Float64[] : pepo_betas(m), env_override("CE_PEPO_BETAS", s -> job_betas(m, s), Float64[]))
-    if only_betas && pepo_truncation(m) != "vbpeps" && isfile(seconds_file(path)) && all(β -> any(b -> isapprox(b, β; atol = 1.0e-10), in_file), betas)
-        @info "$name: $path has all β of $betas"
-        return nothing
+    # with only_betas we add the β that are not in the file, or whose times we do not know. The PEPOs of the method vbpeps depend on CE_DIMS, so there we make all of them again
+    add = only_betas && pepo_truncation(m) != "vbpeps"
+    if add
+        timed = isfile(seconds_file(path)) ? [parse(Float64, first(split(l, ','))) for l in old_seconds(seconds_file(path))] : Float64[]
+        missing_betas = filter(β -> !(is_in(β, in_file) && is_in(β, timed)), betas)
+        if isempty(missing_betas)
+            @info "$name: $path has all β of $betas"
+            return nothing
+        end
+        betas = missing_betas
     end
-    betas = sort(unique(round.(vcat(betas, in_file); digits = 8)))
+    betas = sort(unique(round.(add ? betas : vcat(betas, in_file); digits = 8)))
     reset_timer!(ClusterExpansions.to)
     t0 = time()
     layer, evolve_s, cut_s, first_s = time_layers(m), Float64[], Float64[], Float64[]
@@ -58,15 +89,23 @@ function make_pepo_file(name)
         psi_start = [[[starts[i][j][k] for i in eachindex(Os)] for k in eachindex(chipeps)] for j in eachindex(START_STEPS)]
         data = (; data..., psi_start, chipeps, start_steps = START_STEPS)
     end
-    # first a temporary file and then a new name, so a job that reads the file never sees half of one
-    mkpath(dirname(path))
-    tmp = replace(path, r"\.jld2$" => "_tmp.jld2")
-    jldsave(tmp; data...)
-    mv(tmp, path; force = true)
-    write_timer_csv(replace(path, r"\.jld2$" => "_timing.csv"), timer_rows(ClusterExpansions.to))
     second(v, i) = isempty(v) ? 0.0 : v[i]
     cores = env_override("CE_CORES", s -> parse(Int, s), Threads.nthreads())
-    write(seconds_file(path), "beta,evolve_s,cut_s,threads,first_s,cores\n" * join([join((β, second(evolve_s, i), second(cut_s, i), Threads.nthreads(), second(first_s, i), cores), ",") * "\n" for (i, β) in enumerate(betas)]))
+    header = "beta,evolve_s,cut_s,threads,first_s,cores,betas_job"
+    lines = [join((β, second(evolve_s, i), second(cut_s, i), Threads.nthreads(), second(first_s, i), cores, length(betas)), ",") for (i, β) in enumerate(betas)]
+    # one job at a time changes the file. First a temporary file and then a new name, so a job that reads the file never sees half of one
+    mkpath(dirname(path))
+    with_results_lock(path) do
+        if add && isfile(path)
+            data = merge_betas(data, JLD2.load(path))
+            isfile(seconds_file(path)) && append!(lines, filter(l -> !is_in(parse(Float64, first(split(l, ','))), betas), old_seconds(seconds_file(path))))
+        end
+        tmp = replace(path, r"\.jld2$" => "_tmp.jld2")
+        jldsave(tmp; data...)
+        mv(tmp, path; force = true)
+        write(seconds_file(path), join([header; sort(lines; by = l -> parse(Float64, first(split(l, ','))))], "\n") * "\n")
+    end
+    write_timer_csv(replace(path, r"\.jld2$" => "_timing.csv"), timer_rows(ClusterExpansions.to))
     @info "$name: $(length(Os)) PEPOs in $(round(time() - t0; digits = 1)) s, element type $(join(eltypes, ", ")), largest lattice asymmetry $asym, saved to $path"
     asym < 1.0e-10 || @warn "$name: O does not have the symmetry of its lattice ($asym)"
     return nothing
