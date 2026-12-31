@@ -42,8 +42,8 @@ for m in $MODELS; do
             if [ "$pepo" != exact ] && [ -z "${pepo_parts[$key]:-}" ]; then
                 D=${pepo##*_D}; [ "$D" = "$pepo" ] && D=9
                 c=$(pepo_cores "$D" "$per_part"); all=""
-                # with at most 4 β all cores compute: two threads per β are 1.5 times faster than one. With more β 4 threads, so 4 β at the same time, for the memory
-                threads=4; [ "$per_part" -le 4 ] && threads=$c
+                # one thread per β, for at most 4 β at the same time; the other cores are for the memory
+                threads=$(( per_part < 4 ? per_part : 4 ))
                 for p in ${ONLY_PARTS:-$(seq "$parts")}; do
                     k=$((k + 1))
                     id=$(submit ${AFTER:+-W depend=afterok:$AFTER} -N "sv_pepo_${m}_${pepo}_${db}_p$p" -l nodes=1:ppn=$c -l walltime=24:00:00 \

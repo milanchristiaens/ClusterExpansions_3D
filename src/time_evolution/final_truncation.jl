@@ -653,15 +653,16 @@ end
 # the first evolution up to this β and its own second evolution, cut_seconds that of the last cuts, and first_seconds that of the first evolution alone.
 function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = true, ops, octant = false, seconds = Float64[], cut_seconds = Float64[], first_seconds = Float64[])
     steps = [(n = floor(Int, β / dbeta + 1.0e-6); (n, β - n * dbeta)) for β in betas]
+    # one BLAS thread: matrix products with more threads in several tasks at the same time can give wrong numbers
+    blas_threads = BLAS.get_num_threads()
+    BLAS.set_num_threads(1)
     O = layer(dbeta)
     L = _real_pepo(O, alg, rot)
     shapes = _loop_shapes(alg.last_loops, L.classes)
     run = _first_evolution(L, maximum(first, steps), alg)
     rests = [rest > 1.0e-9 ? _real_pepo(layer(rest), alg, rot) : nothing for (_, rest) in steps]
-    # the second evolutions do not depend on each other: one thread for every β, and the threads that are left go to the matrix products
+    # the second evolutions do not depend on each other: one thread for every β
     evolved, times = Vector{Any}(undef, length(steps)), zeros(length(steps))
-    blas_threads = BLAS.get_num_threads()
-    Threads.nthreads() > 1 && BLAS.set_num_threads(max(1, Threads.nthreads() ÷ length(steps)))
     @sync for i in sortperm(first.(steps); rev = true)
         Threads.@spawn begin
             t0 = time()
@@ -669,16 +670,17 @@ function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = 
             times[i] = time() - t0
         end
     end
-    BLAS.set_num_threads(blas_threads)
     shared = [run.seconds[n] for (n, _) in steps]
     append!(first_seconds, shared)
     append!(seconds, times .+ shared)
-    return map(evolved) do (A, log_scale)
+    pepos = map(evolved) do (A, log_scale)
         t0 = time()
         B, scale = _last_cut(A, D_CE, ops, shapes, octant ? _octant_bond_matrices(_to_tensormap(A, O), A, D_CE, alg) : _trace_bond_matrices(A, alg), alg)
         push!(cut_seconds, time() - t0)
         exp(log_scale + scale) * _to_tensormap(B, O)
     end
+    BLAS.set_num_threads(blas_threads)
+    return pepos
 end
 
 # The last cut to D_CE with the bond matrices Gs, with the same factor and field, but now BP + loops gives the same observables as before the cut. Returns the PEPO and the logarithm of the factor that
