@@ -18,7 +18,8 @@ include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 # ======================================================================================================================
 const PLOT_MODELS = String[]                      # empty: every model with results
 const INCLUDE_COMPARE = true                      # also the vbPEPS runs of data/comparing_algorithms
-const EXCLUDE_LEVELS = Dict{String, Vector{Tuple{String, Int, Int}}}()   # model => (method, χenv, χpeps) that we leave out
+const EXCLUDE_LEVELS = Dict("bh_a" => [("bp_beta_D8", 36, 5)], "bh_b" => [("bp_beta_D10", 36, 5)],
+                            "xxz_d2" => [("bp_beta_D10", 36, 5)], "xy_h1.5" => [("bp_beta_D12", 36, 4)])
 const MIN_DBETAS = 2                              # a level needs this many Δβ (not for the exact PEPO)
 const MIN_POINTS = 3                              # and this many β
 const COLOR_SCHEME = :turbo                       # ordered colours, cheap → precise
