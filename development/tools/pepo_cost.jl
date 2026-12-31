@@ -28,6 +28,8 @@ function cost_label(evolution, contraction)
     isnan(evolution) && return "$(hours_text(contraction)) core h without the evolution"
     return "$(hours_text(evolution + contraction)) core h ($(hours_text(evolution)) + $(hours_text(contraction)))"
 end
+# the reference in a legend: "QMC: 15 core h (20 β)"
+reference_text(ref) = hasproperty(ref, :hours) ? "$(ref.label): $(hours_text(ref.hours)) core h ($(ref.n_β) β)" : ref.label
 core_hours(rows) = sum(r.time_s * max(r.cores, 1) for r in rows if isfinite(r.time_s); init = 0.0) / 3600
 
 # The budget (s) of a case without the core hours that the evolution of its PEPO took (at least half of it is left). CE_BUDGET_EVOLUTION = true: the budget of the job counts the evolution

@@ -67,7 +67,7 @@ function figure(m, name, curves, ref, X, lims)
     p2 = ref === nothing ? nothing : plot(; xlabel = "β", ylabel = "$(order_label(m)) - $(ref.label)", title = "Difference with $(ref.label)", legend = false, ylims = lims[2])
     p3 = any(r -> isfinite(second_value(m, r)), r for c in curves for r in c.rows) && !(m.kind === :ising && m.g == 0) ? plot(; xlabel = "β", ylabel = second_label(m), legend = false) : nothing
     if ref !== nothing
-        plot!(p1, broken_line(X, reference_line(m, ref, lo, hi)...)...; color = :black, linewidth = 1.5, label = ref.label)
+        plot!(p1, broken_line(X, reference_line(m, ref, lo, hi)...)...; color = :black, linewidth = 1.5, label = reference_text(ref))
         hline!(p2, [0.0]; color = :black, linewidth = 1.5, label = "")
         p3 === nothing || isempty(ref.second) || plot!(p3, broken_line(X, first.(ref.second), last.(ref.second))...; color = :black, linewidth = 1.5, marker = :diamond, markersize = 3, label = "")
     end
@@ -158,7 +158,7 @@ function plot_dbeta(model, D, method, rows)
     zero_name = Dict(order => ref === nothing ? "Δβ → 0" : ref.label, second => ref === nothing || isempty(ref.second) ? "Δβ → 0" : ref.label)
     zero_error = Dict(f => zero_name[f] == "Δβ → 0" ? fill(NaN, length(βs)) : (f === order ? ref.error : ref.second_error).(βs) for f in (order, second))
     p1 = plot(; xlabel = "β", ylabel = order_label(m), title = "$model, D_CE = $D, $method, VbPEPS ($(d[1]), $(d[2]))", legend = :bottomright)
-    ref === nothing || plot!(p1, broken_line(X, reference_line(m, ref, min(βs[1], minimum(m.betas)), βs[end])...)...; color = :black, linewidth = 1.5, label = ref.label)
+    ref === nothing || plot!(p1, broken_line(X, reference_line(m, ref, min(βs[1], minimum(m.betas)), βs[end])...)...; color = :black, linewidth = 1.5, label = reference_text(ref))
     ps = Any[(p1, order, zeros(length(βs)))]
     for (f, z, label) in ((order, zero_order, order_label(m)), (second, zero_second, second_label(m)))
         any(isfinite, z) || continue

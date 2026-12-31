@@ -42,7 +42,8 @@ end
 
 # error(β) and second_error(β) are the statistical errors of the QMC, NaN where we have none. The one of the order parameter follows from those of ⟨m²⟩_L in the fit against 1 / L^p, and gets larger
 # when the points lie further from the fit than their own errors.
-# (; label, value, second, points, error, second_error): value(β) = the order parameter (nothing where we have no reference), points = the QMC points (nothing for a fit), second = [(β, second observable)]
+# (; label, value, second, points, error, second_error, hours, n_β): value(β) = the order parameter (nothing where we have no reference), points = the QMC points (nothing for a fit), second = [(β, second observable)],
+# hours = the core hours of the QMC (every (L, β) runs on one core) and n_β its number of β
 function model_reference(m)
     if m.kind === :ising && m.g == 0
         return (; label = "Talapov-Blöte", value = talapov_blote_magnetization, second = Tuple{Float64, Float64}[], points = nothing, error = β -> NaN, second_error = β -> NaN)
@@ -78,7 +79,8 @@ function model_reference(m)
     end
     value(β) = β < m.beta_c && !haskey(s, :field) ? 0.0 : (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), points); i === nothing ? nothing : points[i][2])
     at(list, β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), list); i === nothing ? NaN : list[i][2])
-    return (; label = "QMC", value, second, points, error = β -> at(errors, β), second_error = β -> at(second_errors, β), field = haskey(s, :field))
+    return (; label = "QMC", value, second, points, error = β -> at(errors, β), second_error = β -> at(second_errors, β), field = haskey(s, :field),
+            hours = sum(r[:time_s] for r in values(qmc)) / 3600, n_β = length(unique(last.(keys(qmc)))))
 end
 
 # The line of the reference in a plot between two β: a fine grid for the fit (denser just above βc), otherwise 0 below βc (without a field) and the QMC points

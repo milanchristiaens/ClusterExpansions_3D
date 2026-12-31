@@ -25,6 +25,8 @@ const MIN_POINTS = 3                              # and this many β
 const COLOR_SCHEME = :turbo                       # ordered colours, cheap → precise
 const COLOR_SPAN = (0.05, 0.95)
 const LEGEND_FONTSIZE = 7
+const RANGE_FROM = 3                              # the y range of the differences is that of the levels from this one on (cheap → precise)
+const RANGE_FROM_MODEL = Dict("xy_h1.5" => 4)     # another one for these models
 # the legend of the thesis version: only D, (χenv, χpeps) and the core hours
 thesis_text(l) = replace(l, r"BP\(β\), " => "", r", Δβ = [0-9., ]+, \(" => ", (", " core h" => " c.h.")
 default(; markerstrokewidth = 0.3)
@@ -71,7 +73,7 @@ function figure(model, m, D, levels, colors, ref, title)
         p1 = plot(; xlabel = "β", ylabel = label, title = f === :order ? title : "", legend = f === :order ? :topleft : false, legendfontsize = LEGEND_FONTSIZE)
         p2 = plot(; xlabel = "β", ylabel = "$label - $(name[f] == "the most precise level" ? "best" : name[f])", title = "Difference with $(name[f])", legend = false)
         if f === :order && ref !== nothing
-            plot!(p1, broken_line(X, reference_line(m, ref, min(βs[1], minimum(m.betas)), βs[end])...)...; color = :black, linewidth = 1.5, label = ref.label)
+            plot!(p1, broken_line(X, reference_line(m, ref, min(βs[1], minimum(m.betas)), βs[end])...)...; color = :black, linewidth = 1.5, label = reference_text(ref))
         elseif f === :second && !no_second
             plot!(p1, broken_line(X, first.(ref.second), last.(ref.second))...; color = :black, linewidth = 1.5, label = "")
         end
@@ -87,6 +89,11 @@ function figure(model, m, D, levels, colors, ref, title)
                 isempty(have) || scatter!(p, X.f.(l.βs[have]), ys[have]; yerror = [isfinite(e[i].error) ? e[i].error : 0.0 for i in have], color, marker = :circle, markersize = 3, label = l.label)
             end
         end
+        # the y range of the differences, with the error bars of the reference
+        from = min(get(RANGE_FROM_MODEL, model, RANGE_FROM), length(levels))
+        shown = [x.value - zero[f](β) for l in levels[from:end] for (β, x) in zip(l.βs, getfield(l, f))]
+        lo, hi = extrema(filter(isfinite, vcat(0.0, shown, error_bar[f].(known), -error_bar[f].(known))))
+        hi > lo && ylims!(p2, lo - 0.08 * (hi - lo), hi + 0.08 * (hi - lo))
         # room for the legend above the curves
         if f === :order
             top = maximum(e.value for l in levels for e in l.order if isfinite(e.value))
