@@ -238,6 +238,11 @@ function _trace_messages(A::AnyPEPO; start = nothing, tol = 1.0e-11)
     v = [normalize(Q[c] * (start === nothing ? randn(Random.Xoshiro(1), length(A.legs[c])) : start[c])) for c in eachindex(Q)]
     v, ok, direct = _stable_messages(A, v, Q; iterations = start === nothing ? 300 : 60, tol)
     ok || start === nothing || return _trace_messages(A; tol)
+    if !ok
+        # from both signs of the order parameter
+        found = [_many_iterations(A, u, Q; tol) for u in (v, _flipped(A, v))]
+        v, ok = found[last(findmax(((u, stable),) -> (stable, _free_energy(A, u)), found))]
+    end
     ok || @warn "FinalEnvTruncation: no stable BP solution of the trace"
     (start !== nothing && direct) || !ok && return v
     w, ok, _ = _stable_messages(A, _flipped(A, v), Q; iterations = 60, tol)
@@ -281,6 +286,20 @@ function _stable_messages(A, v, Q; iterations, tol)
     end
     return v, false, false
 end
+# Next to the transition the search above can always come back to a solution that is not stable. From a point next to it, BP iterations without anything else end in a stable one
+function _many_iterations(A, v, Q; tol, maxiter = 20000)
+    rng = Random.Xoshiro(1)
+    v = [normalize(v[c] + 0.01 * Q[c] * randn(rng, length(v[c]))) for c in eachindex(v)]
+    for _ in 1:maxiter
+        w = [(u = normalize(Q[c] * _close_trace(A, v, (_first_leg(A, c),))); dot(u, v[c]) < 0 ? -u : u) for c in eachindex(v)]
+        change = norm(reduce(vcat, w) - reduce(vcat, v))
+        v = w
+        change < tol && break
+    end
+    QQ = cat(Q...; dims = (1, 2))
+    T, = _message_response(A, v)
+    return v, maximum(abs, eigen(QQ * T * QQ).values) < 1
+end
 # ln Z per site of BP
 function _free_energy(A, v)
     ρ = reshape(_close_physical(A, v, ()), _physical(A), :)
@@ -318,6 +337,9 @@ function _uniform_grams(A::AnyPEPO, weight; start = nothing)
     turning = (I - Q) * T * (I - Q)
     largest = maximum(abs, eigen(turning).values; init = 0.0)
     largest > 0.99 && (T = Q * T * Q + turning * 0.99 / largest)
+    # next to the transition of BP there may be no stable messages, and then the sum below would diverge
+    largest = maximum(abs, eigen(T).values)
+    largest > 0.9999 && (T *= 0.9999 / largest)
     S = reduce(vcat, [(I - v[c] * v[c]') * transpose(_close_physical(A, v, (_first_leg(A, c),))) / λ[c] for c in eachindex(v)])
     F = S * S'
     for _ in 1:40

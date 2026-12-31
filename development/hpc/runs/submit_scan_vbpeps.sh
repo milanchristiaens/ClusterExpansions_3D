@@ -10,6 +10,8 @@ MODELS=${MODELS:-}                             # with their D_CE: tfim_g0 (exact
 LEVELS=${LEVELS:-}                             # empty: all levels of the model
 BETAS=${BETAS:-compare}                        # other β (separated by _)
 TOL=${TOL:-1e-6}                               # the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
+DBETAS=${DBETAS:-}                             # empty: the three Δβ of the level, otherwise only these (separated by _), for example to repeat a job that failed
+ONLY_PARTS=${ONLY_PARTS:-}                     # empty: all parts, otherwise only these, for example "2"
 PARTS=${PARTS:-}                               # empty: those of levels.csv
 AFTER=${AFTER:-}                               # job ids (separated by :) that the PEPO jobs wait for
 DRY=${DRY:-}                                   # true: only print the jobs
@@ -29,6 +31,7 @@ for m in $MODELS; do
     for l in ${LEVELS:-$(awk -F, -v m="$m" '$1 == m { print $2 }' <<< "$levels")}; do
         IFS=, read -r _ _ pepo dbetas set hours parts <<< "$(grep "^$m,$l," <<< "$levels" || true)"
         [ -n "$set" ] || { echo "No level $l for $m"; exit 1; }
+        [ -n "$DBETAS" ] && [ "$pepo" != exact ] && dbetas=$DBETAS
         cores=$(vbpeps_cores "$set" "$D_CE"); parts=${PARTS:-$parts}
         # the largest number of β in one part; the comparison has 12 β, and 13 for bh_b
         case $BETAS in compare) nb=12; [[ $m == bh_b* ]] && nb=13;; near) nb=14;; high) nb=2;; *) nb=$(tr '_' '\n' <<< "$BETAS" | grep -c .);; esac
@@ -41,7 +44,7 @@ for m in $MODELS; do
                 c=$(pepo_cores "$D" "$per_part"); all=""
                 # with at most 4 β all cores compute: two threads per β are 1.5 times faster than one. With more β 4 threads, so 4 β at the same time, for the memory
                 threads=4; [ "$per_part" -le 4 ] && threads=$c
-                for ((p = 1; p <= parts; p++)); do
+                for p in ${ONLY_PARTS:-$(seq "$parts")}; do
                     k=$((k + 1))
                     id=$(submit ${AFTER:+-W depend=afterok:$AFTER} -N "sv_pepo_${m}_${pepo}_${db}_p$p" -l nodes=1:ppn=$c -l walltime=24:00:00 \
                         -v "MODELS=$m,TRUNCATION=$pepo,DBETAS=$db,BETAS=$BETAS,BETAS_PART=${p}_$parts,ONLY_BETAS=true,CORES=$c,THREADS=$threads" development/hpc/runs/job_pepos.pbs)
@@ -49,7 +52,7 @@ for m in $MODELS; do
                 done
                 pepo_parts[$key]=$parts; pepo_job[$key all]=$all
             fi
-            for ((p = 1; p <= parts; p++)); do
+            for p in ${ONLY_PARTS:-$(seq "$parts")}; do
                 dep=$AFTER; extra=""
                 if [ "$pepo" != exact ]; then
                     # the same division: only the PEPO job with the same β
