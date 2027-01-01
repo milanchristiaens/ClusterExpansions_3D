@@ -4,15 +4,15 @@
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
 include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "log_axis.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
 # Only these checks (names separated by +), for example check_ctmrg_exponent; empty: all
 const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
-# the projectors of the init and west_updates checks: each gets its own figure, <name>.pdf for :svd and <name>_obliqueclass.pdf for :oblique with class projectors
+# the projectors of the init and west_updates checks: each gets its own figure, <name>_svd.pdf, and <name>_obliqueclass.pdf for :oblique with class projectors
 const CHECK_PROJECTORS = ["svd", "obliqueclass", "oblique"]
-projector_tag(tag, proj) = proj == "svd" ? tag : "$(tag)_$proj"
 const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check for a model without QMC: this case of comparing_algorithms on the same PEPO
 const EXPONENT_MAX_EPS = 1.0e-5   # a point with a larger ϵ is a cross, and is not used for the best P
 const EXPONENT_FIT_P = 0.01:0.001:1.0    # the values of P that we try for the single best P (linear interpolation between the P of the scan)
@@ -28,21 +28,6 @@ num(r, k) = parse(Float64, r[k])
 check_task(check) = "checks/$(split(check, '_')[2])/$check"
 check_dir(check, model) = model_data_dir(check_task(check), model)
 check_rows(check, model) = (path = joinpath(check_dir(check, model), "results.csv"); isfile(path) ? read_rows(path) : Dict{SubString{String}, SubString{String}}[])
-
-# A logarithmic axis around the positive values v: (limits, ticks), with ticks at 1, 2, 5 × 10^k, or only powers of ten when the axis spans more than three decades
-function log_axis(v; low = 1.5, high = 1.5)
-    v = filter(x -> isfinite(x) && x > 0, v)
-    isempty(v) && return (0.1, 10.0), ([1.0], ["1"])
-    lo, hi = minimum(v) / low, maximum(v) * high
-    decades = floor(Int, log10(lo)):ceil(Int, log10(hi))
-    if log10(hi / lo) <= 3
-        t = [m * 10.0^k for k in decades for m in (1, 2, 5) if lo <= m * 10.0^k <= hi]
-        return (lo, hi), (t, [x >= 1 ? string(round(Int, x)) : rstrip(@sprintf("%.6f", x), '0') for x in t])
-    end
-    ks = filter(k -> lo <= 10.0^k <= hi, decades)
-    ks = ks[1:max(1, ceil(Int, length(ks) / 7)):end]
-    return (lo, hi), (10.0 .^ ks, ["10^{$k}" for k in ks])
-end
 
 # The panels in rows × cols with one legend below them. entries: (label, attributes of its line), or with (; marker = true, color) a dot
 function legend_figure(panels, entries, rows, cols; title, size)
@@ -124,7 +109,7 @@ end
 function plot_init(rows, dir)
     for proj in INIT_PROJECTORS
         any(r -> r["projectors"] == proj, rows) || continue
-        @info "wrote $(save_figure(init_figure(rows, proj), joinpath(dir, projector_tag("init", proj) * ".png")))"
+        @info "wrote $(save_figure(init_figure(rows, proj), joinpath(dir, "init_$proj.png")))"
     end
     init_table(rows)
 end
@@ -413,7 +398,7 @@ function west_updates_figure(rows, dir, proj)
         push!(panels, p1, p2, p3)
     end
     fig = plot(panels...; layout = (length(panels) ÷ 3, 3), size = (1600, 400 * length(panels) ÷ 3), left_margin = 6mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, joinpath(dir, projector_tag("west_updates", proj) * ".png")))"
+    @info "wrote $(save_figure(fig, joinpath(dir, "west_updates_$proj.png")))"
 end
 
 # The three checks of check_vbpeps_versions.jl: check_vbpeps_versions (versions_*), check_vbpeps_starts (starts_*) and check_vbpeps_diff_env (diff_env, the extra term of the gradient).

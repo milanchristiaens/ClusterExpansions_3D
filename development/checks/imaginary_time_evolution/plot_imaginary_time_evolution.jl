@@ -10,6 +10,7 @@ ENV["GKSwstype"] = "nul"
 using Plots
 using Printf
 include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "log_axis.jl"))
 include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "..", "tools", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
@@ -139,7 +140,8 @@ function figure_cut(model, m, t)
     rows = filter(r -> isapprox(r.dbeta, m.dbeta) && isfinite(r.cut_order), t.rows)
     isempty(rows) && return nothing
     ps = map(((:cut_order, order_label(m)), (:cut_second, t.names), (:cut_f, "f"))) do (k, name)
-        p = plot(; title = "$model, Δβ $(m.dbeta)", xlabel = "β", ylabel = "|difference with no cut|, $name", yscale = :log10, legend = k === :cut_f ? :outerright : false, legendfontsize = 7)
+        ylims, yticks = log_axis([max(abs(r[k]), FLOOR) for r in rows])
+        p = plot(; title = "$model, Δβ $(m.dbeta)", xlabel = "β", ylabel = "|difference with no cut|, $name", yscale = :log10, ylims, yticks, legend = k === :cut_f ? :outerright : false, legendfontsize = 7)
         for a in methods_of(rows)
             c = filter(r -> r.method == a, rows)
             plot!(p, [r.beta for r in c], [max(abs(r[k]), FLOOR) for r in c]; style(a)..., label = method_label(a, m))
@@ -166,12 +168,16 @@ function figure_time(model, m, t)
     ps = map(lists) do (list, βl)
         p = plot(; title = "$model, Δβ $(list === nothing ? "of each method" : join(list, ", ")), β $(join(βl, ", "))", xlabel = "time for the PEPO of one β (s)", ylabel = "rms difference with QMC", xscale = :log10, yscale = :log10,
                  legend = :outerright, legendfontsize = 7, titlefontsize = 10)
+        shown = []
         for a in methods_of(t.rows)
             c = [x for db in something(list, [own_dbeta(m, t.rows, a)]) for x in (precision(t.rows, a, db, βl),) if x !== nothing && isfinite(x.rms) && isfinite(x.build_s) && x.build_s > 0]
             isempty(c) && continue
             plot!(p, [x.build_s for x in c], [x.rms for x in c]; style(a)..., markersize = 6, label = method_label(a, m))
             list === nothing || annotate!(p, [(x.build_s, x.rms, text(" $(x.dbeta)", 6, :left, :bottom)) for x in c])
+            append!(shown, c)
         end
+        (xlims, xticks), (ylims, yticks) = log_axis([x.build_s for x in shown]), log_axis([x.rms for x in shown])
+        plot!(p; xlims, xticks, ylims, yticks)
         p
     end
     any(p -> length(p.series_list) > 0, ps) || return nothing
@@ -214,8 +220,9 @@ function model_precision(model, m, ref)
     return best
 end
 function figure_models(all)
-    p = plot(; xlabel = "", ylabel = "rms difference with QMC", yscale = :log10, xticks = (eachindex(all), first.(all)), xlims = (0.5, length(all) + 0.5), legend = :outerright, legendfontsize = 7)
     points = [model_precision(model, m, ref) for (model, (m, ref)) in all]
+    ylims, yticks = log_axis([x.rms for point in points for x in values(point)])
+    p = plot(; xlabel = "", ylabel = "rms difference with QMC", yscale = :log10, ylims, yticks, xticks = (eachindex(all), first.(all)), xlims = (0.5, length(all) + 0.5), legend = :outerright, legendfontsize = 7)
     for a in sort(unique(reduce(vcat, collect.(keys.(points)))); by = method_order)
         c = [(i, x[a].rms) for (i, x) in enumerate(points) if haskey(x, a) && isfinite(x[a].rms)]
         isempty(c) || plot!(p, first.(c), last.(c); style(a)..., markersize = 6, label = method_label(a, nothing))
