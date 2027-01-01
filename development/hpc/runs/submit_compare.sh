@@ -20,7 +20,7 @@ RUN=${RUN:-$(date +%Y%m%d_%H%M)}
 # about the budget for twelve β, per D_CE
 dims() {   # case D_CE budget
     case $1:$2:$3 in
-        vbpeps_bp:*:128) echo 36_5; return ;; octantgeneral:*:128) echo 11_4; return ;; *:4:128) echo 17_5; return ;;
+        vbpeps_bp:*:128) echo 36_5; return ;; octantgeneral:*:128) echo 17_4; return ;; *:4:128) echo 17_5; return ;;
     esac
     case $1:$2 in
         svd_*:2) echo 18_6 ;; oblique*:2|octantleadweighted:2) echo 17_6 ;; octantgeneral:*) echo 10_4 ;; octantfold:*|octantfull*:*) echo 6_2 ;; octant*:2) echo 16_6 ;;

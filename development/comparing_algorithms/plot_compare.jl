@@ -97,7 +97,7 @@ end
 function plot_group(model, D, pepo, rows)
     m = model_settings("$(model)_D$D")
     out = model_data_dir("comparing_algorithms", model)
-    # tfim_g0: also not the β very close to βc, in the curves and in the core hours
+    # only the β of the comparison, in the curves and in the core hours
     haskey(m, :betas_spread) && (rows = filter(r -> any(β -> isapprox(β, r.beta; atol = 1.0e-9), m.betas_spread), rows))
     isempty(rows) && return nothing
     all = all_curves(rows, model)
