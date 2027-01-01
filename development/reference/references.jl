@@ -4,11 +4,14 @@ using LinearAlgebra: norm, pinv
 include(joinpath(@__DIR__, "ising", "ising_3d_reference.jl"))
 
 const REFERENCE_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "reference")
-# m∞ from ⟨m²⟩_L = m∞² + c / L^p with at least three L ≥ qmc_l_min; 0 below βc
-const QMC_L_MIN = 16
-# closer to βc than the margin the smallest L grows as the correlation length, |β - βc|^-ν
-qmc_l_min(m, s, β) = QMC_L_MIN * max(1.0, (s.margin / (β - m.beta_c))^EXPONENTS[m.class][2])
-# For the Ising order of the tfim models and xxz_d2 p = 3. In heis_af, bh_b and xy_h1.5 the order may point in any direction (of space, or of the plane): the spin waves give p = 1, and the script measures
+# We only use the L ≥ qmc_l_min: close to βc (the relative distance below QMC_T_MIN) the smallest L grows as the correlation length, |β - βc|^-ν
+const QMC_L_MIN = 24
+const QMC_T_MIN = 0.058
+qmc_l_min(m, β) = QMC_L_MIN * max(1.0, (QMC_T_MIN / abs(β / m.beta_c - 1))^EXPONENTS[m.class][2])
+# With the field δ: what we add to the error for a larger L, as a part of the difference between the two largest L (from L = 32 to 48 to 64 the differences get about six times smaller)
+const QMC_FIELD_STEP = 0.2
+# The Ising order of the tfim models and xxz_d2: the weighted mean of ⟨|m|⟩ over these L, which no longer depends on L when L is much larger than the correlation length. 0 below βc.
+# In heis_af, bh_b and xy_h1.5 the order may point in any direction (of space, or of the plane). Then the spin waves give ⟨m²⟩_L = m∞² + c / L^p with p = 1, a fit with at least three L, and the script measures
 # one of the three or two components, so m² = 3⟨m_z²⟩ or 2⟨m_z²⟩; for xy_h1.5 it measures ⟨m_x² + m_y²⟩ itself.
 # These three models have the small field δ, and near βc the order depends a lot on it. So their reference is the QMC with the same field (hx = 2δ), at the largest L: with a field the correlation length is
 # finite and there is no 1/L.
@@ -17,31 +20,47 @@ function qmc_settings(m)
         params = m.kind === :xxz ? (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0) : m.kind === :xy ? (; Jxy = 2 * m.t, Jz = 0.0, h = 0.0) : (; Jxy = m.J, Jz = 0.0, h = m.h)
         return (; file = "xxz3d_order_field_qmc.csv", params = (; params..., hx = 2 * m.δ), column = :m, error = :dm, second = m.kind === :xy_field ? :mz : nothing, second_error = :dmz, components = 1, field = true)
     end
-    m.kind === :ising && return (; file = is_layered(m) ? "tfim3d_jz$(m.Jz)_qmc.csv" : "tfim3d_qmc.csv", params = (; g = m.g), column = :m_rms, error = :dm_abs, second = :sx, second_error = :dsx, components = 1, p = 3, margin = 0.005)
-    m.kind === :xxz && return (; file = "xxz3d_qmc.csv", params = (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0), column = :m_rms_stag_z, error = :dm_stag_z, second = nothing,
-                               components = m.Jz == m.Jxy ? 3 : 1, p = m.Jz == m.Jxy ? 1 : 3, margin = 0.02 * m.beta_c)
+    m.kind === :ising && return (; file = is_layered(m) ? "tfim3d_jz$(m.Jz)_qmc.csv" : "tfim3d_qmc.csv", params = (; g = m.g), column = :m_abs, error = :dm_abs, second = :sx, second_error = :dsx)
+    m.kind === :xxz && m.Jz != m.Jxy && return (; file = "xxz3d_qmc.csv", params = (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0), column = :m_stag_z, error = :dm_stag_z, second = nothing)
+    m.kind === :xxz && return (; file = "xxz3d_qmc.csv", params = (; Jxy = m.Jxy, Jz = m.Jz, h = 0.0), column = :m_rms_stag_z, error = :dm_stag_z, second = nothing, components = 3, p = 1)
     # bh_b as spins: b† = S⁺, so the hopping t is Jxy = 2t
-    m.kind === :xy && return (; file = "xxz3d_qmc.csv", params = (; Jxy = 2 * m.t, Jz = 0.0, h = 0.0), column = :m_rms_stag_z, error = :dm_stag_z, second = nothing, components = 2, p = 1, margin = 0.02 * m.beta_c)
-    m.kind === :xy_field && return (; file = "xxz3d_field_qmc.csv", params = (; Jxy = m.J, Jz = 0.0, h = m.h), column = :m_rms_xy, error = :dm_rms_xy, second = :mz, second_error = :dmz, components = 1, p = 1, margin = 0.02 * m.beta_c)
+    m.kind === :xy && return (; file = "xxz3d_qmc.csv", params = (; Jxy = 2 * m.t, Jz = 0.0, h = 0.0), column = :m_rms_stag_z, error = :dm_stag_z, second = nothing, components = 2, p = 1)
+    m.kind === :xy_field && return (; file = "xxz3d_field_qmc.csv", params = (; Jxy = m.J, Jz = 0.0, h = m.h), column = :m_rms_xy, error = :dm_rms_xy, second = :mz, second_error = :dmz, components = 1, p = 1)
     return nothing
 end
 
-# QMC rows with these parameters: (L, β) => row, of several rows with the same L and β the last one in the file
+# QMC rows with these parameters: (L, β) => row. Of several rows with the same L, β and seed we take the last one in the file, and we average over the seeds
 function qmc_rows(s)
-    best, path = Dict{Tuple{Int, Float64}, Dict{Symbol, Float64}}(), joinpath(REFERENCE_DATA_DIR, s.file)
-    isfile(path) || return best
+    rows, path = Dict{Tuple{Int, Float64}, Dict{Float64, Dict{Symbol, Float64}}}(), joinpath(REFERENCE_DATA_DIR, s.file)
+    isfile(path) || return Dict{Tuple{Int, Float64}, Dict{Symbol, Float64}}()
     lines = readlines(path)
     names = Symbol.(split(lines[1], ','))
     for l in lines[2:end]
-        (isempty(strip(l)) || l == lines[1]) && continue
-        r = Dict(k => something(tryparse(Float64, x), NaN) for (k, x) in zip(names, split(l, ',')))
-        all(isapprox(r[k], v) for (k, v) in pairs(s.params)) && (best[(round(Int, r[:L]), r[:beta])] = r)
+        fields = split(l, ',')
+        length(fields) == length(names) || continue      # an empty line, or one that two jobs wrote at the same time
+        r = Dict(k => something(tryparse(Float64, x), NaN) for (k, x) in zip(names, fields))
+        all(isapprox(r[k], v) for (k, v) in pairs(s.params)) && (get!(Dict{Float64, Dict{Symbol, Float64}}, rows, (round(Int, r[:L]), r[:beta]))[r[:seed]] = r)
     end
-    return best
+    return Dict(k => average_seeds(s, collect(values(r))) for (k, r) in rows)
+end
+function average_seeds(s, rows)
+    w = [r[:sweeps] for r in rows] ./ sum(r[:sweeps] for r in rows)
+    average(k) = sum(w .* [r[k] for r in rows])
+    average_error(k) = norm(w .* [r[k] for r in rows])
+    avg = Dict(s.column => average(s.column), s.error => average_error(s.error), :time_s => sum(r[:time_s] for r in rows))
+    s.second === nothing || merge!(avg, Dict(s.second => average(s.second), s.second_error => average_error(s.second_error)))
+    return avg
+end
+# The weighted mean of x with the errors dx, and its error, which gets larger when the values lie further apart than their own errors
+function weighted_mean(x, dx)
+    w = 1 ./ dx .^ 2
+    avg = sum(w .* x) / sum(w)
+    misfit = length(x) > 1 ? sqrt(sum(w .* (x .- avg) .^ 2) / (length(x) - 1)) : 1.0
+    return avg, max(1.0, misfit) / sqrt(sum(w))
 end
 
-# error(β) and second_error(β) are the statistical errors of the QMC, NaN where we have none. The one of the order parameter follows from those of ⟨m²⟩_L in the fit against 1 / L^p, and gets larger
-# when the points lie further from the fit than their own errors.
+# error(β) and second_error(β) are the statistical errors of the QMC, NaN where we have none. The one of the order parameter is that of the weighted mean (or of the fit against 1 / L^p),
+# and gets larger when the points lie further apart (or further from the fit) than their own errors.
 # (; label, value, second, points, error, second_error, hours, n_β): value(β) = the order parameter (nothing where we have no reference), points = the QMC points (nothing for a fit), second = [(β, second observable)],
 # hours = the core hours of the QMC (every (L, β) runs on one core) and n_β its number of β
 function model_reference(m)
@@ -56,17 +75,28 @@ function model_reference(m)
     errors, second_errors = Tuple{Float64, Float64}[], Tuple{Float64, Float64}[]
     for β in sort(unique(last.(keys(qmc))))
         Ls = sort([k[1] for k in keys(qmc) if k[2] == β])
-        s.second === nothing || push!(second, (β, qmc[(last(Ls), β)][s.second]))          # σˣ and Sᶻ hardly depend on L
-        s.second === nothing || push!(second_errors, (β, qmc[(last(Ls), β)][s.second_error]))
+        large = filter(>=(qmc_l_min(m, β)), Ls)
+        if s.second !== nothing
+            # σˣ and Sᶻ hardly depend on L
+            x, dx = weighted_mean(([qmc[(L, β)][k] for L in (haskey(s, :field) || isempty(large) ? Ls[end:end] : large)] for k in (s.second, s.second_error))...)
+            push!(second, (β, x))
+            push!(second_errors, (β, dx))
+        end
         if haskey(s, :field)
             r = [qmc[(L, β)] for L in Ls]
-            push!(points, (β, r[end][:m]))
-            # at least the difference with the L before it
-            push!(errors, (β, length(r) > 1 ? max(r[end][:dm], abs(r[end][:m] - r[end-1][:m])) : r[end][:dm]))
+            push!(points, (β, r[end][s.column]))
+            push!(errors, (β, length(r) > 1 ? hypot(r[end][s.error], QMC_FIELD_STEP * (r[end][s.column] - r[end-1][s.column])) : r[end][s.error]))
             continue
         end
         β > m.beta_c || continue
-        filter!(>=(qmc_l_min(m, s, β)), Ls)
+        Ls = large
+        if !haskey(s, :p)
+            isempty(Ls) && continue
+            x, dx = weighted_mean(([qmc[(L, β)][k] for L in Ls] for k in (s.column, s.error))...)
+            push!(points, (β, x))
+            push!(errors, (β, dx))
+            continue
+        end
         length(Ls) >= 3 || continue
         X = [ones(length(Ls)) [1 / L^s.p for L in Ls]]
         m2 = [s.components * qmc[(L, β)][s.column]^2 for L in Ls]
