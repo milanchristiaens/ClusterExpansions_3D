@@ -28,7 +28,7 @@ const RUN_KEYS = Dict(
 # the projectors of the init and west_updates checks: each gets its own figure, <name>.pdf for :svd and <name>_obliqueclass.pdf for :oblique with class projectors
 const CHECK_PROJECTORS = ["svd", "obliqueclass", "oblique"]
 projector_tag(tag, proj) = proj == "svd" ? tag : "$(tag)_$proj"
-const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check: this case of comparing_algorithms on the same PEPO (tfim_g0: the magnetization of Talapov and Blöte)
+const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check for a model without QMC: this case of comparing_algorithms on the same PEPO
 const EXPONENT_MAX_EPS = 1.0e-5   # a point with a larger ϵ is a cross, and is not used for the best P
 const EXPONENT_FIT_P = 0.01:0.001:1.0    # the values of P that we try for the single best P (linear interpolation between the P of the scan)
 const EXPONENT_BETA_MAX = Dict("tfim_g0" => 0.25, "tfim_g4.5" => 0.45)   # the upper limit of the β axis (otherwise the largest β)
@@ -274,8 +274,10 @@ function exponent_figure(model, D, pepo, rows; projectors = "svd")
     all_dims = sort(unique(dims_of.(scan)))
     dims = all_dims[1]
     bp = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.P == "BP", rows)))
-    vb = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.case == EXPONENT_REFERENCE_CASE && r.D_CE == D && r.pepo == pepo && !occursin("failed", r.check), read_results("comparing_algorithms", model))))
-    ref(β) = m.exact ? talapov_blote_magnetization(β) : get(vb, β, NaN)
+    # the reference: the QMC (tfim_g0: the magnetization of Talapov and Blöte), NaN at a β without QMC
+    reference = model_reference(m)
+    vb = reference !== nothing ? Dict{Float64, Float64}() : Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.case == EXPONENT_REFERENCE_CASE && r.D_CE == D && r.pepo == pepo && !occursin("failed", r.check), read_results("comparing_algorithms", model))))
+    ref(β) = reference === nothing ? get(vb, β, NaN) : something(reference.value(β), NaN)
     title = "$model, $pepo, :$projectors, (χenv, χpeps, D_CE) = ($(dims[1]), $(dims[2]), $D)"
     p1 = plot(; title, titlefontsize = 10, xlabel = "β", ylabel = "order parameter", legend = :outerright, legendfontsize = 6)
     p2 = plot(; title = "Error", titlefontsize = 10, xlabel = "β", ylabel = "order parameter - reference", legend = false)
@@ -291,16 +293,20 @@ function exponent_figure(model, D, pepo, rows; projectors = "svd")
         small = d == dims
         style = small ? (; marker = :circle, markersize = 3) : (; marker = :utriangle, markersize = 4, markercolor = :white, markerstrokecolor = color, linestyle = :dot)
         for (p, f) in ((p1, order), (p2, r -> order(r) - ref(r.beta)))
-            isempty(ok) || plot!(p, [r.beta for r in ok], f.(ok); color, style..., label = "P = $(P_label(P))" * (c[1].class ? ", class" : "") * (small ? "" : ", ($(d[1]), $(d[2]))"))
-            isempty(bad) || scatter!(p, [r.beta for r in bad], f.(bad); color, marker = :xcross, markersize = 4, label = isempty(ok) ? "P = $(P_label(P))$(c[1].class ? ", class" : "") (not converged)" : "")
+            # no error at a β without a reference; the line then goes on to the next β
+            good, crosses = p === p1 ? (ok, bad) : (filter(r -> isfinite(ref(r.beta)), ok), filter(r -> isfinite(ref(r.beta)), bad))
+            isempty(good) || plot!(p, [r.beta for r in good], f.(good); color, style..., label = "P = $(P_label(P))" * (c[1].class ? ", class" : "") * (small ? "" : ", ($(d[1]), $(d[2]))"))
+            isempty(crosses) || scatter!(p, [r.beta for r in crosses], f.(crosses); color, marker = :xcross, markersize = 4, label = isempty(ok) ? "P = $(P_label(P))$(c[1].class ? ", class" : "") (not converged)" : "")
         end
         small && 0 < P < Inf && foreach(r -> push!(get!(points, r.beta, Tuple{Float64, Float64}[]), (P, order(r))), ok)
     end
     b = sort([x for x in bp if haskey(points, x[1])]; by = first)
     plot!(p1, first.(b), last.(b); color = :gray, linestyle = :dash, label = "BP")
+    b = filter(x -> isfinite(ref(x[1])), b)
     plot!(p2, first.(b), last.(b) .- ref.(first.(b)); color = :gray, linestyle = :dash, label = "")
     βs = sort(collect(keys(points)))
-    plot!(p1, βs, ref.(βs); color = :black, linewidth = 2, label = m.exact ? "Exact" : "vbPEPS")
+    reference === nothing ? plot!(p1, βs, ref.(βs); color = :black, linewidth = 2, label = "VbPEPS") :
+                            plot!(p1, reference_line(m, reference, βs[1], βs[end])...; color = :black, linewidth = 2, label = m.exact ? "Exact" : reference.label)
     hline!(p2, [0.0]; color = :black, label = "")
     foreach(p -> vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2))
     # limits from the converged points: a point that did not converge can lie far outside
