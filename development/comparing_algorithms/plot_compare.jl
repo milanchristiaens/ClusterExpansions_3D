@@ -97,6 +97,9 @@ end
 function plot_group(model, D, pepo, rows)
     m = model_settings("$(model)_D$D")
     out = model_data_dir("comparing_algorithms", model)
+    # tfim_g0: also not the β very close to βc, in the curves and in the core hours
+    haskey(m, :betas_spread) && (rows = filter(r -> any(β -> isapprox(β, r.beta; atol = 1.0e-9), m.betas_spread), rows))
+    isempty(rows) && return nothing
     all = all_curves(rows, model)
     # tfim_g0: BP is known in closed form
     if m.kind === :ising && m.g == 0
@@ -105,7 +108,7 @@ function plot_group(model, D, pepo, rows)
         all = vcat(bp, filter(c -> c.case != "bp", all))
     end
     ref = model_reference(m)
-    βs = sort(unique(r.beta for c in all for r in c.rows))
+    βs = sort(unique(r.beta for r in rows))
     X = merge(x_axis(m, βs), (; βs))
     range_of(v) = (v = filter(isfinite, v); isempty(v) ? :auto : (pad = 0.05 * (maximum(v) - minimum(v) + 1.0e-3); (minimum(v) - pad, maximum(v) + pad)))
     order(r) = order_parameter(m, r.obs1, r.obs2)

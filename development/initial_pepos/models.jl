@@ -20,7 +20,8 @@
 # n = 1 and n = 2 (hopping 2t at μ = U, corrections of order t/U), for heis_af Tc = 0.946 J (Sandvik, PRL 80, 5196 (1998)), for xxz_d2 and xy_h1.5 the crossings of
 # xxz_3d_qmc.jl at L = 6, 10 and 14; betas: the β of the observations, from just below the BP βc to above beta_c;
 # betas_high: two β deep in the ordered phase (about 1.5 and 2 times beta_c), to see whether BP and the other methods meet again at low temperature;
-# betas_near (optional): the β around βc for the extrapolation, otherwise those of near_betas; class: the universality class (EXPONENTS), for the extrapolation;
+# betas_near (optional): the β around βc for the extrapolation, otherwise those of near_betas; betas_spread (optional): the β of the comparison of the algorithms, without the β very close to βc, which only
+# the vbPEPS can describe, otherwise betas and betas_high; class: the universality class (EXPONENTS), for the extrapolation;
 # D_CE, D_evolve: cuts between two groups of equal singular values of the bond (a cut inside a group breaks the symmetry of the model): 1 + 2 + 2 + 3 + 2 for bh_a, bh_b and xy_h1.5,
 # 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. The method local_bp can also cut inside a group
 # with one leading direction (D_CE = 3 of xxz_d2), but not inside the 1 + 3 of heis_af. bh_a and xy_h1.5: D_CE = 3, only there the traced O is real
@@ -30,6 +31,7 @@ const MODELS = Dict(
     "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "local", dbeta = 0.0025, beta_c = 0.2216546,
                     betas = [0.21, 0.22, 0.221, 0.2217, 0.2222, 0.2225, 0.2235, 0.225, 0.23, 0.25], betas_high = [0.30, 0.35],
                     betas_near = [0.2212, 0.2214, 0.2215, 0.2216, 0.2217, 0.2218, 0.222, 0.2223, 0.2225, 0.223, 0.224, 0.225, 0.2275, 0.23],
+                    betas_spread = [0.195, 0.20, 0.205, 0.21, 0.215, 0.22, 0.225, 0.23, 0.24, 0.25, 0.30, 0.35],
                     betas_pepo = [0.15, 0.19, 0.195, 0.20, 0.205, 0.215, 0.2175, 0.2205, 0.2208, 0.24]),
     "tfim_g2"   => (; kind = :ising, class = :ising, J = 1.0, g = 2.0, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2364,
                     betas = [0.205, 0.215, 0.225, 0.23, 0.235, 0.24, 0.245, 0.25, 0.26, 0.27], betas_high = [0.35, 0.45],
@@ -99,12 +101,13 @@ evolution_settings(name) = (m = model_settings(name); (; m..., MODELS[m.name].db
 const NEAR_T = [-0.010, -0.006, -0.004, -0.002, -0.001, 0.0, 0.001, 0.002, 0.004, 0.006, 0.010, 0.016, 0.026, 0.040]
 near_betas(m) = get(m, :betas_near, round.(m.beta_c .* (1 .+ NEAR_T); digits = 4))
 compare_betas(m) = sort(unique(vcat(m.betas, m.betas_high)))
+spread_betas(m) = get(m, :betas_spread, compare_betas(m))
 # all β of the PEPO file
 pepo_betas(m) = sort(unique(vcat(compare_betas(m), near_betas(m), get(m, :betas_pepo, Float64[]))))
-# The β of a job: compare (betas and betas_high), near (around βc), high, or a list separated by _
+# The β of a job: compare (betas and betas_high), spread (the comparison of the algorithms), near (around βc), high, or a list separated by _
 # CE_BETAS_PART = "i_n": only part i of n of them, for n jobs at the same time; every part takes each n-th β, so that all parts take about as long
 function job_betas(m, s)
-    betas = s == "compare" ? compare_betas(m) : s == "near" ? near_betas(m) : s == "high" ? m.betas_high : sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
+    betas = s == "compare" ? compare_betas(m) : s == "spread" ? spread_betas(m) : s == "near" ? near_betas(m) : s == "high" ? m.betas_high : sort(parse.(Float64, split(s, r"[_,; ]+"; keepempty = false)))
     part = get(ENV, "CE_BETAS_PART", "")
     isempty(part) && return betas
     i, n = parse.(Int, split(part, '_'))

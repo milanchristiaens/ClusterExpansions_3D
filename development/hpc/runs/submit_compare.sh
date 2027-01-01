@@ -7,7 +7,7 @@ set -euo pipefail
 MODELS=${MODELS:-}                             # with their D_CE: tfim_g0 (exact, D_CE 2) or <model>_D<D_CE>
 CASES=${CASES:-"svd_P05 obliqueclass octantleadweighted vbpeps_bp"}   # vbpeps_bp or the cases of run_ctmrg.jl; the layered model gets octantgeneral instead of the other octants
 DIMS=${DIMS:-}                                 # chienv_chipeps for all cases; empty: the table below
-BETAS=${BETAS:-compare}                        # compare (betas and betas_high of models.jl), near, high or a list separated by _
+BETAS=${BETAS:-spread}                         # spread (the same as compare, but for tfim_g0 without the β very close to βc), compare (betas and betas_high of models.jl), near, high or a list separated by _
 BUDGET_CORE_H=${BUDGET_CORE_H:-}               # core hours per case, the evolution of the PEPO included; empty: 64, and 128 for the difficult models heis_af and tfim_layer
 CORES=${CORES:-4}                              # of the CTMRG3D cases
 CORES_VBPEPS=${CORES_VBPEPS:-}                 # empty: what its memory needs (cores.sh)
