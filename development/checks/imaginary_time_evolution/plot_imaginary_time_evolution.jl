@@ -11,6 +11,7 @@ using Plots
 using Printf
 include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
 include(joinpath(@__DIR__, "..", "..", "tools", "log_axis.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "beta_figures.jl"))
 include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "..", "tools", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
@@ -27,6 +28,7 @@ const LABELS = Dict("local" => "Local", "once" => "Once", "local_bp" => "Local +
 const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t", "bp_beta", "vbpeps"]
 # the models in the figure of all models: real PEPOs with cube symmetry, then the layered model, then the model whose PEPO is complex at a larger D_CE. bh_a has no QMC.
 const MODEL_ORDER = ["tfim_g2", "tfim_g3.5", "tfim_g4.5", "xxz_d2", "bh_b", "heis_af", "tfim_layer", "xy_h1.5"]
+const MODEL_POINTS = 3                                 # the figures of the precision leave out a method with fewer β
 const FLOOR = 1.0e-7                                   # smaller differences are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
@@ -47,7 +49,7 @@ method_color(a) = method_D(a) > 0 ? [:teal, :sienna, :goldenrod][mod1(method_D(a
 method_order(a) = (findfirst(==(base_method(a)), ORDER), method_D(a))
 # the second observable: obs2, but for bh_a and xy_h1.5 obs2 is the order parameter and obs1 the density or Sᶻ
 second_is_obs1(m) = m.kind in (:bose_hubbard, :xy_field)
-second_value(m, r) = second_is_obs1(m) ? r.obs1 : r.obs2
+second_observable(m, r) = second_is_obs1(m) ? r.obs1 : r.obs2
 second_name(m, rs) = (name = second_is_obs1(m) ? rs[1].obs1_name : rs[1].obs2_name; name == "sx" ? "⟨σˣ⟩" : name)
 
 # (evolve_s, cut_s) of a PEPO at β from the file that make_pepos.jl writes next to it; NaN if we do not have it
@@ -69,7 +71,7 @@ function table_rows(model, m, ref; set = PLOT_DIMS)
     rs = newest_rows(r -> (row_method(r, m), row_dbeta(r), r.beta, r.D_CE), rs[dims .== d])
     qmc_second(β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), ref.second); i === nothing ? NaN : ref.second[i][2])
     value(x) = x === nothing ? NaN : x
-    t = [(; method = row_method(r, m), dbeta = row_dbeta(r), r.D_CE, r.beta, order = order_parameter(m, r.obs1, r.obs2), second = second_value(m, r), r.f, qmc_order = value(ref.value(r.beta)), qmc_second = qmc_second(r.beta),
+    t = [(; method = row_method(r, m), dbeta = row_dbeta(r), r.D_CE, r.beta, order = order_parameter(m, r.obs1, r.obs2), second = second_observable(m, r), r.f, qmc_order = value(ref.value(r.beta)), qmc_second = qmc_second(r.beta),
             qmc_order_error = ref.error(r.beta), qmc_second_error = ref.second_error(r.beta),
             build_s = sum(pepo_seconds(m, r)), ok = r.converged === true && !occursin("failed", r.check), r.time_s, r.cores, r.check) for r in rs]
     # the difference with the evolved PEPO at the same Δβ
@@ -88,34 +90,50 @@ main_rows(m, t) = (; t..., rows = filter(r -> r.method == "evolved" || r.D_CE ==
 methods_of(rows) = sort(unique(r.method for r in rows); by = method_order)
 style(a) = (; color = method_color(a), marker = MARKERS[base_method(a)], markersize = 4, linestyle = a == "evolved" ? :dash : :solid)
 
+# the finish of a panel against β: βc, and the break before the high β (x_axis)
+function beta_axis!(p, X, m)
+    vline!(p, [X.f(m.beta_c)]; color = :gray, linestyle = :dot, label = "βc")
+    plot!(p; xticks = X.ticks, xlims = X.lims)
+    X.xbreak === nothing && return p
+    vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
+    annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
+    return p
+end
+
 function figure_methods(model, m, t)
     rows = own_rows(m, t.rows)
     isempty(rows) && return nothing
     # only the observables that QMC has; the legend is in the last panel
     panels = filter(x -> any(r -> isfinite(r[x[2]]), rows), [(:order, :qmc_order, :qmc_order_error, order_label(m)), (:second, :qmc_second, :qmc_second_error, t.names)])
     isempty(panels) && return nothing
+    X = x_axis(m, sort(unique(r.beta for r in rows)))
     ps = Any[]
     for (k, q, dq, name) in panels
         p = plot(; title = "$model, vbPEPS ($(replace(t.dims, "_" => ",")))", xlabel = "β", ylabel = "$name − QMC", legend = k === last(panels)[1] ? :outerright : false, legendfontsize = 7)
-        plot!(p, collect(extrema(r.beta for r in rows)), [0.0, 0.0]; color = :gray, linestyle = :dot, label = "QMC")
+        plot!(p, X.f.(collect(extrema(r.beta for r in rows))), [0.0, 0.0]; color = :gray, label = "QMC")
         errors = unique((r.beta, r[dq]) for r in rows if isfinite(r[dq]))
-        isempty(errors) || scatter!(p, first.(errors), zeros(length(errors)); yerror = last.(errors), color = :black, markershape = :square, markersize = 3, label = "")
+        isempty(errors) || scatter!(p, X.f.(first.(errors)), zeros(length(errors)); yerror = last.(errors), color = :black, markershape = :square, markersize = 3, label = "")
         for a in methods_of(rows)
             c = filter(r -> r.method == a && isfinite(r[q]), rows)
-            isempty(c) || plot!(p, [r.beta for r in c], [r[k] - r[q] for r in c]; style(a)..., label = "$(method_label(a, m)), Δβ $(own_dbeta(m, rows, a))")
+            isempty(c) || plot!(p, broken_line(X, [r.beta for r in c], [r[k] - r[q] for r in c])...; style(a)..., label = "$(method_label(a, m)), Δβ $(own_dbeta(m, rows, a))")
             bad = filter(r -> !r.ok, c)
-            isempty(bad) || scatter!(p, [r.beta for r in bad], [r[k] - r[q] for r in bad]; marker = :circle, markersize = 8, markercolor = :transparent, markerstrokecolor = method_color(a), label = "")
+            isempty(bad) || scatter!(p, X.f.([r.beta for r in bad]), [r[k] - r[q] for r in bad]; marker = :circle, markersize = 8, markercolor = :transparent, markerstrokecolor = method_color(a), label = "")
         end
-        push!(ps, p)
+        push!(ps, beta_axis!(p, X, m))
     end
     length(ps) == 1 && return panel_figure(ps; layout = (1, 1), size = (800, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
     return panel_figure(ps; layout = grid(1, 2, widths = [0.42, 0.58]), size = (1200, 460), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
 end
 
-# The difference with QMC against Δβ², so that the error of the time step is a straight line; the open marker at Δβ = 0 is the extrapolation (extrapolate_dbeta)
+# The difference with QMC against Δβ², so that the error of the time step is a straight line; the open marker at Δβ = 0 is the extrapolation (extrapolate_dbeta).
+# Only the methods with several Δβ, at no more than DBETA_PANELS values of β
+const DBETA_PANELS = 4
 function figure_dbeta(model, m, t)
-    βs = filter(β -> length(unique(r.dbeta for r in t.rows if r.beta == β && r.method != "evolved")) > 1, sort(unique(r.beta for r in t.rows)))
+    several(r) = length(unique(q.dbeta for q in t.rows if q.beta == r.beta && q.method == r.method)) > 1
+    t = (; t..., rows = filter(several, t.rows))
+    βs = sort(unique(r.beta for r in t.rows))
     isempty(βs) && return nothing
+    βs = βs[unique(round.(Int, range(1, length(βs), length = min(DBETA_PANELS, length(βs)))))]
     dbs = sort(unique(r.dbeta for r in t.rows))
     ps = Any[]
     for (k, q, dq, name) in ((:order, :qmc_order, :qmc_order_error, order_label(m)), (:second, :qmc_second, :qmc_second_error, t.names)), (j, β) in enumerate(βs)
@@ -139,14 +157,15 @@ end
 function figure_cut(model, m, t)
     rows = filter(r -> isapprox(r.dbeta, m.dbeta) && isfinite(r.cut_order), t.rows)
     isempty(rows) && return nothing
+    X = x_axis(m, sort(unique(r.beta for r in rows)))
     ps = map(((:cut_order, order_label(m)), (:cut_second, t.names), (:cut_f, "f"))) do (k, name)
         ylims, yticks = log_axis([max(abs(r[k]), FLOOR) for r in rows])
         p = plot(; title = "$model, Δβ $(m.dbeta)", xlabel = "β", ylabel = "|difference with no cut|, $name", yscale = :log10, ylims, yticks, legend = k === :cut_f ? :outerright : false, legendfontsize = 7)
         for a in methods_of(rows)
             c = filter(r -> r.method == a, rows)
-            plot!(p, [r.beta for r in c], [max(abs(r[k]), FLOOR) for r in c]; style(a)..., label = method_label(a, m))
+            plot!(p, broken_line(X, [r.beta for r in c], [max(abs(r[k]), FLOOR) for r in c])...; style(a)..., label = method_label(a, m))
         end
-        p
+        beta_axis!(p, X, m)
     end
     return panel_figure(ps; layout = grid(1, 3, widths = [0.3, 0.3, 0.4]), size = (1500, 440), left_margin = 8Plots.mm, bottom_margin = 6Plots.mm)
 end
@@ -159,18 +178,22 @@ function precision(rows, a, dbeta, βs)
     return (; a, dbeta, n = length(e), rms = isempty(e) ? NaN : sqrt(sum(abs2, e) / length(e)), build_s = sum(r.build_s for r in c) / length(c))
 end
 
-# precision against time: left at the Δβ of the model with all β, right at every Δβ with the β that all Δβ have
+# precision against time: left every method at its own Δβ (without the other D of the evolution); right, when a method has several Δβ, all of them. Every panel uses the β that all its points have (a point with fewer than MODEL_POINTS β is left out)
 function figure_time(model, m, t)
-    dbs = sort(unique(r.dbeta for r in t.rows))
-    βs(db) = sort(unique(r.beta for r in t.rows if r.dbeta == db))
-    lists = Any[(nothing, sort(unique(r.beta for r in own_rows(m, t.rows))))]
-    length(dbs) > 1 && push!(lists, (dbs, intersect(map(βs, dbs)...)))
+    βs(a, db) = unique(r.beta for r in t.rows if r.method == a && r.dbeta == db && isfinite(r.build_s))
+    points(dbs) = filter(x -> length(βs(x...)) >= MODEL_POINTS, [(a, db) for a in methods_of(t.rows) for db in dbs(a)])
+    all_dbetas(a) = sort(unique(r.dbeta for r in t.rows if r.method == a))
+    common(x) = isempty(x) ? Float64[] : sort(intersect((βs(y...) for y in x)...))
+    lists = Any[(nothing, common(points(a -> method_D(a) == 0 ? [own_dbeta(m, t.rows, a)] : [])))]
+    any(a -> length(all_dbetas(a)) > 1, methods_of(t.rows)) && push!(lists, (sort(unique(r.dbeta for r in t.rows)), common(points(all_dbetas))))
+    filter!(x -> !isempty(x[2]), lists)
+    isempty(lists) && return nothing
     ps = map(lists) do (list, βl)
-        p = plot(; title = "$model, Δβ $(list === nothing ? "of each method" : join(list, ", ")), β $(join(βl, ", "))", xlabel = "time for the PEPO of one β (s)", ylabel = "rms difference with QMC", xscale = :log10, yscale = :log10,
+        p = plot(; title = "$model, $(list === nothing ? "every method at its Δβ" : "all Δβ"), $(length(βl)) β from $(βl[1]) to $(βl[end])", xlabel = "time for the PEPO of one β (s)", ylabel = "rms difference with QMC", xscale = :log10, yscale = :log10,
                  legend = :outerright, legendfontsize = 7, titlefontsize = 10)
         shown = []
         for a in methods_of(t.rows)
-            c = [x for db in something(list, [own_dbeta(m, t.rows, a)]) for x in (precision(t.rows, a, db, βl),) if x !== nothing && isfinite(x.rms) && isfinite(x.build_s) && x.build_s > 0]
+            c = [x for db in something(list, method_D(a) == 0 ? [own_dbeta(m, t.rows, a)] : []) for x in (precision(t.rows, a, db, βl),) if x !== nothing && isfinite(x.rms) && isfinite(x.build_s) && x.build_s > 0]
             isempty(c) && continue
             plot!(p, [x.build_s for x in c], [x.rms for x in c]; style(a)..., markersize = 6, label = method_label(a, m))
             list === nothing || annotate!(p, [(x.build_s, x.rms, text(" $(x.dbeta)", 6, :left, :bottom)) for x in c])
@@ -203,7 +226,6 @@ end
 
 # the rms difference with QMC of every method for every model: every method with its largest (χenv, χpeps) that has MODEL_POINTS β, and there the β that all methods have
 # (all its own β, when they have fewer than MODEL_POINTS in common). all: model => (settings, reference)
-const MODEL_POINTS = 3
 function model_precision(model, m, ref)
     sets = unique("$(r.chi_env)_$(r.chi_peps)" for r in read_results(CHECK, model) if isfinite(r.obs1))
     best = Dict{String, Any}()
