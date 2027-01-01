@@ -28,7 +28,7 @@ const FIGURE_PEPOS = Dict("heis_af" => [(4, "bp_beta"), (4, "bp_beta_D10")], "xy
 const CASE_STYLES = [
     ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :firebrick), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
     ("oblique", "Oblique", :crimson), ("obliqueclass", "Oblique (P = 0, class)", :darkorange), ("octantleadweighted", "Octant (lead)", :purple), ("octantsigmaweighted", "Octant (sigma)", :teal), ("octantunweighted", "Octant (unw.)", :olive),
-    ("octantgeneral", "Octant (general)", :mediumorchid), ("octantfold", "Octant (hybrid)", :deeppink), ("octantfull", "Octant (full cube)", :orangered), ("vbpeps_bp", "VbPEPS", :darkgreen),
+    ("octantgeneral", "Octant (general)", :mediumorchid), ("octantfull", "Octant (full cube)", :orangered), ("vbpeps_bp", "VbPEPS", :darkgreen),
 ]
 # for these models the figure of the vbPEPS alone also uses its results on the BP(β) PEPOs of the check of the evolution (submit_check_imaginary_time_evolution.sh)
 const CHECK_TASK = "checks/imaginary_time_evolution"

@@ -23,7 +23,7 @@ dims() {   # case D_CE budget
         vbpeps_bp:*:128) echo 36_5; return ;; octantgeneral:*:128) echo 17_4; return ;; *:4:128) echo 17_5; return ;; *:5:128) echo 16_4; return ;;
     esac
     case $1:$2 in
-        svd_*:2) echo 18_6 ;; oblique*:2|octantleadweighted:2) echo 17_6 ;; octantgeneral:*) echo 10_4 ;; octantfold:*|octantfull*:*) echo 6_2 ;; octant*:2) echo 16_6 ;;
+        svd_*:2) echo 18_6 ;; oblique*:2|octantleadweighted:2) echo 17_6 ;; octantgeneral:*) echo 10_4 ;; octantfull*:*) echo 6_2 ;; octant*:2) echo 16_6 ;;
         vbpeps_bp:*) echo 30_5 ;;
         *:3) echo 17_5 ;; *:4) echo 16_5 ;; *:5) echo 14_5 ;; *) echo "no dims for $1 at D_CE $2: give DIMS" >&2; return 1 ;;
     esac

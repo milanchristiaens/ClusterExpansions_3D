@@ -103,7 +103,7 @@ export UniformGroundStateTimeEvolution
 export time_evolve
 
 export evolution_operator_cubic, time_evolve_cubic
-export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral, boundary_free_energy, fold_scan
+export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral
 export bp_fixed_point, bp_expectation_value, bethe_ising_magnetization
 export BPEnvTruncation, truncate_bp
 export OctantEnvTruncation, truncate_octant

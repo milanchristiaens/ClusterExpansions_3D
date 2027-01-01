@@ -24,10 +24,8 @@ mutable struct CTMRG3DOctant{T<:Number, TT} <: CTMRG3D_alg
     oversample::Int                    # block size = χenv + oversample
     trunc_window::Int                  # gap cut (see _gap_cut): the cuts of P_c (χenv) and P_f (χpeps) may move by at most trunc_window
     trunc_rtol::Float64                # gap cut: two values count as one group when they differ by at most trunc_rtol (relative)
-    face_projector::Symbol             # P_f from the enlarged edge: :unweighted, :sigma_weighted (corner legs weighted with σ) or :lead_weighted (corner legs closed with the leading vector of σ); or from the whole cube: :full or :fold (ctmrg3D_full.jl)
-    fold_exponent::Float64             # Ξ of :fold: 1 = the maximal fidelity, 0 = the isometry on the same space
-    corner_projector::Symbol           # P_c from one octant (:octant) or from the whole cube of eight octants (:full or :fold, see ctmrg3D_full.jl)
-    corner_exponent::Float64           # as fold_exponent, for corner_projector = :fold
+    face_projector::Symbol             # P_f from the enlarged edge: :unweighted, :sigma_weighted (corner legs weighted with σ) or :lead_weighted (corner legs closed with the leading vector of σ); or from the whole cube: :full (ctmrg3D_full.jl)
+    corner_projector::Symbol           # P_c from one octant (:octant) or from the whole cube of eight octants (:full, see ctmrg3D_full.jl)
     full_state::Any                    # :full only: the singular vectors of the last step (start of the next one)
     eigensolver::Symbol                # how we find the top eigenvectors of ρ_F: :subspace, :block_lanczos, :dense_block_lanczos or :dense_eigen (see _octant_top_eigvecs), for a complex O :arnoldi, :dense_arnoldi or :dense_eigen
     stagnation_window::Int             # stagnation stop of leading_boundary (0 = off)
@@ -52,18 +50,18 @@ end
 function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]), Vbp = oneunit(space(O)[1]), trunc_env = nothing, trunc_bpeps = nothing,
                        miniter::Int = 5, maxiter::Int = 150, tol::Float64 = 1e-8, verbosity::Int = 0, env0 = nothing, init::Symbol = :bp,
                        init_seed::Int = 1, max_seconds::Real = Inf, subspace_tol::Real = min(1e-6, 10 * tol), subspace_maxiter::Int = 30, oversample::Int = 8,
-                       trunc_window::Int = 4, trunc_rtol::Real = 1e-3, face_projector::Symbol = :lead_weighted, corner_projector::Symbol = :octant, fold_exponent::Real = 0.15, corner_exponent::Real = 0.0, eigensolver::Symbol = :auto, stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
+                       trunc_window::Int = 4, trunc_rtol::Real = 1e-3, face_projector::Symbol = :lead_weighted, corner_projector::Symbol = :octant, eigensolver::Symbol = :auto, stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
     # a complex O without imaginary part: we continue with real numbers
     if T <: Complex && norm(imag(O.data)) <= 1e-12 * norm(O.data)
         eigensolver in (:arnoldi, :dense_arnoldi) && (eigensolver = :auto)
         return CTMRG3DOctant(real(O); Vv, Vbp, trunc_env, trunc_bpeps, miniter, maxiter, tol, verbosity, env0, init, init_seed, max_seconds, subspace_tol, subspace_maxiter, oversample,
-                             trunc_window, trunc_rtol, face_projector, fold_exponent, corner_projector, corner_exponent, eigensolver, stagnation_window, stagnation_factor)
+                             trunc_window, trunc_rtol, face_projector, corner_projector, eigensolver, stagnation_window, stagnation_factor)
     end
     sectortype(O) == Trivial || throw(ArgumentError("CTMRG3DOctant: O must have no symmetry sectors"))
     init in (:ones, :random, :nishino_okunishi, :bp, :bp_first) || throw(ArgumentError("init must be :ones, :random, :nishino_okunishi, :bp or :bp_first, got :$init"))
-    face_projector in (:unweighted, :sigma_weighted, :lead_weighted, :full, :fold) || throw(ArgumentError("face_projector must be :unweighted, :sigma_weighted, :lead_weighted, :full or :fold, got :$face_projector"))
-    corner_projector in (:octant, :full, :fold) || throw(ArgumentError("corner_projector must be :octant, :full or :fold, got :$corner_projector"))
-    (T <: Real || (corner_projector === :octant && !(face_projector in (:full, :fold)))) || throw(ArgumentError("the projectors from the full cube need a real O"))
+    face_projector in (:unweighted, :sigma_weighted, :lead_weighted, :full) || throw(ArgumentError("face_projector must be :unweighted, :sigma_weighted, :lead_weighted or :full, got :$face_projector"))
+    corner_projector in (:octant, :full) || throw(ArgumentError("corner_projector must be :octant or :full, got :$corner_projector"))
+    (T <: Real || (corner_projector === :octant && face_projector !== :full)) || throw(ArgumentError("the projectors from the full cube need a real O"))
     solvers = T <: Complex ? (:arnoldi, :dense_arnoldi, :dense_eigen) : (:block_lanczos, :subspace, :dense_block_lanczos, :dense_eigen)
     eigensolver === :auto && (eigensolver = first(solvers))
     eigensolver in solvers || throw(ArgumentError("eigensolver must be :auto or one of $solvers for an O with elements $T, got :$eigensolver"))
@@ -105,7 +103,7 @@ function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]),
     end
     max_seconds > 0 || throw(ArgumentError("max_seconds must be > 0, got $max_seconds"))
     return CTMRG3DOctant{T, typeof(O)}(O, o, c, ed, a, P, chi_env, chi_peps, miniter, maxiter, tol, verbosity, Float64(max_seconds),
-                                       Float64(subspace_tol), subspace_maxiter, oversample, trunc_window, Float64(trunc_rtol), face_projector, Float64(fold_exponent), corner_projector, Float64(corner_exponent), nothing, eigensolver,
+                                       Float64(subspace_tol), subspace_maxiter, oversample, trunc_window, Float64(trunc_rtol), face_projector, corner_projector, nothing, eigensolver,
                                        stagnation_window, Float64(stagnation_factor))
 end
 
@@ -513,7 +511,7 @@ function ctmrgstep(env::CTMRG3DOctant)
     F = χ * p * p * D
     χn = min(env.chi_env, F)
     pn = min(env.chi_peps, p * D)
-    (env.corner_projector in (:full, :fold) || env.face_projector in (:full, :fold)) && return _full_ctmrgstep(env, χn, pn)
+    (env.corner_projector === :full || env.face_projector === :full) && return _full_ctmrgstep(env, χn, pn)
     B = @timeit to "octant: B = C·E·E·A" _octant_B(env.c, env.e, env.a)
     U, _, WU = @timeit to "octant: P_c (eigenvectors of ρ_F)" _octant_top_eigvecs(env, B, χn)
     Pf = @timeit to "octant: P_f" _octant_face_projector_edge(env.e, env.a, env.o, U, WU, pn; weighted = env.face_projector !== :unweighted,

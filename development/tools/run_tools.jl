@@ -60,7 +60,7 @@ model_data_dir(task, model) = joinpath(DATA_DIR, split(task, '/')..., model)
 run_dir(task, model) = mkpath(joinpath(model_data_dir(task, model), get(ENV, "CE_RUN", Libc.strftime("%Y%m%d_%H%M", time()))))
 
 # algorithm: BP, CTMRG3D or vbPEPS; run: the run folder; case: the variant of the algorithm; pepo: which PEPO (pepo_name of models.jl)
-# obs1, obs2: the two observables of the model (obs1_name, obs2_name); f: the free energy per site (vbPEPS and the projectors that choose with f)
+# obs1, obs2: the two observables of the model (obs1_name, obs2_name); f: the free energy per site (vbPEPS)
 # iterations: CTMRG3D iterations or cost-function calls; eps_last: the last change of the corner spectrum or the gradient norm; allowed_s, budget_s: time limits of the observation and the case
 # time_s: the whole observation; time_ctmrg_s, time_contract_s: the iterations and the contraction of the observables (CTMRG3D)
 # xi_*, delta_*, lambda_*: correlation length, gap and spectrum of the boundary transfer matrix of ⟨ψ|ψ⟩ and ⟨ψ|O|ψ⟩ (vbPEPS with CE_XI = true)

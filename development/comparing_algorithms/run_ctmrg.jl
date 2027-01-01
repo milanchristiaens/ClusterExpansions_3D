@@ -13,7 +13,7 @@ include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
 include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
 
 # ======================================================================================================================
-# Settings (a job passes CE_MODEL, CE_DIMS, CE_CASES, CE_BETAS, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR, CE_MAXITER, CE_RAM_GIB, CE_INIT, CE_INIT_SEED, CE_TRACE, CE_VERBOSITY and CE_FOLD_EXPONENTS)
+# Settings (a job passes CE_MODEL, CE_DIMS, CE_CASES, CE_BETAS, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR, CE_MAXITER, CE_RAM_GIB, CE_INIT, CE_INIT_SEED, CE_TRACE and CE_VERBOSITY)
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_MODEL", "tfim_g0")
 const M = model_settings(MODEL)
@@ -34,7 +34,6 @@ const VERBOSITY = env_override("CE_VERBOSITY", s -> parse(Int, s), 0)           
 const RAM_GIB = env_override("CE_RAM_GIB", s -> parse(Float64, s), ON_HORTENSE ? 5.0 : 3.0)   # RAM budget of the sliced contraction: TREE_CURRENT with the fewest cuts
 const ONESITE_KWARGS = (; machine = "hortense", plans = nothing)
 const STAGNATION = (; stagnation_window = 20)                                     # stop without progress, for the projectors whose ϵ may stay large
-const FOLD_EXPONENTS = env_override("CE_FOLD_EXPONENTS", parse_betas, [0.0, 0.15, 0.3, 0.6, 1.0])
 const BP_RUN = (; init_seed = INIT_SEED, maxiter = 50_000, tol = 1.0e-12)
 # The cases (the name is the column case of the results); BP is in every job, it is cheap
 const CASES_ALL = [
@@ -54,8 +53,6 @@ const CASES_ALL = [
     # the projectors from the whole cube of eight octants (ctmrg3D_full.jl): both, or only P_c
     "octantfull" => (; ctm_alg = CTMRG3DOctant, corner_projector = :full, face_projector = :full),
     "octantfullcorner" => (; ctm_alg = CTMRG3DOctant, corner_projector = :full, face_projector = :lead_weighted),
-    # P_f from the fidelity of the half cube, with the exponent Ξ of the lowest free energy (fold_scan)
-    "octantfold" => (; ctm_alg = CTMRG3DOctant, face_projector = :fold),
     # the octant without cube symmetry, on the real PEPO without cube symmetry of bh_a and xy_h1.5 (for the other models on their normal PEPO)
     "octantgeneral" => (; ctm_alg = CTMRG3DOctantGeneral),
 ]
@@ -115,25 +112,6 @@ function observe(case, kw, β, PEPO, obss, allowed)
     return (; obs1 = vals[1], obs2 = vals[2], iterations = length(ϵs), converged, eps_last = ϵs[end], timed_out, time_ctmrg_s = t_ctmrg, time_contract_s = t_contract, check)
 end
 
-# octantfold: every Ξ gives a line FOLD in the log, the row is the one with the lowest f. octantfull: the full-cube projectors at the same measure.
-# f and the observables come from the boundary PEPS; for octantfull the observables from the contraction of the 27 tensors are in the column check (env ...), because there these projectors end at the BP value.
-function observe_boundary(case, kw, β, PEPO, obss, allowed)
-    kwargs = (; miniter = MINITER, maxiter = case_maxiter(case), tol = case_tol(case), init = INIT, init_seed = INIT_SEED, max_seconds = allowed)
-    if case == "octantfull"
-        env_vals, env, ϵs, timed_out = MPSKit.expectation_value(PEPO, obss, ℂ^chipeps, ℂ^chienv; kw..., return_env = true, kwargs...)
-        f, vals = CE.boundary_free_energy(PEPO, env, obss)
-        r = (; f, vals, iters = length(ϵs), eps = ϵs[end], timed_out)
-        note = "env " * join([round(real(v); digits = 6) for v in env_vals], " ")
-    else
-        rs = fold_scan(PEPO, obss, ℂ^chipeps, ℂ^chienv; exponents = FOLD_EXPONENTS, kwargs...)
-        label(r) = "Xi $(isnan(r.Ξ) ? "lead" : round(r.Ξ; digits = 4))"
-        foreach(r -> println("FOLD β = $β: $(label(r)), f = $(r.f), $(NAMES[1]) = $(r.vals[1]), $(NAMES[2]) = $(r.vals[2]), $(r.iters) iterations, ϵ = $(r.eps)"), rs)
-        r, note = rs[1], label(rs[1])
-    end
-    converged = r.eps < case_tol(case)
-    return (; obs1 = real(r.vals[1]), obs2 = real(r.vals[2]), r.f, iterations = r.iters, converged, eps_last = r.eps, r.timed_out, check = (converged ? "ok" : r.timed_out ? "timed out" : "not converged") * "; " * note)
-end
-
 function run_case(case, kw, Os, obss, outdir)
     @info "===== $MODEL, case $case, (χenv, χpeps, D_CE) = ($chienv, $chipeps, $(M.D_CE)), budget $BUDGET_S s ====="
     reset_timer!(to)
@@ -144,7 +122,7 @@ function run_case(case, kw, Os, obss, outdir)
         row = (; algorithm = "CTMRG3D", case, common_columns(basename(outdir), β)..., chi_peps = chipeps, chi_env = chienv, allowed_s = allowed, budget_s = BUDGET_S, cores = CORES)
         t0 = time()
         try
-            r = CE.@timeit to "observations" (case in ("octantfold", "octantfull") ? observe_boundary : observe)(case, kw, β, Os[i], obss, allowed)
+            r = CE.@timeit to "observations" observe(case, kw, β, Os[i], obss, allowed)
             dt = time() - t0
             r = (; r..., check = r.check * (M.exact ? check_m(β, r.obs1) : ""))
             println("OBS $case β = $β: $(NAMES[1]) = $(r.obs1), $(NAMES[2]) = $(r.obs2), $(r.iterations) iterations, ϵ = $(r.eps_last), $(round(dt; digits = 1)) s, $(r.check); ", memory_note())

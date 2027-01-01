@@ -8,6 +8,8 @@ include(joinpath(@__DIR__, "..", "tools", "log_axis.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
+include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
+include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 
 # Only these checks (names separated by +), for example check_ctmrg_exponent; empty: all
 const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
@@ -369,6 +371,72 @@ function plot_exponent()
     end
 end
 
+# check_ctmrg_octant_versions: the order parameter and its difference with the reference for every version of the octant at the same (χenv, χpeps), with BP and with lead at the larger set of
+# comparing_algorithms on the same PEPO. The legend has the core hours of the contraction; the evolution of the PEPO is the same for all. The general octant lies on top of lead, so it gets plus markers without a line.
+const OCTANT_VERSIONS = [("octantleadweighted", "Lead", :purple, :circle), ("octantsigmaweighted", "Sigma weighted", :teal, :circle), ("octantunweighted", "Unweighted", :darkorange, :circle),
+                         ("octantgeneral", "General (no symmetry)", :royalblue, :cross), ("octantfull", "Full cube", :crimson, :circle)]
+function plot_octant_versions(check, model)
+    m, rows = model_settings(model), filter(r -> isfinite(r.obs1), read_results(check_task(check), model))
+    newest(rs) = sort(newest_rows(r -> round(r.beta; digits = 8), rs); by = r -> r.beta)
+    order(r) = order_parameter(m, r.obs1, r.obs2)
+    ref = model_reference(m)
+    difference(r) = (v = ref.value(r.beta); v === nothing ? NaN : order(r) - v)
+    for (D, pepo, d) in sort(unique((r.D_CE, r.pepo, dims(r)) for r in rows if r.algorithm != "BP"))
+        here = filter(r -> r.D_CE == D && r.pepo == pepo, rows)
+        βs = sort(unique(r.beta for r in here if dims(r) == d))
+        X = x_axis(m, βs)
+        curves = Any[(; label = "BP", rows = newest(filter(r -> r.algorithm == "BP" && r.beta in βs, here)), style = (; color = :gray, linestyle = :dash))]
+        for (case, name, color, marker) in OCTANT_VERSIONS
+            rs = newest(filter(r -> r.case == case && dims(r) == d, here))
+            look = marker === :cross ? (; marker, markersize = 6, markerstrokecolor = color, markerstrokewidth = 1.5, linewidth = 0) : (; marker, markersize = 3, markerstrokewidth = 0)
+            isempty(rs) || push!(curves, (; label = "$name: $(hours_text(core_hours(rs))) core h", rows = rs, style = (; color, look...)))
+        end
+        # lead at the newest larger set of the comparison
+        big = filter(r -> r.case == "octantleadweighted" && r.D_CE == D && r.pepo == pepo && isfinite(r.obs1) && any(β -> isapprox(β, r.beta; atol = 1.0e-9), βs) && dims(r) > d, read_results("comparing_algorithms", model))
+        if !isempty(big)
+            d2 = dims(big[argmax([r.run for r in big])])
+            rs = newest(filter(r -> dims(r) == d2, big))
+            push!(curves, (; label = "Lead at $d2: $(hours_text(core_hours(rs))) core h", rows = rs, style = (; color = :purple, linestyle = :dot, marker = :utriangle, markersize = 3, markerstrokewidth = 0)))
+        end
+        p1 = plot(; xlabel = "β", ylabel = order_label(m), title = "$model, D_CE = $D, (χenv, χpeps) = $d", legend = :bottomright, legendfontsize = 7)
+        p2 = plot(; xlabel = "β", ylabel = "$(order_label(m)) - $(ref.label)", title = "Difference with $(ref.label)", legend = false)
+        plot!(p1, broken_line(X, reference_line(m, ref, βs[1], βs[end])...)...; color = :black, linewidth = 1.5, label = ref.label)
+        hline!(p2, [0.0]; color = :black, linewidth = 1.5, label = "")
+        for c in curves, (p, y) in ((p1, order), (p2, difference))
+            isempty(c.rows) && continue
+            x, ys = [r.beta for r in c.rows], y.(c.rows)
+            plot!(p, broken_line(X, x, ys)...; c.label, c.style...)
+            bad = findall(crossed, c.rows)
+            isempty(bad) || scatter!(p, X.f.(x[bad]), ys[bad]; color = c.style.color, marker = :xcross, markersize = 5, label = "")
+        end
+        for p in (p1, p2)
+            vline!(p, [X.f(m.beta_c)]; color = :gray, linestyle = :dot, label = p === p1 ? "βc" : "")
+            plot!(p; xticks = X.ticks, xlims = X.lims)
+            X.xbreak === nothing && continue
+            vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
+            annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
+        end
+        @info "wrote $(save_figure(panel_figure([p1, p2]; layout = (1, 2), size = (1400, 540), margin = 5mm, left_margin = 12mm, top_margin = 7mm), joinpath(check_dir(check, model), "octant_versions_D$(D)_$(pepo)_$(d[1])_$(d[2]).png")))"
+        octant_versions_table("$model, D_CE $D, $pepo, $d", here, d, newest, order, ref)
+    end
+    return nothing
+end
+# the order parameter of lead, and of the other versions minus lead
+function octant_versions_table(name, rows, d, newest, order, ref)
+    of = [(title, Dict(r.beta => r for r in newest(filter(r -> r.case == case && dims(r) == d, rows)))) for (case, title, _, _) in OCTANT_VERSIONS]
+    lead = of[1][2]
+    isempty(lead) && return nothing
+    println("$name: the order of lead, the other versions minus lead (* = not converged), and the reference")
+    println(rpad("β", 8), lpad("Lead", 12), (lpad(title, 24) for (title, _) in of[2:end])..., lpad(ref.label, 15))
+    star(r) = r.converged === true ? " " : "*"
+    for β in sort(collect(keys(lead)))
+        v = ref.value(β)
+        println(rpad(β, 8), @sprintf("%11.6f", order(lead[β])), star(lead[β]), (haskey(t, β) ? lpad(@sprintf("%+.1e", order(t[β]) - order(lead[β])) * star(t[β]), 24) : lpad("-", 24) for (_, t) in of[2:end])...,
+                lpad(v === nothing ? "-" : @sprintf("%.5f", v), 15))
+    end
+    return nothing
+end
+
 # check_ctmrg_west_updates: one row of three panels per (set, projectors): |m|, the CTMRG3D time and the number of West updates (partial_ctmrgstep calls)
 # against β, one line per west_updates; one figure per kind of projectors (xcross = not converged: stopped by the iteration cap, the stagnation stop or the time limit)
 function plot_west_updates(rows, dir)
@@ -603,5 +671,8 @@ end
 for (check, f) in (("check_vbpeps_versions", (c, model) -> plot_vbpeps_variants(c, model, VERSION_NAMES, "versions", "versions of the vbPEPS"; timing = true)),
                    ("check_vbpeps_starts", (c, model) -> plot_vbpeps_variants(c, model, START_NAMES, "starts", "starts of the vbPEPS")), ("check_vbpeps_diff_env", plot_vbpeps_diff_env)), model in models_of(check)
     selected(check) && try_plot(() -> f(check, model), "$check, $model")
+end
+for model in models_of("check_ctmrg_octant_versions")
+    selected("check_ctmrg_octant_versions") && try_plot(() -> plot_octant_versions("check_ctmrg_octant_versions", model), "check_ctmrg_octant_versions, $model")
 end
 selected("check_ctmrg_exponent") && try_plot(plot_exponent, "check_ctmrg_exponent")
