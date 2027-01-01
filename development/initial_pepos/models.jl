@@ -193,5 +193,10 @@ model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind in (:xy, :
 order_parameter(m, a, b) = m.kind === :ising ? abs(a) : m.kind in (:bose_hubbard, :xy_field) ? abs(b) : hypot(a, b)
 order_label(m) = m.kind === :ising ? "|⟨σᶻ⟩|" : m.kind in (:bose_hubbard, :xy) ? "|⟨b⟩|" : m.kind === :xy_field ? "|⟨Sˣ⟩|" : "|⟨S⟩|"
 
-# the start of the BP messages: the first basis vector for the models with a complex PEPO
-model_init(m) = m.kind in (:bose_hubbard, :xy_field) ? :first : :random
+# The start of the BP messages. A model that can order in any direction has the small field δ: from the first basis vector (no order yet) δ chooses the direction, while from a random start
+# the order would have to turn towards δ first. The models that order up or down have no field: there random numbers choose the side
+model_init(m) = get(m, :δ, 0.0) == 0 ? :random : :first
+# the same for the BP start of CTMRG3D
+ctmrg_init(m) = model_init(m) === :first ? :bp_first : :bp
+# the models with a complex PEPO; for D_CE > 3 their traced O is complex too
+has_complex_pepo(m) = m.kind in (:bose_hubbard, :xy_field)

@@ -37,7 +37,7 @@ end
 # Same keywords as CTMRG3D (so that expectation_value(...; ctm_alg = CTMRG3DOctant) works); projectors, projector_exponent, class_projectors,
 # west_updates and west_tol have no meaning here and are ignored.
 #   init: the start is the 3×3×3 cube of O tensors with the outer legs closed by a vector v (closed_cube, here one corner, one edge and one face are enough):
-#         :bp -> v = the message of belief propagation (bp_fixed_point), :random or :nishino_okunishi -> v Gaussian (seed init_seed; a complex O: the first basis vector),
+#         :bp -> v = the message of belief propagation (bp_fixed_point from a random start), :bp_first -> the same, but BP starts from the first basis vector, :random or :nishino_okunishi -> v Gaussian (seed init_seed; a complex O: the first basis vector),
 #         :ones -> v = ones. The bonds start at D (at most χenv, χpeps) and grow to χenv, χpeps.
 #   env0: an earlier CTMRG3DOctant (warm start, e.g. the previous β): we copy c, e, a, P.
 #   trunc_window, trunc_rtol: the gap cut of P_c and P_f (_gap_cut), the same rule and defaults as truncgap of BetterPEPSKit in the vbPEPS compare
@@ -59,7 +59,7 @@ function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]),
                              trunc_window, trunc_rtol, face_projector, fold_exponent, corner_projector, corner_exponent, eigensolver, stagnation_window, stagnation_factor)
     end
     sectortype(O) == Trivial || throw(ArgumentError("CTMRG3DOctant: O must have no symmetry sectors"))
-    init in (:ones, :random, :nishino_okunishi, :bp) || throw(ArgumentError("init must be :ones, :random, :nishino_okunishi or :bp, got :$init"))
+    init in (:ones, :random, :nishino_okunishi, :bp, :bp_first) || throw(ArgumentError("init must be :ones, :random, :nishino_okunishi, :bp or :bp_first, got :$init"))
     face_projector in (:unweighted, :sigma_weighted, :lead_weighted, :full, :fold) || throw(ArgumentError("face_projector must be :unweighted, :sigma_weighted, :lead_weighted, :full or :fold, got :$face_projector"))
     corner_projector in (:octant, :full, :fold) || throw(ArgumentError("corner_projector must be :octant, :full or :fold, got :$corner_projector"))
     (T <: Real || (corner_projector === :octant && !(face_projector in (:full, :fold)))) || throw(ArgumentError("the projectors from the full cube need a real O"))
@@ -73,8 +73,8 @@ function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]),
         D = size(o, 1)
         v = if init === :ones
             ones(T, D)
-        elseif init === :bp
-            T.(bp_fixed_point(O; init_seed)[1][1])
+        elseif init in (:bp, :bp_first)
+            T.(bp_fixed_point(O; init = init === :bp ? :random : :first, init_seed)[1][1])
         elseif T <: Complex
             T.(1:D .== 1)              # no random phases (see bp_fixed_point)
         else

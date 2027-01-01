@@ -32,7 +32,7 @@ const CORES = parse(Int, get(ENV, "CE_CHECK_CORES", "4"))
 const BUDGET_S = parse(Float64, get(ENV, "CE_CHECK_BUDGET_S", "10800"))     # time limit per P (s); one β gets at most twice its equal share
 const RUN = get(ENV, "CE_CHECK_RUN", Dates.format(now(), "yyyymmdd_HHMM"))
 # P = 0 starts from a random environment (from the BP start its m does not settle), the other P from the BP start
-start(P) = P == 0 ? :random : :bp
+start(P) = P == 0 ? :random : ctmrg_init(M)
 # P = Inf: S^P divided by its largest value keeps one singular vector per bond, so we use bond dimensions 1 with P = 0
 settings(P) = isinf(P) ? (; Vbp = ℂ^1, Vv = ℂ^1, exponent = 0.0) : (; Vbp = ℂ^chipeps, Vv = ℂ^chienv, exponent = P)
 # for P ≥ 1 the corner becomes rank one and its spectrum no longer changes, so the stopping rule does not see the convergence: we do at least 200 iterations

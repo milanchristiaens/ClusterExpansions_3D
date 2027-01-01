@@ -27,7 +27,7 @@ const MINITER = 3
 const MAXITER = env_override("CE_MAXITER", s -> parse(Int, s), 0)                 # 0: MAXITERS
 const MAXITERS = (; octant = 1000, others = 300)
 const TOLS = (; octant = 1.0e-6, others = 1.0e-7)                                 # the octant levels off at ϵ ≈ 1e-7 - 1e-6, where m has settled
-const INIT = env_override("CE_INIT", Symbol, :bp)                                 # cold start: bp (the cube of O tensors closed with the BP messages), random, ones or nishino_okunishi
+const INIT = env_override("CE_INIT", Symbol, ctmrg_init(M))                       # cold start: bp or bp_first (the cube of O tensors closed with the BP messages, see ctmrg_init in models.jl), random, ones or nishino_okunishi
 const INIT_SEED = env_override("CE_INIT_SEED", s -> parse(Int, s), 1)
 const TRACE = env_override("CE_TRACE", s -> parse(Int, s), 0)                     # > 0: also the observables after every TRACE iterations (a line TRACE in the log)
 const VERBOSITY = env_override("CE_VERBOSITY", s -> parse(Int, s), 0)             # 1: ϵ of every iteration in the log
@@ -176,7 +176,7 @@ function main()
     end
     run_bp(Os, obss, basename(outdir))
     for (case, kw) in CASES
-        nosym = case == "octantgeneral" && model_init(M) === :first
+        nosym = case == "octantgeneral" && has_complex_pepo(M)
         run_case(case, kw, nosym ? load_pepos(MODEL, β_obs; version = :nosym) : Os, obss, outdir)
     end
     return nothing

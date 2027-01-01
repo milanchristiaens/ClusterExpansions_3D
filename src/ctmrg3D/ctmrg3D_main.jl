@@ -67,7 +67,7 @@ end
 # projectors: :svd or :oblique; projector_exponent: P of the :svd projectors U * S^P (1/2 = original); :oblique gets the same kind of weight (0 = original)
 # class_projectors: false (original) = the projectors of every new bond as they are; true = the bases of the two bonds of a class are matched (gauge fix,
 #       see match_bases in ctmrg3D_helpers.jl), for :svd and :oblique
-# env0: nothing = cold start (init = :bp (default), :random, :ones or :nishino_okunishi, seed init_seed; with symmetry sectors :ones is the default, BP has none);
+# env0: nothing = cold start (init = :bp (default), :bp_first, :random, :ones or :nishino_okunishi, seed init_seed; with symmetry sectors :ones is the default, BP has none);
 #       an earlier converged CTMRG3D (e.g. of the previous β) = warm start from its C, E, A
 # max_seconds: time limit of the CTMRG3D iterations (leading_boundary) for a given β, Inf = none. The contractions of the observables come on top of it.
 # stagnation_window, stagnation_factor: the stagnation stop of leading_boundary (0 = off)

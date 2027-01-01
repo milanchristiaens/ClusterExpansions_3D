@@ -112,7 +112,8 @@ mutable struct CTMRG3D{T, S, TT <: AbstractTensorMap{T, S, 0, 6}, TA <: Abstract
     #   init = :random (default)  every tensor random (randn), from a local generator with seed init_seed (reproducible, the global seed is not touched)
     #   init = :ones              all ones (rank one, and :oblique keeps a rank-one environment rank one)
     #   init = :nishino_okunishi  the 3×3×3 cube of O tensors with the outward legs closed by one random vector (see nishino_okunishi_init); needs a cube-symmetric O
-    #   init = :bp                the 3×3×3 cube of O tensors with each outward leg closed by the BP message of that leg (see bp_init); any O without symmetry sectors
+    #   init = :bp                the 3×3×3 cube of O tensors with each outward leg closed by the BP message of that leg (see bp_init); any O without symmetry sectors. BP starts from random vectors
+    #   init = :bp_first          the same, but BP starts from the first basis vector: for a model with a small field that chooses the direction of the order
     # :nishino_okunishi and :bp start with the bond dimension of O and grow to trunc_env and trunc_bpeps, the others have the spaces Vv and Vbp. That is why :ones is the default here;
     # expectation_value takes :bp
     # env0 = an earlier CTMRG3D: warm start, we copy its C, E, A and only take the new O
@@ -120,11 +121,11 @@ function CTMRG3D(O::TT; trunc_bpeps = notrunc(), trunc_env = notrunc(), Vp = spa
                 maxiter::Int = 150, tol::Float64 = 1e-8, verbosity::Int = 0 , west_updates::Union{Int, Symbol} = :1, west_tol::Float64 = 0.01 * tol, 
                 projectors::Symbol = :svd, projector_exponent::Real = projectors === :svd ? 0.5 : 0.0, class_projectors::Bool = false, env0 = nothing, init::Symbol = :ones, init_seed::Int = 1, 
                 max_seconds::Real = Inf, stagnation_window::Int = 0, stagnation_factor::Real = 0.5) where {T, S, TT <: AbstractTensorMap{T, S, 0, 6}}        
-        init in (:ones, :random, :nishino_okunishi, :bp) || throw(ArgumentError("init must be :ones, :random, :nishino_okunishi or :bp, got :$init"))
+        init in (:ones, :random, :nishino_okunishi, :bp, :bp_first) || throw(ArgumentError("init must be :ones, :random, :nishino_okunishi, :bp or :bp_first, got :$init"))
         if env0 === nothing && init === :nishino_okunishi
             A, E, C = nishino_okunishi_init(O; Vp, seed = init_seed)
-        elseif env0 === nothing && init === :bp
-            A, E, C = bp_init(O; Vp, seed = init_seed)
+        elseif env0 === nothing && init in (:bp, :bp_first)
+            A, E, C = bp_init(O; Vp, init = init === :bp ? :random : :first, seed = init_seed)
         elseif env0 === nothing
             A, E, C = CTMRG3D_init(O; Vp, Vbp, Vv)
             init === :random && ((A, E, C) = random_init(A, E, C; seed = init_seed))
@@ -163,8 +164,8 @@ function random_init(A, E, C; seed = 1)
 end
 
 # The BP start: closed_cube (ctmrg3D_octant_general.jl) with the messages of belief propagation, as in the octant methods. The bonds start at the dimension of the legs of O.
-function bp_init(O::TensorMap{T,S,0,6}; Vp = space(O)[1]', seed = 1) where {T,S}
-    v = [T.(μ) for μ in bp_fixed_point(O; init_seed = seed)[1]]
+function bp_init(O::TensorMap{T,S,0,6}; Vp = space(O)[1]', init = :random, seed = 1) where {T,S}
+    v = [T.(μ) for μ in bp_fixed_point(O; init, init_seed = seed)[1]]
     return ctmrg3d_tensors(O, closed_cube(convert(Array, O), v)...; Vp)
 end
 

@@ -23,7 +23,7 @@ include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 const PLOT_MODELS = String[]           # empty: every model with results
 # the cases in the order of the legend: name, label, colour (cases that are not in the list come last)
 const CASE_STYLES = [
-    ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :royalblue), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
+    ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :firebrick), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
     ("oblique", "Oblique", :crimson), ("obliqueclass", "Oblique (P = 0, class)", :darkorange), ("octantleadweighted", "Octant (lead)", :purple), ("octantsigmaweighted", "Octant (sigma)", :teal), ("octantunweighted", "Octant (unw.)", :olive),
     ("octantgeneral", "Octant (general)", :mediumorchid), ("octantfold", "Octant (hybrid)", :deeppink), ("octantfull", "Octant (full cube)", :orangered), ("vbpeps_bp", "VbPEPS", :darkgreen),
 ]
@@ -94,6 +94,30 @@ function figure(m, name, curves, ref, X, lims)
     return panel_figure(ps; layout = (1, length(ps)), size = (700 * length(ps), 520), margin = 5Plots.mm, left_margin = 12Plots.mm)
 end
 
+# The order parameter of the SVD projectors without class projectors minus that with them, at the same (χenv, χpeps); only for a model and D_CE with both cases
+function plot_class_difference(m, name, curves, X, path)
+    plain, class = (findfirst(c -> c.case == s, curves) for s in ("svd_P05", "svdclass_P05"))
+    (plain === nothing || class === nothing) && return nothing
+    a, b = curves[plain].rows, curves[class].rows
+    dims(a[1]) == dims(b[1]) || return nothing
+    order(r) = order_parameter(m, r.obs1, r.obs2)
+    pairs = [(r, q) for r in a for q in b if isapprox(r.beta, q.beta; atol = 1.0e-9)]
+    isempty(pairs) && return nothing
+    βs, ys = [r.beta for (r, _) in pairs], [order(r) - order(q) for (r, q) in pairs]
+    println("$name, SVD (P = 0.5) at $(dims(a[1])): the order without and with class projectors")
+    foreach(((r, q), y) -> @printf("  β %-6g %.6f %.6f  difference %+.1e\n", r.beta, order(r), order(q), y), pairs, ys)
+    p = plot(; xlabel = "β", ylabel = "$(order_label(m)): SVD - SVD (class)", title = "$name, $(dims(a[1]))", legend = :topright, xticks = X.ticks, xlims = X.lims)
+    hline!(p, [0.0]; color = :black, linewidth = 1.5, label = "")
+    plot!(p, broken_line(X, βs, ys)...; color = :royalblue, marker = :circle, markersize = 3, label = "Without - with class projectors")
+    vline!(p, [X.f(m.beta_c)]; color = :gray, linestyle = :dot, label = "βc")
+    if X.xbreak !== nothing
+        vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
+        annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
+    end
+    println("saved ", save_figure(plot!(p; size = (700, 520), margin = 5Plots.mm), path))
+    return nothing
+end
+
 function plot_group(model, D, pepo, rows)
     m = model_settings("$(model)_D$D")
     out = model_data_dir("comparing_algorithms", model)
@@ -120,6 +144,7 @@ function plot_group(model, D, pepo, rows)
     name = "$model, D_CE = $D" * (pepo == "exact" ? " (exact)" : ", $(replace(pepo, "_dbeta" => ", Δβ = "))")
     shown = filter(c -> !(c.case in HIDE_CASES), all)
     println("saved ", save_figure(figure(m, name, shown, ref, X, y_ranges(shown)), joinpath(out, "compare_D$(D)_$pepo.png")))
+    plot_class_difference(m, name, all, X, joinpath(out, "svd_class_D$(D)_$pepo.png"))
     steps = filter(!isnothing, [findfirst(c -> c.case == s, all) for s in get(STEPS, model, String[])])
     isempty(steps) && return nothing
     mkpath(joinpath(out, "steps"))

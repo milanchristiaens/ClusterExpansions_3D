@@ -21,7 +21,7 @@ include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_CHECK_MODEL", "tfim_g0")
 const M = model_settings(MODEL)
-const IS_COMPLEX = model_init(M) === :first && M.D_CE > 3      # the traced O of bh_a and xy_h1.5 is complex for D_CE > 3
+const IS_COMPLEX = has_complex_pepo(M) && M.D_CE > 3      # the traced O of bh_a and xy_h1.5 is complex for D_CE > 3
 const DIMS = [Tuple(parse.(Int, split(x, "_"))) for x in split(get(ENV, "CE_CHECK_DIMS", IS_COMPLEX ? "6_3+8_4" : "8_3+12_4"), "+")]    # (χenv, χpeps)
 const BETAS = parse.(Float64, split(get(ENV, "CE_CHECK_BETAS", IS_COMPLEX ? "1.12_1.25" : "0.21_0.23"), "_"))
 const PARTS = parse.(Int, split(get(ENV, "CE_CHECK_PARTS", "1+2"), "+"))     # which parts run

@@ -1,6 +1,6 @@
 # The PEPO of bh_a and xy_h1.5 exists in three versions: complex with cube symmetry, its real part (real, cube symmetry; the traced O is real up to the truncation) and real without cube symmetry.
-# All three describe the same ρ(β), so every algorithm has to give the same observables. We check this and measure which version is the fastest.
-# CTMRG3DOctant needs the cube symmetry, so it runs for two versions; BP and CTMRG3DOctantGeneral run for all three.
+# All of them describe the same ρ(β), so every algorithm has to give the same observables. We check this and measure which version is the fastest. For D_CE > 3 the traced O is complex, so then there is no real part.
+# CTMRG3DOctant needs the cube symmetry, so it cannot use the last version. :svd runs without and with class projectors: on the complex PEPO only the class projectors fit onto each other.
 
 using TensorKit
 using TensorKitTensors
@@ -22,18 +22,20 @@ include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
 # ======================================================================================================================
 const MODEL = get(ENV, "CE_CHECK_MODEL", "xy_h1.5_D3")
 const M = model_settings(MODEL)
-model_init(M) === :first || error("$MODEL has a real PEPO: this check is for bh_a and xy_h1.5")
+has_complex_pepo(M) || error("$MODEL has a real PEPO: this check is for bh_a and xy_h1.5")
 const DIMS = [Tuple(parse.(Int, split(d, '_'))) for d in split(get(ENV, "CE_CHECK_DIMS", "6_3+8_4"), '+')]
-const DEFAULT_BETAS = Dict("bh_a" => [0.25, 0.26, 0.40], "xy_h1.5" => [1.15, 1.25, 1.7])
+const DEFAULT_BETAS = Dict("bh_a" => [0.25, 0.26, 0.40], "xy_h1.5" => [1.12, 1.25, 1.7])
 const BETAS = env_override("CE_CHECK_BETAS", parse_betas, DEFAULT_BETAS[M.name])
 const CORES = env_override("CE_CHECK_CORES", s -> parse(Int, s), Threads.nthreads())
 const MINITER, MAXITER, TOL = 3, 300, 1.0e-6
 const RAM_GIB = 3.0
 const TASK_CHECK = "checks/check_ctmrg3d_real_complex"
-const VERSIONS = [:complex, :real, :nosym]
+const VERSIONS = M.D_CE > 3 ? [:complex, :nosym] : [:complex, :real, :nosym]
 const ALGORITHMS = [
     "bp" => (VERSIONS, nothing),
-    "octantleadweighted" => ([:complex, :real], (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted)),
+    "svd_P05" => (VERSIONS, (; projectors = :svd)),
+    "svdclass_P05" => (VERSIONS, (; projectors = :svd, class_projectors = true)),
+    "octantleadweighted" => (filter(!=(:nosym), VERSIONS), (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted)),
     "octantgeneral" => (VERSIONS, (; ctm_alg = CTMRG3DOctantGeneral)),
 ]
 # ======================================================================================================================
@@ -42,11 +44,11 @@ const ALGORITHMS = [
 function contract(PEPO, alg, dims; maxiter = MAXITER)
     obss = model_observables(M)
     if alg === nothing
-        t = @elapsed (vals, _, ϵs) = bp_expectation_value(PEPO, obss; init = :first, maxiter = 50_000, tol = 1.0e-12, return_messages = true)
+        t = @elapsed (vals, _, ϵs) = bp_expectation_value(PEPO, obss; init = model_init(M), maxiter = 50_000, tol = 1.0e-12, return_messages = true)
         return (; vals, iterations = length(ϵs), converged = ϵs[end] < 1.0e-12, eps_last = ϵs[end], time_ctmrg_s = t, time_contract_s = 0.0)
     end
     chienv, chipeps = dims
-    t = @elapsed (_, env, ϵs) = MPSKit.expectation_value(PEPO, [], ℂ^chipeps, ℂ^chienv; alg..., init = :bp, miniter = MINITER, maxiter, tol = TOL, ram_gib = RAM_GIB, return_env = true)
+    t = @elapsed (_, env, ϵs) = MPSKit.expectation_value(PEPO, [], ℂ^chipeps, ℂ^chienv; alg..., init = ctmrg_init(M), miniter = MINITER, maxiter, tol = TOL, ram_gib = RAM_GIB, return_env = true)
     t2 = @elapsed begin
         @tensor O[-1 -2 -3 -4 -5 -6] := twist(PEPO, 2)[1 1; -1 -2 -3 -4 -5 -6]
         den = CE.contract_onesite_dispatch(env, flip(permute(O, ((), (1, 2, 3, 4, 5, 6))), [4 5 6]), RAM_GIB; plans = nothing)

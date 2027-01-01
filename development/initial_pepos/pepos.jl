@@ -248,10 +248,11 @@ function load_bpeps_tensors(name, betas; chipeps = 0, starts = false)
     f = read_pepo_file(name)
     haskey(f, "O") || error("$(pepo_file(name)) has no 2D tensors for the vbPEPS: its traced O is complex")
     is = [pepo_index(f, β) for β in betas]
-    starts || return [(; O = f["O"][i], M = f["M"][i]) for i in is]
+    init = model_init(model_settings(name))
+    starts || return [(; O = f["O"][i], M = f["M"][i], init) for i in is]
     k = haskey(f, "chipeps") ? findfirst(==(chipeps), f["chipeps"]) : nothing
     k === nothing && error("the PEPO file of $name has no start states with χpeps = $chipeps: add it to START_CHIPEPS of pepos.jl and make the file again")
-    return [(; O = f["O"][i], M = f["M"][i], start_steps = f["start_steps"], starts = [f["psi_start"][j][k][i] for j in eachindex(f["start_steps"])]) for i in is]
+    return [(; O = f["O"][i], M = f["M"][i], init, start_steps = f["start_steps"], starts = [f["psi_start"][j][k][i] for j in eachindex(f["start_steps"])]) for i in is]
 end
 
 # ======================================================================================================================
@@ -266,15 +267,15 @@ const BP_MAXITER = 10_000
 const BP_TOL = 1.0e-12
 
 # BP on the plain array o[U, N, E, D, S, W] (bosonic, no symmetry sectors), as bp_fixed_point of src/ctmrg3D/belief_propagation3D.jl:
-# random start (seed 1), every message normalised and with the sign (phase) of the previous one. Returns the six messages.
-function bp_messages(o; maxiter = BP_MAXITER, tol = BP_TOL)
+# random start (seed 1) or the first basis vector (init = :first, see model_init), every message normalised and with the sign (phase) of the previous one. Returns the six messages.
+function bp_messages(o; init = :random, maxiter = BP_MAXITER, tol = BP_TOL)
     opp = (4, 5, 6, 1, 2, 3)
     function contract_except(μs, f)
         others = Tuple(j for j in 1:6 if j != f)
         return reshape(permutedims(o, (f, others...)), size(o, f), :) * reduce(kron, (μs[j] for j in reverse(others)))
     end
     rng = Random.Xoshiro(1)
-    μs = [(v = randn(rng, eltype(o), size(o, k)); v / norm(v)) for k in 1:6]
+    μs = [(v = init === :first ? eltype(o).(1:size(o, k) .== 1) : randn(rng, eltype(o), size(o, k)); v / norm(v)) for k in 1:6]
     for _ in 1:maxiter
         new = map(1:6) do k
             μ = contract_except(μs, opp[k])
@@ -310,7 +311,7 @@ end
 # seed: of the noise; message: another vector instead of the BP message
 function bp_start_state(input, χ; seed = BP_START_SEED, message = nothing)
     o = permutedims(input.O.data, (2, 3, 4, 1, 5, 6))          # [U, N, E, D, S, W]
-    μ = message === nothing ? bp_messages(o)[1] : message
+    μ = message === nothing ? bp_messages(o; input.init)[1] : message
     # DOWN is the leg to the next layer: [D, N, E, S, W]
     ψ = dropdims(sum(reshape(μ, :, 1, 1, 1, 1, 1) .* o; dims = 1); dims = 1)
     ψ = permutedims(ψ, (3, 1, 2, 4, 5))
