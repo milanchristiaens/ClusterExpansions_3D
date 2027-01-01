@@ -10,7 +10,7 @@ include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
 # Only these checks (names separated by +), for example check_ctmrg3d_exponent; empty: all
 const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
-# Settings: the data per check, in data/checks/<check>/tfim_g0/:
+# Settings: the data per check, in data/checks/<check>/tfim_g0/ (the eigensolvers: of every model):
 #   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
 #   ""     = only the newest file; "<name>" = that file (without .csv); nothing = skip this check
 # The figures are written next to the newest file that was used.
@@ -41,10 +41,10 @@ end
 num(r, k) = parse(Float64, r[k])
 
 # The rows of a check (see RUNS) and the newest file used (its name gives the names of the figures); nothing if there is no data
-function data_of(check)
+function data_of(check; model = "tfim_g0")
     run = RUNS[check]
     run === nothing && return nothing
-    dir = model_data_dir("checks/$check", "tfim_g0")
+    dir = model_data_dir("checks/$check", model)
     isdir(dir) || (@warn "$check: no folder $dir (copy it from Hortense first)"; return nothing)
     files = filter(f -> endswith(f, ".csv"), readdir(dir; join = true))
     if run == "" || run == "all"
@@ -138,9 +138,9 @@ function init_table(rows)
     end
 end
 
-# check_ctmrg3d_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures next to the newest file:
-#   <run>_eigensolvers_runs.png   part 2 (whole runs): per (set, β) the time per iteration, the products ρ_F·v per iteration and |m| − m(reference solver) of every solver
-#   <run>_eigensolvers_step.png   part 1 (one step on the same environment): time and number of products per F against F, warm (filled) and cold (open) start
+# check_ctmrg3d_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures per model:
+#   eigensolvers_runs   part 2 (whole runs): per (set, β) the time per iteration, the products ρ_F·v per iteration and |m| − m(reference solver) of every solver
+#   eigensolvers_step   part 1 (one step on the same environment): time and number of products per F against F, warm (filled) and cold (open) start
 const EIGEN_SOLVERS = [("subspace", :royalblue, :circle), ("block_lanczos", :seagreen, :diamond), ("dense_block_lanczos", :darkorange, :utriangle), ("dense_eigen", :crimson, :square),
                        ("arnoldi", :seagreen, :diamond), ("dense_arnoldi", :darkorange, :utriangle)]   # the last two: complex O
 const EIGEN_REFERENCE = "dense_eigen"      # the solver whose m is the reference of the third panel (the first solver of the file if it has no rows)
@@ -191,13 +191,20 @@ function eigen_runs_figure(rows, csv)
     isempty(dmall) || plot!(pm; ylims = (minimum(dmall) / 3, maximum(dmall) * 3))
     fig = plot(pt, pn, pm; layout = (1, 3), size = (2100, 650), left_margin = 16mm, bottom_margin = 22mm,
                plot_title = "CTMRG3DOctant, eigensolvers of ρ_F, whole runs from the same cold start (reference of |Δm|: $ref)")
-    @info "wrote $(save_figure(fig, pngpath(csv, "eigensolvers_runs")))"
+    @info "wrote $(save_figure(fig, joinpath(dirname(csv), "eigensolvers_runs.png")))"
 end
 
+# One β: the one with the most values of F
 function eigen_step_figure(rows, csv)
+    n_F(β) = length(unique(r["F"] for r in rows if efloat(r, "beta") == β))
+    β = argmax(β -> (n_F(β), β), unique(efloat.(rows, "beta")))
+    rows = [r for r in rows if efloat(r, "beta") == β]
     solvers = [sv for sv in EIGEN_SOLVERS if any(r -> r["solver"] == sv[1], rows)]
-    pt = plot(; title = "time of one P_c (s), fastest of the repetitions", xlabel = "F = χenv χpeps² D", ylabel = "time (s)", xscale = :log10, yscale = :log10, legend = :topleft, titlefontsize = 10)
-    pn = plot(; title = "products ρ_F·v per F", xlabel = "F = χenv χpeps² D", ylabel = "products / F", xscale = :log10, yscale = :log10, legend = false, titlefontsize = 10)
+    # the ticks are the values of F, with their set
+    sets = sort(unique((efloat(r, "F"), "$(r["F"])\n($(r["chi_env"]),$(r["chi_peps"]))") for r in rows))
+    common = (; xlabel = "F = χenv χpeps² D (χenv, χpeps)", xscale = :log10, yscale = :log10, xticks = (first.(sets), last.(sets)), xlims = (sets[1][1] / 1.15, sets[end][1] * 1.15), titlefontsize = 10)
+    pt = plot(; title = "time of one P_c (s), fastest of the repetitions", ylabel = "time (s)", legend = :topleft, legendfontsize = 7, common...)
+    pn = plot(; title = "products ρ_F·v per F", ylabel = "products / F", legend = false, common...)
     for (name, col, mark) in solvers, warm in ("true", "false")
         rr = sort([r for r in rows if r["solver"] == name && r["warm"] == warm]; by = r -> efloat(r, "F"))
         isempty(rr) && continue
@@ -207,9 +214,9 @@ function eigen_step_figure(rows, csv)
         plot!(pt, F, efloat.(rr, "time_s"); label = "$name, " * (warm == "true" ? "warm" : "cold"), kw...)
         plot!(pn, F, efloat.(rr, "products") ./ F; label = "", kw...)
     end
-    fig = plot(pt, pn; layout = (1, 2), size = (1500, 650), left_margin = 8mm, bottom_margin = 8mm,
-               plot_title = "CTMRG3DOctant, eigensolvers of ρ_F: one step on the same environment (filled = warm start, open = cold)")
-    @info "wrote $(save_figure(fig, pngpath(csv, "eigensolvers_step")))"
+    fig = panel_figure([pt, pn]; layout = (1, 2), size = (1500, 650), left_margin = 8mm, bottom_margin = 12mm, top_margin = 4mm,
+                       plot_title = "CTMRG3DOctant, eigensolvers of ρ_F: one step on the same environment, β = $β (filled = warm start, open = cold)", plot_titlefontsize = 12)
+    @info "wrote $(save_figure(fig, joinpath(dirname(csv), "eigensolvers_step.png")))"
 end
 
 # check_ctmrg3d_exponent, the scan of the exponent P of the :svd projectors U·S^P. Per model the order parameter against β for every P, with BP and a reference, and its error.
@@ -270,8 +277,8 @@ function exponent_figure(model, D, pepo, rows; projectors = "svd")
     vb = Dict(r.beta => order(r) for r in newest_rows(r -> r.beta, filter(r -> r.case == EXPONENT_REFERENCE_CASE && r.D_CE == D && r.pepo == pepo && !occursin("failed", r.check), read_results("comparing_algorithms", model))))
     ref(β) = m.exact ? talapov_blote_magnetization(β) : get(vb, β, NaN)
     title = "$model, $pepo, :$projectors, (χenv, χpeps, D_CE) = ($(dims[1]), $(dims[2]), $D)"
-    p1 = plot(; title, xlabel = "β", ylabel = "order parameter", legend = :outerright, legendfontsize = 6)
-    p2 = plot(; title = "Error", xlabel = "β", ylabel = "order parameter - reference", legend = false)
+    p1 = plot(; title, titlefontsize = 10, xlabel = "β", ylabel = "order parameter", legend = :outerright, legendfontsize = 6)
+    p2 = plot(; title = "Error", titlefontsize = 10, xlabel = "β", ylabel = "order parameter - reference", legend = false)
     ps = sort(unique(parse(Float64, r.P) for r in scan))
     P_label(P) = isinf(P) ? "∞" : string(P)
     points = Dict{Float64, Vector{Tuple{Float64, Float64}}}()
@@ -583,9 +590,11 @@ function plot_vbpeps_term(model)
 end
 
 selected(check) = isempty(CHECKS) || check in CHECKS
-for (check, f) in (("check_ctmrg3d_init", plot_init), ("check_ctmrg3d_eigensolvers", plot_eigensolvers), ("check_ctmrg3d_west_updates", plot_west_updates))
+# the models with data of check_ctmrg3d_eigensolvers
+eigen_models() = (dir = joinpath(DATA_DIR, "checks", "check_ctmrg3d_eigensolvers"); isdir(dir) ? filter(m -> haskey(MODELS, m), readdir(dir)) : String[])
+for (check, f, models) in (("check_ctmrg3d_init", plot_init, ["tfim_g0"]), ("check_ctmrg3d_eigensolvers", plot_eigensolvers, eigen_models()), ("check_ctmrg3d_west_updates", plot_west_updates, ["tfim_g0"])), model in models
     selected(check) || continue
-    d = data_of(check)
+    d = data_of(check; model)
     d === nothing && continue
     try
         f(d...)

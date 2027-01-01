@@ -111,7 +111,8 @@ function main()
     BLAS.set_num_threads(BLAS_THREADS)
     outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "data", "checks", "check_ctmrg3d_eigensolvers", M.name))
     mkpath(outdir)
-    path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
+    # with the job id on Hortense, so two jobs that start at the same time do not write to the same file
+    path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * (haskey(ENV, "SLURM_JOB_ID") ? "_" * ENV["SLURM_JOB_ID"] : "") * ".csv")
     OUT[] = open(path, "w")
     println(OUT[], "part,chi_env,chi_peps,D,beta,F,solver,warm,time_s,products,dlambda_rel,overlap,kept,iterations,eps_last,m")
     @info "Results: $path (threads $(Threads.nthreads()), BLAS threads $(BLAS.get_num_threads()))"
