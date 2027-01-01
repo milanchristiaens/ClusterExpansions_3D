@@ -23,11 +23,13 @@ mutable struct CTMRG3DOctantGeneral{T<:Number, TT} <: CTMRG3D_alg
     face_projector::Symbol             # :lead_weighted or :unweighted, as CTMRG3DOctant
     stagnation_window::Int
     stagnation_factor::Float64
+    eigensolver::Symbol                # the leading vectors of ρ_F: :block_lanczos, :block_power or :dense_eigen (see _general_top_eigvecs); :auto -> :block_lanczos
+    subspace_tol::Float64              # tolerance of block Lanczos, relative to the largest eigenvalue of ρ_F
 end
 
-const _GEN_DENSE = 48                 # an octant leg of at most this dimension: ρ_F as a dense matrix, larger ones with a block power method
+const _GEN_DENSE = 48                 # an octant leg of at most this dimension: always ρ_F as a dense matrix
 const _GEN_OVERSAMPLE = 10
-const _GEN_SWEEPS = 4                  # products ρ_F·V per step with the start vectors of the last step (6 without them)
+const _GEN_SWEEPS = 4                  # :block_power: products ρ_F·V per step with the start vectors of the last step (6 without them)
 _next2(a) = (mod1(a + 1, 3), mod1(a + 2, 3))
 _side(o, a, s) = s == 1 ? (3, 2, 1)[a] : (6, 5, 4)[a]    # the leg of O[U, N, E, D, S, W] on side s of axis a
 
@@ -80,8 +82,10 @@ end
 # carry b† and b separately, and a random start can end in an unphysical solution with ⟨b⟩ ≠ ⟨b†⟩
 function CTMRG3DOctantGeneral(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]), Vbp = oneunit(space(O)[1]), miniter::Int = 5, maxiter::Int = 150, tol::Float64 = 1e-8,
                               verbosity::Int = 0, env0 = nothing, init::Symbol = :bp, init_seed::Int = 1, max_seconds::Real = Inf, face_projector::Symbol = :lead_weighted,
-                              stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
+                              stagnation_window::Int = 0, stagnation_factor::Real = 0.5, eigensolver::Symbol = :auto, subspace_tol::Real = max(1e-12, 1e-4 * tol), kwargs...) where {T,S}
     sectortype(O) == Trivial || throw(ArgumentError("CTMRG3DOctantGeneral: O must have no symmetry sectors"))
+    eigensolver === :auto && (eigensolver = :block_lanczos)
+    eigensolver in (:block_lanczos, :block_power, :dense_eigen) || throw(ArgumentError("eigensolver must be :auto, :block_lanczos, :block_power or :dense_eigen, got :$eigensolver"))
     face_projector in (:lead_weighted, :unweighted) || throw(ArgumentError("face_projector must be :lead_weighted or :unweighted, got :$face_projector"))
     init in (:bp, :bp_first, :ones, :nishino_okunishi, :random) || throw(ArgumentError("init must be :bp, :bp_first, :ones, :nishino_okunishi or :random, got :$init"))
     o = convert(Array, O)
@@ -102,7 +106,7 @@ function CTMRG3DOctantGeneral(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(
         C, E, A = map(x -> T.(x), env0.C), map(x -> T.(x), env0.E), map(x -> T.(x), env0.A)
     end
     return CTMRG3DOctantGeneral{T,typeof(O)}(O, o, C, E, A, Dict{NTuple{4,Int},Matrix{T}}(), dim(Vv), dim(Vbp), miniter, maxiter, tol, verbosity, Float64(max_seconds), face_projector,
-                                             stagnation_window, Float64(stagnation_factor))
+                                             stagnation_window, Float64(stagnation_factor), eigensolver, Float64(subspace_tol))
 end
 
 envspace(env::CTMRG3DOctantGeneral) = ℂ^size(env.C[1], 1)
@@ -158,6 +162,58 @@ function _general_rhoV(V, M, t)
     return _general_xbwd(reshape(M * reshape(X4, size(M, 1), :), size(X4)), t)
 end
 
+# ρ_F / s as an operator of KrylovKit (s: a scale, so that the tolerance is relative to the largest eigenvalue); for a block we do one product for all its vectors
+struct _GeneralRho{T, TT}
+    M::Matrix{T}
+    t::TT
+    s::Float64
+end
+(op::_GeneralRho)(x::AbstractVector) = vec(_general_rhoV(reshape(x, :, 1), op.M, op.t)) ./ op.s
+function KrylovKit.apply(op::_GeneralRho, b::KrylovKit.Block)
+    Y = _general_rhoV(reduce(hcat, b.vec), op.M, op.t) ./ op.s
+    return KrylovKit.Block([Y[:, j] for j in axes(Y, 2)])
+end
+
+# The b = nkeep + _GEN_OVERSAMPLE largest eigenvalues of ρ_F and their vectors, from the start vectors old of the last step (nothing: a random start):
+#   :block_lanczos  block Lanczos of KrylovKit until the tolerance; ρ_F is Hermitian, also for a complex O
+#   :block_power    a fixed number of products ρ_F·V (_GEN_SWEEPS), without a tolerance
+#   :dense_eigen    ρ_F as a dense matrix, then LAPACK; also for a small F, and when Lanczos finds fewer than nkeep vectors
+function _general_top_eigvecs(solver, M::Matrix{T}, t, F, nkeep, old; tol) where {T}
+    b = min(F, nkeep + _GEN_OVERSAMPLE)
+    F <= max(_GEN_DENSE, solver === :block_lanczos ? 4b : 2b) && (solver = :dense_eigen)
+    if solver !== :dense_eigen
+        V = randn(Random.Xoshiro(1), T, F, b)
+        warm = old !== nothing && size(old, 1) == F
+        warm && (V[:, 1:min(b, size(old, 2))] = old[:, 1:min(b, size(old, 2))])
+        V = Matrix(qr(V).Q)
+    end
+    if solver === :block_power
+        for _ in 1:(warm ? _GEN_SWEEPS : 6)-1
+            V = Matrix(qr(_general_rhoV(V, M, t)).Q)
+        end
+        H = V' * _general_rhoV(V, M, t)
+        ev = eigen(Hermitian((H + H') / 2))
+        return ev.values, V * ev.vectors
+    elseif solver === :block_lanczos
+        op = _GeneralRho(M, t, Float64(norm(_general_rhoV(V[:, 1:1], M, t))))      # estimate of the largest eigenvalue
+        alg = BlockLanczos(; krylovdim = 3b, maxiter = 10, tol, verbosity = 0)
+        # it stops with an ArgumentError when ρ_F has too few nonzero eigenvalues, as in CTMRG3DOctant
+        sol = try
+            @timeit to "general octant: block Lanczos" eigsolve(op, KrylovKit.Block([V[:, j] for j in 1:b]), b, :LR, alg)
+        catch err
+            err isa ArgumentError || rethrow()
+            nothing
+        end
+        if sol !== nothing && sol[3].converged >= nkeep
+            k = min(b, length(sol[1]))
+            return op.s .* sol[1][1:k], reduce(hcat, sol[2][1:k])
+        end
+    end
+    ρ = @timeit to "general octant: dense ρ_F" _general_rhoV(Matrix{T}(I, F, F), M, t)
+    ev = eigen(Hermitian((ρ + ρ') / 2))
+    return ev.values, ev.vectors
+end
+
 # L with Q·Q† ≈ L·L† (the leading vectors of ρ_F times the square root of the eigenvalues)
 function _general_sqrt_rho(env, sides, a, nkeep)
     t = _general_octant(env, sides, a)
@@ -166,26 +222,9 @@ function _general_sqrt_rho(env, sides, a, nkeep)
     Bm = reshape(permutedims(B, (1, 3, 5, 6, 2, 4, 7, 8)), dims[1] * dims[3] * dims[5] * dims[6], :)
     M = Bm * Bm'
     F = size(t.ea, 1) * size(t.fg, 4) * size(t.fb, 5) * size(t.o, 6)
-    T = eltype(M)
     b = min(F, nkeep + _GEN_OVERSAMPLE)
     key = (sides..., a)
-    if F <= max(_GEN_DENSE, 2b)
-        ρ = _general_rhoV(Matrix{T}(I, F, F), M, t)
-        ev = eigen(Hermitian((ρ + ρ') / 2))
-        λ, V = ev.values, ev.vectors
-    else
-        V = randn(Random.Xoshiro(1), T, F, b)
-        old = get(env.V, key, nothing)
-        warm = old !== nothing && size(old, 1) == F
-        warm && (V[:, 1:min(b, size(old, 2))] = old[:, 1:min(b, size(old, 2))])
-        V = Matrix(qr(V).Q)
-        for _ in 1:(warm ? _GEN_SWEEPS : 6)-1
-            V = Matrix(qr(_general_rhoV(V, M, t)).Q)
-        end
-        H = V' * _general_rhoV(V, M, t)
-        ev = eigen(Hermitian((H + H') / 2))
-        λ, V = ev.values, V * ev.vectors
-    end
+    λ, V = _general_top_eigvecs(env.eigensolver, M, t, F, nkeep, get(env.V, key, nothing); tol = env.subspace_tol)
     order = [i for i in sortperm(λ; rev = true) if λ[i] > 1e-14 * maximum(λ)]
     V = V[:, order[1:min(b, end)]]
     env.V[key] = V

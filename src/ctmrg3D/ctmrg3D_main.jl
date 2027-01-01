@@ -72,6 +72,7 @@ end
 # max_seconds: time limit of the CTMRG3D iterations (leading_boundary) for a given β, Inf = none. The contractions of the observables come on top of it.
 # stagnation_window, stagnation_factor: the stagnation stop of leading_boundary (0 = off)
 # face_projector, corner_projector, fold_exponent, eigensolver: P_f, P_c, Ξ of face_projector = :fold and the eigensolver of ρ_F of CTMRG3DOctant (see ctmrg3D_octant.jl); only passed on when ctm_alg = CTMRG3DOctant
+#       (CTMRG3DOctantGeneral gets only the eigensolver, see ctmrg3D_octant_general.jl)
 # Contractions of observables are counted towards the case budget though!
 # return_env = true (used in compare scripts, also for cold starts): returns (expvals, env, ϵs, timed_out) instead of expvals, so that env can be the env0 of the next call
 # (timed_out = true if max_seconds stopped the iterations)
@@ -86,7 +87,7 @@ function MPSKit.expectation_value(PEPO::AbstractTensorMap{A,S,2,6}, obss, bpepss
 
     trunc_bpeps = truncrank(dim(bpepsspace))
     trunc_env = truncrank(dim(envspace))
-    alg_kwargs = ctm_alg === CTMRG3DOctant ? (; face_projector, corner_projector, fold_exponent, corner_exponent, eigensolver) : (;)
+    alg_kwargs = ctm_alg === CTMRG3DOctant ? (; face_projector, corner_projector, fold_exponent, corner_exponent, eigensolver) : ctm_alg === CTMRG3DOctantGeneral ? (; eigensolver) : (;)
     env = @timeit to "EV: CTMRG3D init (27 tensors)" ctm_alg(O; trunc_env, trunc_bpeps, Vbp = bpepsspace, Vv = envspace, miniter, maxiter, tol, verbosity, west_updates, west_tol, projectors, projector_exponent, class_projectors, env0, init, init_seed, max_seconds, stagnation_window, stagnation_factor, alg_kwargs...)
     env, ϵs, timed_out = @timeit to "EV: leading_boundary (CTMRG3D iterations)" leading_boundary(env);
     expvals = []

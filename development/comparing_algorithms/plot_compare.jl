@@ -21,6 +21,9 @@ include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 # Settings
 # ======================================================================================================================
 const PLOT_MODELS = String[]           # empty: every model with results
+# The figures of a model: (D_CE, method of the evolution), default the D_CE of models.jl with bp_beta (tfim_g0: the exact PEPO). Results on other PEPOs (older methods, tests of D_CE and D) get no figure;
+# the figure of the vbPEPS at every Δβ is only for bp_beta itself
+const FIGURE_PEPOS = Dict("heis_af" => [(4, "bp_beta"), (4, "bp_beta_D10")], "xy_h1.5" => [(3, "bp_beta"), (5, "bp_beta")])
 # the cases in the order of the legend: name, label, colour (cases that are not in the list come last)
 const CASE_STYLES = [
     ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :firebrick), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
@@ -237,13 +240,17 @@ function plot_dbeta(model, D, method, rows)
     return nothing
 end
 
+figure_pepos(model) = get(FIGURE_PEPOS, model, (m = model_settings(model); [(m.D_CE, m.exact ? "exact" : "bp_beta")]))
+
 function main()
     models = isempty(PLOT_MODELS) ? union(models_with_results("comparing_algorithms"), intersect(CHECK_MODELS, models_with_results(CHECK_TASK))) : PLOT_MODELS
     isempty(models) && println("no results in $(joinpath(DATA_DIR, "comparing_algorithms"))")
     for model in models
-        rows = filter(r -> isfinite(r.obs1), read_results("comparing_algorithms", model))
-        check_rows = model in CHECK_MODELS ? filter(r -> isfinite(r.obs1) && startswith(r.pepo, "bp_beta"), read_results(CHECK_TASK, model)) : []
-        vbpeps_rows = vcat(filter(r -> r.case == "vbpeps_bp" && occursin("_dbeta", r.pepo), rows), check_rows)
+        in_figure(r) = (r.D_CE, pepo_method(r)) in figure_pepos(model)
+        rows = filter(r -> isfinite(r.obs1) && in_figure(r), read_results("comparing_algorithms", model))
+        check_rows = model in CHECK_MODELS ? filter(r -> isfinite(r.obs1) && in_figure(r), read_results(CHECK_TASK, model)) : []
+        vbpeps_rows = vcat(filter(r -> r.case == "vbpeps_bp", rows), check_rows)
+        filter!(r -> pepo_method(r) == "bp_beta", vbpeps_rows)
         for (D, method) in sort(unique((r.D_CE, pepo_method(r)) for r in vbpeps_rows))
             try
                 plot_dbeta(model, D, method, filter(r -> r.D_CE == D && pepo_method(r) == method, vbpeps_rows))
