@@ -1,5 +1,5 @@
 # Check of the CTMRG3D option `west_updates` (how many West updates, partial_ctmrgstep, per side and per CTMRG3D iteration): :auto, 1, 2 and 4, on the exact PEPO of the classical Ising model; prints numbers, tests nothing.
-# For every set in DIMS, every β, every projector kind and every west_updates it runs MPSKit.expectation_value from the same cold start and stores m, the iterations, the West updates, the last ϵ and the times in data/checks/check_ctmrg3d_west_updates/tfim_g0/<date>_<time>.csv.
+# For every set in DIMS, every β, every projector kind and every west_updates it runs MPSKit.expectation_value from the same cold start and stores m, the iterations, the West updates, the last ϵ and the times in data/checks/ctmrg/check_ctmrg_west_updates/tfim_g0/results.csv
 
 using TensorKit
 using TensorKitTensors
@@ -14,6 +14,7 @@ const CE = ClusterExpansions
 
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -78,15 +79,13 @@ end
 # ======================================================================================================================
 # CSV and summary
 # ======================================================================================================================
-const HEADER = "chi_env,chi_peps,D_CE,beta,projectors,west_updates,m,iterations,partial_steps,eps_last,status,t_ctm_s,t_contract_s,time_s"
+const RUN = get(ENV, "CE_RUN", Libc.strftime("%Y%m%d_%H%M", time()))
+const OUT_CSV = joinpath(model_data_dir("checks/ctmrg/check_ctmrg_west_updates", "tfim_g0"), "results.csv")
+const HEADER = "run,chi_env,chi_peps,D_CE,beta,projectors,west_updates,m,iterations,partial_steps,eps_last,status,t_ctm_s,t_contract_s,time_s"
 
-function append_row(path, dims, β, projectors, west_updates, r)
-    open(path, "a") do io
-        println(io, join((dims..., β, projectors, west_updates, r.m, r.iters, r.npart, r.eps, r.status, round(r.t_ctm; digits = 2),
-                          round(r.t_contract; digits = 2), round(r.time_s; digits = 2)), ","))
-    end
-    return nothing
-end
+store(dims, β, projectors, west_updates, r) = put_rows(OUT_CSV, HEADER, [join((RUN, dims..., β, projectors, west_updates, r.m, r.iters, r.npart, r.eps, r.status, round(r.t_ctm; digits = 2),
+                                                                                round(r.t_contract; digits = 2), round(r.time_s; digits = 2)), ",")];
+                                                       key = ("chi_env", "chi_peps", "D_CE", "beta", "projectors", "west_updates"))
 
 # Per (set, β, projectors): every west_updates with m, |m - m of :auto|, iterations, West updates and the CTMRG3D time
 function print_summary(rows)
@@ -111,11 +110,7 @@ end
 # ======================================================================================================================
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "data", "checks", "check_ctmrg3d_west_updates", "tfim_g0"))
-    mkpath(outdir)
-    path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
-    write(path, HEADER * "\n")
-    @info "Results: $path (threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()))"
+    @info "Results: $OUT_CSV, run $RUN (threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()))"
     obs = SpinOperators.σᶻ(T, spin_symmetry)
 
     # Warm-up (compilation, not stored): the smallest β and the first set, every projector kind and every west_updates, two iterations
@@ -138,7 +133,7 @@ function main()
                 (; m = NaN, iters = 0, npart = 0, eps = NaN, status = "ERROR: " * replace(first(sprint(showerror, err), 100), "," => ";", "\n" => " "),
                  t_ctm = NaN, t_contract = NaN, time_s = NaN)
             end
-            append_row(path, dims, β, projectors, w, r)
+            store(dims, β, projectors, w, r)
             push!(rows, (; dims, β, projectors, west_updates = w, r...))
             println("RUN $dims β = $β :$projectors west_updates = $w: m = $(r.m), $(r.iters) it, $(r.npart) West updates, ϵ = $(r.eps), $(r.status), ",
                     "t_CTM = $(round(r.t_ctm; digits = 1)) s, t_contract = $(round(r.t_contract; digits = 1)) s")

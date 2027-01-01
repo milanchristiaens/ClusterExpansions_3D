@@ -1,6 +1,6 @@
 # Check of the start of CTMRG3D: the cold starts init = :bp (the cube of O closed with the BP messages, the default), :ones, :random and :nishino_okunishi (several seeds each) and the warm start from the previous β,
 # on the exact PEPO of the classical Ising model (tfim_g0, for CTMRG3D and the octant) and on the PEPO of tfim_layer (for the general octant). At P = 0 the corner spectrum settles long before the order parameter, so we contract m after every MEASURE iterations and count the iterations until |m| has its
-# final value. For every set in DIMS, every β in BETAS and every kind of projectors the results go to data/checks/check_ctmrg3d_init/<model>/<date>_<time>.csv.
+# final value. For every set in DIMS, every β in BETAS and every kind of projectors the results go to data/checks/ctmrg/check_ctmrg_init/<model>/results.csv.
 
 using TensorKit
 using TensorKitTensors
@@ -14,6 +14,7 @@ const CE = ClusterExpansions
 
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -86,25 +87,19 @@ end
 # ======================================================================================================================
 # CSV
 # ======================================================================================================================
-const HEADER = "chi_env,chi_peps,D_CE,beta,projectors,init,seed,m,iterations,eps_last,status,time_s,rank," * join(("s$i" for i in 1:NSPEC), ",")
+const RUN = get(ENV, "CE_RUN", Libc.strftime("%Y%m%d_%H%M", time()))
+const OUT_CSV = joinpath(model_data_dir("checks/ctmrg/check_ctmrg_init", MODEL), "results.csv")
+const HEADER = "run,chi_env,chi_peps,D_CE,beta,projectors,init,seed,m,iterations,eps_last,status,time_s,rank," * join(("s$i" for i in 1:NSPEC), ",")
 
-function append_row(path, dims, β, projectors, init, seed, r)
-    open(path, "a") do io
-        println(io, join((dims..., β, projectors, init, seed, r.m, r.iters, r.eps, r.status, round(r.time_s; digits = 2), r.rank, r.spec...), ","))
-    end
-    return nothing
-end
+store(dims, β, projectors, init, seed, r) = put_rows(OUT_CSV, HEADER, [join((RUN, dims..., β, projectors, init, seed, r.m, r.iters, r.eps, r.status, round(r.time_s; digits = 2), r.rank, r.spec...), ",")];
+                                                     key = ("chi_env", "chi_peps", "D_CE", "beta", "projectors", "init", "seed"))
 
 # ======================================================================================================================
 # Main
 # ======================================================================================================================
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "data", "checks", "check_ctmrg3d_init", MODEL))
-    mkpath(outdir)
-    path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * ".csv")
-    write(path, HEADER * "\n")
-    @info "Results: $path (threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()))"
+    @info "Results: $OUT_CSV, run $RUN (threads = $(Threads.nthreads()), BLAS threads = $(BLAS.get_num_threads()))"
     obs = SpinOperators.σᶻ(T, spin_symmetry)
 
     # Warm-up (compilation, not stored): the smallest β, the first set, all kinds of projectors, a few iterations
@@ -125,12 +120,12 @@ function main()
                 run_one(PEPOs[i], obs, dims, kw, init, max(seed, 1), init === :warm ? warm_env : nothing)
             catch err
                 @error "$dims β = $β $projectors $init seed $seed failed" exception = (err, catch_backtrace())
-                (; m = NaN, iters = 0, eps = NaN, status = "ERROR: " * first(sprint(showerror, err), 100), time_s = NaN, rank = 0, spec = fill(NaN, NSPEC), env = nothing)
+                (; m = NaN, iters = 0, eps = NaN, status = "ERROR: " * replace(first(sprint(showerror, err), 100), "," => ";", "\n" => " "), time_s = NaN, rank = 0, spec = fill(NaN, NSPEC), env = nothing)
             end
             # the start of the warm run at the next β
             (init === :warm || (init === :bp && i == 1)) && r.env !== nothing && (warm_env = r.env)
             r = Base.structdiff(r, NamedTuple{(:env,)})
-            append_row(path, dims, β, projectors, init, seed, r)
+            store(dims, β, projectors, init, seed, r)
             println("RUN $dims β = $β $projectors $init", seed == 0 ? "" : " seed $seed", ": m = $(r.m), $(r.iters) it, ϵ = $(r.eps), $(r.status), ",
                     "$(round(r.time_s; digits = 1)) s, corner rank $(r.rank), spectrum $(round.(r.spec; sigdigits = 3))")
             flush(stdout)

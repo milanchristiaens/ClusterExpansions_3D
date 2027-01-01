@@ -99,7 +99,7 @@ end
 
 # The cut of the method vbpeps, from the results of submit_check_imaginary_time_evolution.sh: the PEPO evolved at D_evolve (the file of local at D_CE = D_evolve) and the boundary PEPS of its vbPEPS run
 # at (χenv, χpeps) = CE_DIMS. directions.csv gets the weight of the density matrix of one site of the boundary PEPS outside the D_CE directions of each cut.
-const VBPEPS_CHECK = joinpath(@__DIR__, "..", "..", "data", "checks", "check_imaginary_time_evolution")
+const VBPEPS_CHECK = joinpath(@__DIR__, "..", "..", "data", "checks", "imaginary_time_evolution")
 function cut_vbpeps(m, β; evolve_s = Float64[], cut_s = Float64[])
     model_has_octant(m) || error("the method vbpeps needs a real PEPO with cube symmetry, not $(m.name)")
     dims, D = get(ENV, "CE_DIMS", ""), m.D_CE

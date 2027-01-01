@@ -47,7 +47,7 @@ for model in $MODELS; do
         seconds=$(max_seconds "$set")
         # the limit, and a quarter more for runs that end after it
         hours=$(( n_betas * SEEDS * seconds * 5 / 4 / 3600 + 1 + WARMUP_H ))
-        common="CHECK=versions,CE_RUN=$RUN,CE_MODEL=$model,CE_DIMS=$set,CE_BETAS=$betas,CE_SEEDS=$SEEDS,CE_MAX_SECONDS=$seconds,CE_CORES=$CORES"
+        common="CHECK=versions,CE_PART=$PART,CE_RUN=$RUN,CE_MODEL=$model,CE_DIMS=$set,CE_BETAS=$betas,CE_SEEDS=$SEEDS,CE_MAX_SECONDS=$seconds,CE_CORES=$CORES"
         starts=""
         if [ "$PART" != term ]; then
             starts=$(qsub -N "versions_starts_${model}_$set" -l nodes=1:ppn=$CORES -l walltime=2:00:00 \

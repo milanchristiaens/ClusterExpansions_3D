@@ -3,7 +3,7 @@
 # the third figure shows the difference with that PEPO, also for the free energy f. The fourth one shows the precision of a method against the time that it needs for the PEPO of one β
 # (the evolution and the cuts, not the vbPEPS). The other two show the precision against D_CE, and that of every model.
 # With several Δβ the second figure and the table also give the values extrapolated to Δβ = 0.
-# A table goes to summary.csv and the terminal.
+# A table goes to the terminal.
 
 ENV["GKSwstype"] = "nul"
 
@@ -18,7 +18,7 @@ include(joinpath(@__DIR__, "..", "..", "reference", "references.jl"))
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-const CHECK = "checks/check_imaginary_time_evolution"
+const CHECK = "checks/imaginary_time_evolution"
 const PLOT_DIMS = get(ENV, "CE_DIMS", "")              # chienv_chipeps of the figures; empty: the one with the most results
 const COLORS = Dict("evolved" => :black, "local" => :royalblue, "once" => :darkorange, "local_bp" => :deepskyblue, "octant" => :red3, "bp_t" => :seagreen, "bp_beta" => :deeppink, "vbpeps" => :purple, "double" => :gray40)
 const MARKERS = Dict("evolved" => :hexagon, "local" => :circle, "once" => :rect, "local_bp" => :star5, "octant" => :utriangle, "bp_t" => :pentagon, "bp_beta" => :star8, "vbpeps" => :diamond, "double" => :xcross)
@@ -233,13 +233,9 @@ function main()
         t === nothing && continue
         println("\n$model, vbPEPS (χenv, χpeps) = ($(replace(t.dims, "_" => ", "))): $(order_label(m)) and $(t.names), minus QMC and minus the PEPO without a cut")
         @printf("%-12s %-4s %-7s %-5s %9s %9s %9s %9s %9s %9s %9s %8s  %s\n", "method", "D_CE", "Δβ", "β", "order", "- QMC", "- no cut", "second", "- QMC", "- no cut", "f - no cut", "core h", "check")
-        open(joinpath(dir, "summary.csv"), "w") do io
-            println(io, "method,dbeta,D_CE,beta,order,order_minus_qmc,order_minus_nocut,second,second_minus_qmc,second_minus_nocut,f,f_minus_nocut,build_s,core_h,converged")
-            for r in t.rows
-                eo, es, h = r.order - r.qmc_order, r.second - r.qmc_second, r.time_s * r.cores / 3600
-                @printf("%-12s %-4d %-7g %-5g %9.5f %+9.5f %+9.5f %9.5f %+9.5f %+9.5f %+9.1e %8.2f  %s\n", r.method, r.D_CE, r.dbeta, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.cut_f, h, first(split(r.check, ';')))
-                println(io, join((r.method, r.dbeta, r.D_CE, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.f, r.cut_f, r.build_s, h, r.ok), ","))
-            end
+        for r in t.rows
+            eo, es, h = r.order - r.qmc_order, r.second - r.qmc_second, r.time_s * r.cores / 3600
+            @printf("%-12s %-4d %-7g %-5g %9.5f %+9.5f %+9.5f %9.5f %+9.5f %+9.5f %+9.1e %8.2f  %s\n", r.method, r.D_CE, r.dbeta, r.beta, r.order, eo, r.cut_order, r.second, es, r.cut_second, r.cut_f, h, first(split(r.check, ';')))
         end
         every_D, t = t, main_rows(m, t)
         push!(all, model => (m, ref))

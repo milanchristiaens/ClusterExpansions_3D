@@ -29,7 +29,7 @@ const BETAS = env_override("CE_CHECK_BETAS", parse_betas, DEFAULT_BETAS[M.name])
 const CORES = env_override("CE_CHECK_CORES", s -> parse(Int, s), Threads.nthreads())
 const MINITER, MAXITER, TOL = 3, 300, 1.0e-6
 const RAM_GIB = 3.0
-const TASK_CHECK = "checks/check_ctmrg3d_real_complex"
+const OUT_CSV = joinpath(model_data_dir("checks/ctmrg/check_ctmrg_real_complex", M.name), "results.csv")
 const VERSIONS = M.D_CE > 3 ? [:complex, :nosym] : [:complex, :real, :nosym]
 const ALGORITHMS = [
     "bp" => (VERSIONS, nothing),
@@ -85,9 +85,10 @@ function main()
             first_values === nothing && (first_values = (order, second))
             @printf("  %-8s order parameter %.7f (%+.1e), %s %.7f (%+.1e), %d iterations, %s, %.2f s (%.2e s per iteration), observables %.2f s\n", v, order, order - first_values[1], names[1], second,
                     second - first_values[2], r.iterations, r.converged ? "converged" : "not converged", r.time_ctmrg_s, r.time_ctmrg_s / r.iterations, r.time_contract_s)
-            append_result(TASK_CHECK, M.name; algorithm = alg === nothing ? "BP" : "CTMRG3D", run, case = "$(name)_$v", pepo = pepo_name(M), M.D_CE, chi_peps = alg === nothing ? 0 : dims[2],
+            line = results_line(; algorithm = alg === nothing ? "BP" : "CTMRG3D", run, case = "$(name)_$v", pepo = pepo_name(M), M.D_CE, chi_peps = alg === nothing ? 0 : dims[2],
                           chi_env = alg === nothing ? 0 : dims[1], beta = β, obs1_name = names[1], obs1 = real(r.vals[1]), obs2_name = names[2], obs2 = real(r.vals[2]), r.iterations, r.converged,
                           r.eps_last, timed_out = false, time_s = r.time_ctmrg_s + r.time_contract_s, r.time_ctmrg_s, r.time_contract_s, cores = CORES, check = r.converged ? "ok" : "not converged")
+            put_rows(OUT_CSV, RESULTS_HEADER, [line]; key = ("case", "pepo", "D_CE", "chi_peps", "chi_env", "beta"))
             flush(stdout)
             GC.gc()
         end

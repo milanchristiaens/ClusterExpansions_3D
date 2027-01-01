@@ -1,5 +1,6 @@
 # Helpers of the run scripts, the checks and the plots: the settings that a job passes, the log, the results files and the time limit of an observation.
-# Every (task, model) has one results file, data/<task>/<model>/results.csv, with one row per algorithm, bond dimensions and β; the task is comparing_algorithms, scan_algorithms or checks/<name>.
+# Every (task, model) has one results file, data/<task>/<model>/results.csv, with one row per algorithm, bond dimensions and β; the task is comparing_algorithms, scan_algorithms,
+# checks/imaginary_time_evolution, or checks/<kind>/<name of the check> with the kind ctmrg or vbpeps.
 # On the laptop the runs write to results_laptop.csv, so that a copy of the Hortense file does not overwrite them; the plots read both.
 
 import Logging
@@ -74,16 +75,43 @@ with_results_lock(f, path) = FileWatching.Pidfile.mkpidlock(f, path * ".lock"; s
 csv_field(x) = x === missing || (x isa AbstractFloat && isnan(x)) ? "" : x isa AbstractFloat ? string(round(x; sigdigits = 12)) :
                x isa AbstractVector ? join(string.(round.(abs.(x); sigdigits = 10)), ";") : replace(string(x), ',' => ' ', '\n' => ' ', '\r' => ' ')
 
-# Appends one row; columns that are not given stay empty
-function append_result(task, model; row...)
+# One line of a results file; columns that are not given stay empty
+function results_line(; row...)
     unknown = setdiff(keys(row), RESULTS_COLUMNS)
-    isempty(unknown) || error("append_result: unknown columns $unknown")
+    isempty(unknown) || error("results_line: unknown columns $unknown")
+    return join((csv_field(get(row, c, missing)) for c in RESULTS_COLUMNS), ",")
+end
+# Appends one row
+function append_result(task, model; row...)
     path = joinpath(model_data_dir(task, model), RESULTS_NAME)
     mkpath(dirname(path))
-    line = join((csv_field(get(row, c, missing)) for c in RESULTS_COLUMNS), ",")
+    line = results_line(; row...)
     with_results_lock(path) do
         (isfile(path) && filesize(path) > 0) || write(path, RESULTS_HEADER * "\n")
         open(io -> println(io, line), path, "a")
+    end
+    return nothing
+end
+
+# The checks keep only the newest result: of the lines with the same values in the columns `key` only those of the newest run stay (column run, the date and time).
+# A line of the same run replaces the old one.
+function put_rows(path, header, lines; key)
+    names = split(header, ',')
+    at, run = [findfirst(==(k), names) for k in key], findfirst(==("run"), names)
+    value(x) = something(tryparse(Float64, x), x)
+    id(line) = (p = split(line, ','); (Tuple(value(p[i]) for i in at), p[run]))
+    mkpath(dirname(path))
+    with_results_lock(path) do
+        there = isfile(path) ? readlines(path) : String[]
+        isempty(there) || there[1] == header || error("$path has another header")
+        old, new = [(id(l)..., l) for l in there[2:end]], [(id(l)..., l) for l in lines]
+        newest_old, newest_new = Dict{Any, String}(), Dict{Any, String}()
+        foreach(((k, r, _),) -> newest_old[k] = max(get(newest_old, k, ""), r), old)
+        foreach(((k, r, _),) -> newest_new[k] = max(get(newest_new, k, ""), r), new)
+        kept = [[l for (k, r, l) in old if r > get(newest_new, k, "")]; [l for (k, r, l) in new if r == newest_new[k] && r >= get(newest_old, k, "")]]
+        # first a temporary file and then the new name, so that nobody reads half a file
+        write(path * ".tmp", join([header; kept], "\n") * "\n")
+        mv(path * ".tmp", path; force = true)
     end
     return nothing
 end

@@ -3,7 +3,7 @@
 #   models:   METHODS for every model of MODELS, each with its own D_CE, Δβ and (χenv, χpeps) (model_settings below), at all β of the model
 #   pilot:    the vbPEPS at one β on the PEPO evolved at D_evolve without a cut, for every set of DIMS
 #   methods:  the vbPEPS on the PEPOs of METHODS at D_CE for every Δβ of DBETAS, on the evolved PEPO, and on the PEPO that is cut with the boundary PEPS of the evolved one
-# The results go to data/checks/check_imaginary_time_evolution/<model>/results.csv; the figure is plot_imaginary_time_evolution.jl.
+# The results go to data/checks/imaginary_time_evolution/<model>/results.csv; the figure is plot_imaginary_time_evolution.jl.
 set -euo pipefail
 
 # ---------------- settings ----------------
@@ -42,7 +42,7 @@ model_settings() {
 }
 
 source development/hpc/runs/cores.sh
-TASK=checks/check_imaginary_time_evolution
+TASK=checks/imaginary_time_evolution
 RUN=${RUN:-$(date +%Y%m%d_%H%M)}
 n=0
 total=0

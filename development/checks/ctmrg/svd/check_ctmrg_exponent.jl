@@ -1,6 +1,6 @@
 # Check of the exponent P of the :svd projectors U·S^P of CTMRG3D (P = 1/2: the original projectors, P = 0: isometries, P = Inf: only the leading singular vector). For one model of models.jl we contract the same PEPOs with BP
-# and with every P of EXPONENTS, and store both observables of the model per β in data/checks/check_ctmrg3d_exponent/<model>/results.csv. plot_checks.jl makes the figures.
-# The same scan is possible for the :oblique projectors and for both with class projectors (PROJECTORS and CLASS); each has its own results file.
+# and with every P of EXPONENTS, and store both observables of the model per β in data/checks/ctmrg/check_ctmrg_exponent/<model>/results.csv. plot_checks.jl makes the figures.
+# The same scan is possible for the :oblique projectors and for both with class projectors (PROJECTORS and CLASS); the column projectors tells which.
 
 using TensorKit
 using TensorKitTensors
@@ -42,17 +42,14 @@ const TOL = 1.0e-7
 const RAM_GIB = 5.0               # RAM budget (GiB) of the sliced contraction of the observables
 const BP_TOL = 1.0e-12
 const BP_MAXITER = 50_000
-const OUT_CSV = joinpath(model_data_dir("checks/check_ctmrg3d_exponent", M.name), "results" * (PROJECTORS === :svd && !CLASS ? "" : "_$PROJECTORS") * (CLASS ? "_class" : "") * ".csv")
+const OUT_CSV = joinpath(model_data_dir("checks/ctmrg/check_ctmrg_exponent", M.name), "results.csv")
 # ======================================================================================================================
 
 # one row of the results file; P = "BP" for the BP value
 function record(β, P, vals, iterations, eps_last, converged, time_s, check)
-    row = (; run = RUN, model = M.name, pepo = pepo_name(M), D_CE = M.D_CE, chi_env = P == "BP" ? 0 : chienv, chi_peps = P == "BP" ? 0 : chipeps, beta = β, P, obs1 = vals[1], obs2 = vals[2],
+    row = (; run = RUN, model = M.name, pepo = pepo_name(M), projectors = "$PROJECTORS" * (CLASS ? "_class" : ""), D_CE = M.D_CE, chi_env = P == "BP" ? 0 : chienv, chi_peps = P == "BP" ? 0 : chipeps, beta = β, P, obs1 = vals[1], obs2 = vals[2],
              iterations, eps_last, converged, time_s = round(time_s; digits = 1), cores = CORES, check = replace(check, ',' => ';', '\n' => ' '))
-    with_results_lock(OUT_CSV) do
-        isfile(OUT_CSV) || open(io -> println(io, join(keys(row), ",")), OUT_CSV, "w")
-        open(io -> println(io, join(values(row), ",")), OUT_CSV, "a")
-    end
+    put_rows(OUT_CSV, join(keys(row), ","), [join(values(row), ",")]; key = ("pepo", "projectors", "D_CE", "chi_env", "chi_peps", "beta", "P"))
     @printf("%s β %.4f P %-4s: %.6f %.6f, %d iterations, ϵ %.1e, %.1f s, %s\n", MODEL, β, P, vals[1], vals[2], iterations, eps_last, time_s, check)
     flush(stdout)
     return nothing
@@ -89,7 +86,6 @@ end
 
 function main()
     BLAS.set_num_threads(CORES)
-    mkpath(dirname(OUT_CSV))
     @info "$MODEL, :$PROJECTORS$(CLASS ? " class" : "") projectors, (χenv, χpeps, D_CE) = ($chienv, $chipeps, $(M.D_CE)), P = $EXPONENTS, β = $BETAS, run $RUN, results $OUT_CSV"
     PEPOs = load_pepos(MODEL, BETAS)
     obss = model_observables(M)

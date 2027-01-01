@@ -44,7 +44,7 @@ const CASES_ALL = [
     "svdclass_P0" => (; projectors = :svd, projector_exponent = 0.0, class_projectors = true, STAGNATION...),
     # P = 0 from the random start, without the stagnation stop (m settles, ϵ does not)
     "svd_P0long" => (; projectors = :svd, projector_exponent = 0.0, init = :random),
-    # the fixed point of :oblique depends on west_updates (check_ctmrg3d_west_updates.jl), so we keep :auto; the others use one West update per side
+    # the fixed point of :oblique depends on west_updates (check_ctmrg_west_updates.jl), so we keep :auto; the others use one West update per side
     "oblique" => (; projectors = :oblique, west_updates = :auto, STAGNATION...),
     # P = 0: the corner spectrum settles after about 10 iterations, long before the observables, so ϵ alone would stop it too early
     "obliqueclass" => (; projectors = :oblique, class_projectors = true, west_updates = :auto, miniter = 100, STAGNATION...),

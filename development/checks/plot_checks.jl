@@ -1,5 +1,5 @@
-# The figures of the checks, written next to the data of each check: the init, eigensolvers, west_updates and exponent checks, and the versions, the extra term and the starts
-# of the vbPEPS (check_vbpeps_versions). The check of the imaginary time evolution has its own plot script (plot_imaginary_time_evolution.jl). The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
+# The figures of the checks of CTMRG3D (data/checks/ctmrg) and of the vbPEPS (data/checks/vbpeps), written next to the results.csv of each check and model.
+# The check of the imaginary time evolution has its own plot script (plot_imaginary_time_evolution.jl). The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
@@ -8,23 +8,8 @@ include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
-# Only these checks (names separated by +), for example check_ctmrg3d_exponent; empty: all
+# Only these checks (names separated by +), for example check_ctmrg_exponent; empty: all
 const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
-# Settings: the data per check, in data/checks/<check>/tfim_g0/ (the starts and the eigensolvers: of every model):
-#   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
-#   ""     = only the newest file; "<name>" = that file (without .csv); nothing = skip this check
-# The figures are written next to the newest file that was used.
-const RUNS = Dict(
-    "check_ctmrg3d_init"          => "",
-    "check_ctmrg3d_eigensolvers"  => "all",
-    "check_ctmrg3d_west_updates"  => "",
-)
-# The columns that identify one run of a check (for "all": the same values = the same run, the newest file wins)
-const RUN_KEYS = Dict(
-    "check_ctmrg3d_init"          => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "init", "seed"],
-    "check_ctmrg3d_eigensolvers"  => ["part", "chi_env", "chi_peps", "D", "beta", "solver", "warm"],
-    "check_ctmrg3d_west_updates"  => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "west_updates", "case"],
-)
 # the projectors of the init and west_updates checks: each gets its own figure, <name>.pdf for :svd and <name>_obliqueclass.pdf for :oblique with class projectors
 const CHECK_PROJECTORS = ["svd", "obliqueclass", "oblique"]
 projector_tag(tag, proj) = proj == "svd" ? tag : "$(tag)_$proj"
@@ -39,40 +24,48 @@ function read_rows(path)
     return [Dict(zip(header, split(l, ","; limit = length(header)))) for l in lines[2:end] if l != lines[1]]
 end
 num(r, k) = parse(Float64, r[k])
+# The folder of a check and a model; the kind of the check is the second word of its name
+check_task(check) = "checks/$(split(check, '_')[2])/$check"
+check_dir(check, model) = model_data_dir(check_task(check), model)
+check_rows(check, model) = (path = joinpath(check_dir(check, model), "results.csv"); isfile(path) ? read_rows(path) : Dict{SubString{String}, SubString{String}}[])
 
-# The rows of a check (see RUNS) and the newest file used (its name gives the names of the figures); nothing if there is no data
-function data_of(check; model = "tfim_g0")
-    run = RUNS[check]
-    run === nothing && return nothing
-    dir = model_data_dir("checks/$check", model)
-    isdir(dir) || (@warn "$check: no folder $dir (copy it from Hortense first)"; return nothing)
-    files = filter(f -> endswith(f, ".csv"), readdir(dir; join = true))
-    if run == "" || run == "all"
-        isempty(files) && (@warn "$check: no data in $dir"; return nothing)
-        files = sort(files; by = mtime)
-        run == "" && (files = files[end:end])
-    else
-        path = joinpath(dir, endswith(run, ".csv") ? run : run * ".csv")
-        isfile(path) || (@warn "$check: no file $path"; return nothing)
-        files = [path]
+# A logarithmic axis around the positive values v: (limits, ticks), with ticks at 1, 2, 5 × 10^k, or only powers of ten when the axis spans more than three decades
+function log_axis(v; low = 1.5, high = 1.5)
+    v = filter(x -> isfinite(x) && x > 0, v)
+    isempty(v) && return (0.1, 10.0), ([1.0], ["1"])
+    lo, hi = minimum(v) / low, maximum(v) * high
+    decades = floor(Int, log10(lo)):ceil(Int, log10(hi))
+    if log10(hi / lo) <= 3
+        t = [m * 10.0^k for k in decades for m in (1, 2, 5) if lo <= m * 10.0^k <= hi]
+        return (lo, hi), (t, [x >= 1 ? string(round(Int, x)) : rstrip(@sprintf("%.6f", x), '0') for x in t])
     end
-    header = readline(files[end])
-    files = filter(f -> readline(f) == header, files)
-    keycols = RUN_KEYS[check]
-    byrun = Dict{Any, Dict}()          # the same run in a later file replaces the earlier row
-    order = []
-    for f in files, r in read_rows(f)
-        k = Tuple(get(r, c, "") for c in keycols)
-        haskey(byrun, k) || push!(order, k)
-        byrun[k] = r
-    end
-    length(files) > 1 && @info "$check: $(length(order)) runs from $(length(files)) files ($(join(basename.(files), ", ")))"
-    return [byrun[k] for k in order], files[end]
+    ks = filter(k -> lo <= 10.0^k <= hi, decades)
+    ks = ks[1:max(1, ceil(Int, length(ks) / 7)):end]
+    return (lo, hi), (10.0 .^ ks, ["10^{$k}" for k in ks])
 end
-setname(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D_CE"]))"
-pngpath(csv, tag) = replace(csv, r"\.csv$" => "_$tag.png")
 
-# check_ctmrg3d_init: one figure per kind of projectors with all sets and β together. The number of iterations depends on the set and on β, so we divide it by that of the reference start (BP) at the same set and β.
+# The panels in rows × cols with one legend below them. entries: (label, attributes of its line), or with (; marker = true, color) a dot
+function legend_figure(panels, entries, rows, cols; title, size)
+    # we draw the legend ourselves, in pixels: a line of 28, a space and the text
+    widths = [45 + 6.9 * length(label) + 24 for (label, _) in entries]
+    legend = plot(; framestyle = :none, legend = false, ticks = false, xlims = (0, size[1]), ylims = (0, 1))
+    x = (size[1] - sum(widths)) / 2
+    for ((label, kw), width) in zip(entries, widths)
+        haskey(kw, :marker) ? scatter!(legend, [x + 20], [0.5]; color = kw.color, markersize = 4, markerstrokewidth = 0) : plot!(legend, [x, x + 28], [0.5, 0.5]; kw...)
+        annotate!(legend, x + 35, 0.5, text(label, 9, :left))
+        x += width
+    end
+    low = 45 / (size[2] - 45)
+    layout = grid(2, 1; heights = [1 - low, low])
+    layout[1, 1] = grid(rows, cols)
+    fig = plot([plot!(deepcopy(p); legend = false) for p in panels]..., legend; layout, size, plot_title = title, plot_titlefontsize = 13, left_margin = 7mm, bottom_margin = 6mm, top_margin = 3mm)
+    THESIS_PANELS[fig] = panels
+    return fig
+end
+
+setname(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D_CE"]))"
+
+# check_ctmrg_init: one figure per kind of projectors with all sets and β together. The number of iterations depends on the set and on β, so we divide it by that of the reference start (BP) at the same set and β.
 # Left: this ratio for every run, with its geometric mean per start; right: the difference of |m| with that of the reference start, which shows whether the start changes the result.
 # A run that ends at another |m| than the reference (difference above INIT_SAME) gets a plus and a run that did not converge a cross; both are left out of the mean.
 const INIT_STARTS = [("bp", "BP"), ("warm", "warm"), ("ones", "ones"), ("random", "random"), ("nishino_okunishi", "N-O")]   # N-O = Nishino-Okunishi
@@ -128,18 +121,18 @@ function init_figure(rows, proj)
     return panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.45, 0.55]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm, top_margin = 5mm)
 end
 
-function plot_init(rows, csv)
+function plot_init(rows, dir)
     for proj in INIT_PROJECTORS
         any(r -> r["projectors"] == proj, rows) || continue
-        @info "wrote $(save_figure(init_figure(rows, proj), pngpath(csv, projector_tag("init", proj))))"
+        @info "wrote $(save_figure(init_figure(rows, proj), joinpath(dir, projector_tag("init", proj) * ".png")))"
     end
     init_table(rows)
 end
 
-# The table of check_ctmrg3d_init: per (set, β, projectors) the iterations of the BP start, the warm start and :ones, and the mean (min-max) of the seeds of the other starts
+# The table of check_ctmrg_init: per (set, β, projectors) the iterations of the BP start, the warm start and :ones, and the mean (min-max) of the seeds of the other starts
 function init_table(rows)
     stat(v) = isempty(v) ? "-" : length(v) == 1 ? @sprintf("%.0f", v[1]) : @sprintf("%.1f (%.0f-%.0f)", sum(v) / length(v), minimum(v), maximum(v))
-    println("\n===== check_ctmrg3d_init: CTMRG3D iterations per start; * = not all converged, + = another |m| than BP =====")
+    println("\n===== check_ctmrg_init: CTMRG3D iterations per start; * = not all converged, + = another |m| than BP =====")
     println(rpad("set", 12), rpad("β", 7), rpad("projectors", 20), rpad("|m| of BP", 12), rpad("BP", 18), rpad("warm", 18), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
     for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta"))), proj in INIT_PROJECTORS
         sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] == proj]
@@ -152,7 +145,7 @@ function init_table(rows)
     end
 end
 
-# check_ctmrg3d_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures per model:
+# check_ctmrg_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures per model:
 #   eigensolvers_runs   part 2 (whole runs): per (set, β) the time per iteration, the products ρ_F·v per iteration and |m| − m(reference solver) of every solver
 #   eigensolvers_step   part 1 (one step on the same environment): time and number of products per F against F, warm (filled) and cold (open) start
 const EIGEN_SOLVERS = [("subspace", :royalblue, :circle), ("block_lanczos", :seagreen, :diamond), ("dense_block_lanczos", :darkorange, :utriangle), ("dense_eigen", :crimson, :square),
@@ -161,14 +154,14 @@ const EIGEN_REFERENCE = "dense_eigen"      # the solver whose m is the reference
 eigen_set(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D"]))"
 efloat(r, k) = isempty(r[k]) ? NaN : parse(Float64, r[k])
 
-function plot_eigensolvers(rows, csv)
+function plot_eigensolvers(rows, dir)
     rows2 = [r for r in rows if r["part"] == "2"]
     rows1 = [r for r in rows if r["part"] == "1"]
-    isempty(rows2) || eigen_runs_figure(rows2, csv)
-    isempty(rows1) || eigen_step_figure(rows1, csv)
+    isempty(rows2) || eigen_runs_figure(rows2, dir)
+    isempty(rows1) || eigen_step_figure(rows1, dir)
 end
 
-function eigen_runs_figure(rows, csv)
+function eigen_runs_figure(rows, dir)
     cats = sort(unique((eigen_set(r), efloat(r, "beta")) for r in rows); by = c -> (c[1], c[2]))
     xpos = Dict(c => i for (i, c) in enumerate(cats))
     ticks = (1:length(cats), ["$(c[1]) β=$(c[2])" for c in cats])
@@ -205,11 +198,11 @@ function eigen_runs_figure(rows, csv)
     isempty(dmall) || plot!(pm; ylims = (minimum(dmall) / 3, maximum(dmall) * 3))
     fig = plot(pt, pn, pm; layout = (1, 3), size = (2100, 650), left_margin = 16mm, bottom_margin = 22mm,
                plot_title = "CTMRG3DOctant, eigensolvers of ρ_F, whole runs from the same cold start (reference of |Δm|: $ref)")
-    @info "wrote $(save_figure(fig, joinpath(dirname(csv), "eigensolvers_runs.png")))"
+    @info "wrote $(save_figure(fig, joinpath(dir, "eigensolvers_runs.png")))"
 end
 
 # One β: the one with the most values of F
-function eigen_step_figure(rows, csv)
+function eigen_step_figure(rows, dir)
     n_F(β) = length(unique(r["F"] for r in rows if efloat(r, "beta") == β))
     β = argmax(β -> (n_F(β), β), unique(efloat.(rows, "beta")))
     rows = [r for r in rows if efloat(r, "beta") == β]
@@ -230,23 +223,21 @@ function eigen_step_figure(rows, csv)
     end
     fig = panel_figure([pt, pn]; layout = (1, 2), size = (1500, 650), left_margin = 8mm, bottom_margin = 12mm, top_margin = 4mm,
                        plot_title = "CTMRG3DOctant, eigensolvers of ρ_F: one step on the same environment, β = $β (filled = warm start, open = cold)", plot_titlefontsize = 12)
-    @info "wrote $(save_figure(fig, joinpath(dirname(csv), "eigensolvers_step.png")))"
+    @info "wrote $(save_figure(fig, joinpath(dir, "eigensolvers_step.png")))"
 end
 
-# check_ctmrg3d_exponent, the scan of the exponent P of the :svd projectors U·S^P. Per model the order parameter against β for every P, with BP and a reference, and its error.
+# check_ctmrg_exponent, the scan of the exponent P of the :svd projectors U·S^P. Per model the order parameter against β for every P, with BP and a reference, and its error.
 # The last figure compares the models, for :svd and :oblique. Left: the P at which the order parameter equals the reference, per β, with the single best P of every scan (the smallest rms error
 # over all its β, also those below βc). Right: the error with that single P, with the common best P of all models for these projectors, and with P = 1/2.
 # projectors = "svd" or "oblique"; for a P that also has results with class projectors we take only those
 function read_exponent(model, projectors = "svd")
-    dir = model_data_dir("checks/check_ctmrg3d_exponent", model)
-    plain, class = (isfile(joinpath(dir, f)) ? exponent_rows(joinpath(dir, f), c) : [] for (f, c) in ((projectors == "svd" ? "results.csv" : "results_$projectors.csv", false), ("results_$(projectors)_class.csv", true)))
+    all_rows = [(; class = endswith(r["projectors"], "_class"), projectors = replace(r["projectors"], "_class" => ""), run = r["run"], pepo = r["pepo"], D_CE = parse(Int, r["D_CE"]),
+                 chi_env = parse(Int, r["chi_env"]), chi_peps = parse(Int, r["chi_peps"]), beta = num(r, "beta"), P = r["P"], obs1 = efloat(r, "obs1"), obs2 = efloat(r, "obs2"), eps_last = efloat(r, "eps_last"))
+                for r in check_rows("check_ctmrg_exponent", model)]
+    rows = filter(r -> r.projectors == projectors, all_rows)
     key(r) = (r.pepo, r.D_CE, r.P)
-    return vcat(filter(r -> r.P == "BP" || !(key(r) in key.(class)), plain), class)
-end
-function exponent_rows(path, class)
-    rows = read_rows(path)
-    return [(; class, run = r["run"], pepo = r["pepo"], D_CE = parse(Int, r["D_CE"]), chi_env = parse(Int, r["chi_env"]), chi_peps = parse(Int, r["chi_peps"]), beta = num(r, "beta"), P = r["P"],
-             obs1 = efloat(r, "obs1"), obs2 = efloat(r, "obs2"), eps_last = efloat(r, "eps_last")) for r in rows]
+    with_class = key.(filter(r -> r.class, rows))
+    return filter(r -> r.class || r.P == "BP" || !(key(r) in with_class), rows)
 end
 
 # linear interpolation of y(x) at x0 (x increasing); nothing outside the range
@@ -330,7 +321,7 @@ function exponent_figure(model, D, pepo, rows; projectors = "svd")
     plot!(p1; ylims = lims([o for β in βs if β <= β_max for (_, o) in points[β]]))
     plot!(p2; ylims = lims(filter(isfinite, [o - ref(β) for β in βs for (_, o) in points[β]])))
     fig = panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.56, 0.44]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, joinpath(model_data_dir("checks/check_ctmrg3d_exponent", model), "exponent_$(projectors == "svd" ? "" : projectors * "_")D$(D)_$pepo.png")))"
+    @info "wrote $(save_figure(fig, joinpath(check_dir("check_ctmrg_exponent", model), "exponent_$(projectors == "svd" ? "" : projectors * "_")D$(D)_$pepo.png")))"
     table = map(βs) do β
         pts = sort(points[β])
         (; β, t = β / m.beta_c, pts, ref = ref(β), bp = get(bp, β, NaN), P = β > m.beta_c && isfinite(ref(β)) ? best_P(first.(pts), last.(pts), ref(β)) : nothing)
@@ -339,9 +330,8 @@ function exponent_figure(model, D, pepo, rows; projectors = "svd")
 end
 
 function plot_exponent()
-    models = models_with_results("checks/check_ctmrg3d_exponent")
-    isempty(models) && return @warn "check_ctmrg3d_exponent: no data (copy it from Hortense first)"
-    out = joinpath(DATA_DIR, "checks", "check_ctmrg3d_exponent")
+    models = models_with_results(check_task("check_ctmrg_exponent"))
+    isempty(models) && return @warn "check_ctmrg_exponent: no data (copy it from Hortense first)"
     scans = Any[]
     for model in models, projectors in ("svd", "oblique")
         rows = read_exponent(model, projectors)
@@ -383,30 +373,25 @@ function plot_exponent()
         p
     end
     fig = panel_figure([p1; panels]; layout = (1, 1 + length(panels)), size = (720 * (1 + length(panels)), 480), left_margin = 8mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, joinpath(out, "exponent_best_P.png")))"
+    @info "wrote $(save_figure(fig, joinpath(DATA_DIR, "checks", "ctmrg", "check_ctmrg_exponent", "exponent_best_P.png")))"
     # the numbers; the P of g = 0 with the same projectors is a prediction for the other models
-    open(joinpath(out, "exponent_best_P.csv"), "w") do io
-        println(io, "model,projectors,n_beta,P,rms_P,common_P,rms_common_P,P_of_g0,rms_P_of_g0,rms_P0.5")
-        for (i, s) in enumerate(scans)
-            k = findfirst(r -> r.exact && r.projectors == s.projectors, scans)
-            P0 = k === nothing ? NaN : single[k]
-            rms(P) = isnan(P) ? NaN : round(rms_error(s, P)[1]; sigdigits = 4)
-            println(io, join((replace(s.model, ", " => " "), s.projectors, rms_error(s, single[i])[2], single[i], rms(single[i]), common[s.projectors], rms(common[s.projectors]), P0, rms(P0), rms(0.5)), ","))
-            println("$(s.model): rms error over $(rms_error(s, single[i])[2]) β with its best P = $(single[i]) $(rms(single[i])), common P = $(common[s.projectors]) $(rms(common[s.projectors])), ",
-                    "P of g = 0 = $P0 $(rms(P0)), P = 1/2 $(rms(0.5))")
-        end
+    for (i, s) in enumerate(scans)
+        k = findfirst(r -> r.exact && r.projectors == s.projectors, scans)
+        P0 = k === nothing ? NaN : single[k]
+        rms(P) = isnan(P) ? NaN : round(rms_error(s, P)[1]; sigdigits = 4)
+        println("$(s.model): rms error over $(rms_error(s, single[i])[2]) β with its best P = $(single[i]) $(rms(single[i])), common P = $(common[s.projectors]) $(rms(common[s.projectors])), ",
+                "P of g = 0 = $P0 $(rms(P0)), P = 1/2 $(rms(0.5))")
     end
 end
 
-# check_ctmrg3d_west_updates: one row of three panels per (set, projectors): |m|, the CTMRG3D time and the number of West updates (partial_ctmrgstep calls)
+# check_ctmrg_west_updates: one row of three panels per (set, projectors): |m|, the CTMRG3D time and the number of West updates (partial_ctmrgstep calls)
 # against β, one line per west_updates; one figure per kind of projectors (xcross = not converged: stopped by the iteration cap, the stagnation stop or the time limit)
-function plot_west_updates(rows, csv)
-    haskey(rows[1], "case") && return plot_west_updates_old(rows, csv)
+function plot_west_updates(rows, dir)
     for proj in CHECK_PROJECTORS
-        any(r -> r["projectors"] == proj, rows) && west_updates_figure(rows, csv, proj)
+        any(r -> r["projectors"] == proj, rows) && west_updates_figure(rows, dir, proj)
     end
 end
-function west_updates_figure(rows, csv, proj)
+function west_updates_figure(rows, dir, proj)
     panels = []
     for s in unique(setname.(rows))
         sel = [r for r in rows if setname(r) == s && r["projectors"] == proj]
@@ -428,46 +413,35 @@ function west_updates_figure(rows, csv, proj)
         push!(panels, p1, p2, p3)
     end
     fig = plot(panels...; layout = (length(panels) ÷ 3, 3), size = (1600, 400 * length(panels) ÷ 3), left_margin = 6mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, pngpath(csv, projector_tag("west_updates", proj))))"
+    @info "wrote $(save_figure(fig, joinpath(dir, projector_tag("west_updates", proj) * ".png")))"
 end
 
-# The CSV of the old version of the check (column case, own PEPOs with D = 4 and 5)
-function plot_west_updates_old(rows, csv)
-    p1 = plot(; title = "|m|", xlabel = "β", legend = :topleft); p2 = plot(; title = "CTMRG time (s)", xlabel = "β", legend = false)
-    p3 = plot(; title = "partial_ctmrgstep calls", xlabel = "β", legend = false)
-    for c in unique(getindex.(rows, "case"))
-        rr = sort([r for r in rows if r["case"] == c]; by = r -> num(r, "beta"))
-        plot!(p1, num.(rr, "beta"), abs.(num.(rr, "m")); marker = :circle, label = c)
-        plot!(p2, num.(rr, "beta"), num.(rr, "t_ctm_s"); marker = :circle)
-        plot!(p3, num.(rr, "beta"), num.(rr, "partial_steps"); marker = :circle)
-    end
-    fig = plot(p1, p2, p3; layout = (1, 3), size = (1500, 420), left_margin = 6mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, pngpath(csv, "plots")))"
-end
-
-# check_vbpeps_versions: per model and (χenv, χpeps) a figure of the versions (versions_*), of the starts (starts_*) and of the extra term of the gradient (term_*).
+# The three checks of check_vbpeps_versions.jl: check_vbpeps_versions (versions_*), check_vbpeps_starts (starts_*) and check_vbpeps_diff_env (diff_env, the extra term of the gradient).
+# The runs of ours are in the folder of the versions; the other two take them from there, if they do not have their own.
 # A run is correct if its f is within VERSION_TOL of the reference: the lowest f that at least two runs reach and that new environments confirm.
-# versions and starts: the order parameter of every run, the fraction of correct runs, the core hours per correct run (all runs of a variant, divided by the number of correct ones) and
-# |f - reference| during the optimization at VERSION_TRACE_BETA; the versions also the time per cost-function call and the time of the compilation.
-const VERSION_NAMES = [("sander", "Sander (PEPSKit)", :gray40), ("lander", "Lander (BetterPEPSKit)", :darkorange), ("lander_bp", "Lander, BP start", :royalblue), ("ours", "ours", :darkgreen)]
-const START_NAMES = [("ours", "BP", :darkgreen), ("start_nishino", "Nishino-Okunishi", :royalblue), ("start_ones", "ones", :purple), ("start_k0", "random", :darkorange),
-                     ("start_k1", "random, 1 step", :firebrick), ("start_k20", "random, 20 steps", :gray40)]
-const TERM_NAMES = [("ours", "without the extra term", :darkgreen), ("ours_term", "with the extra term", :darkorange)]
+# versions and starts, one figure per (χenv, χpeps): the order parameter of every run, the number of correct runs, the core hours per correct run (all runs of a variant, divided by the number of correct ones)
+# and |f - reference| during the optimization at VERSION_TRACE_BETA; the versions also the time per cost-function call and the time of the compilation.
+const VERSION_NAMES = [("sander", "Sander (PEPSKit)", :gray45), ("lander", "Lander (BetterPEPSKit)", :darkorange), ("lander_bp", "Lander, BP start", :royalblue), ("ours", "ours", :seagreen)]
+const START_NAMES = [("ours", "BP", :seagreen), ("start_nishino", "Nishino-Okunishi", :royalblue), ("start_ones", "ones", :purple), ("start_k0", "random", :darkorange),
+                     ("start_k1", "random, 1 step", :firebrick), ("start_k20", "random, 20 steps", :gray45)]
+const TERM_NAMES = [("ours", "without the extra term", :seagreen), ("ours_term", "with the extra term", :darkorange)]
 const VERSION_TOL = 1.0e-5
 const VERSION_TRACE_BETA = Dict("tfim_g0" => 0.2225, "bh_b" => 0.515)
 
-# the rows of a file of this check as named tuples, only those of the newest run of every version, set and β
-function version_rows(dir, name)
-    path = joinpath(dir, name)
-    isfile(path) || return NamedTuple[]
+# the rows of a file of these checks as named tuples, with those of ours. A set with a single β was only a test, so we leave it out
+function version_rows(check, model, file = "results.csv")
     number(r, k) = something(tryparse(Float64, get(r, k, "")), NaN)
-    rows = [(; run = String(r["run"]), version = String(r["version"]), set = (Int(number(r, "chi_env")), Int(number(r, "chi_peps"))), (Symbol(k) => k in ("converged", "timed_out") ? Float64(r[k] == "true") : number(r, k) for k in keys(r) if !(k in ("run", "version", "check")))...)
-            for r in read_rows(path)]
-    key(r) = (r.version, r.set, get(r, :beta, NaN))
-    newest = Dict{Any, String}()
-    foreach(r -> newest[key(r)] = max(get(newest, key(r), ""), r.run), rows)
-    return filter(r -> r.run == newest[key(r)], rows)
+    function rows_of(c)
+        path = joinpath(check_dir(c, model), file)
+        isfile(path) || return NamedTuple[]
+        return [(; version = String(r["version"]), set = (Int(number(r, "chi_env")), Int(number(r, "chi_peps"))), (Symbol(k) => k in ("converged", "timed_out") ? Float64(r[k] == "true") : number(r, k) for k in keys(r) if !(k in ("run", "version", "check")))...)
+                for r in read_rows(path)]
+    end
+    rows = rows_of(check)
+    any(r -> r.version == "ours", rows) || append!(rows, filter(r -> r.version == "ours", rows_of("check_vbpeps_versions")))
+    return rows
 end
+several_betas(rows) = filter(s -> length(unique(r.beta for r in rows if r.set == s)) > 1, unique(r.set for r in rows))
 
 # the lowest verified f that at least two runs share (classical Ising model: only within the bounds of check_f); NaN if there is none
 function version_reference(m, rows)
@@ -477,26 +451,21 @@ function version_reference(m, rows)
     return i === nothing ? NaN : fs[i]
 end
 
-function plot_vbpeps_versions(model)
-    plot_vbpeps_variants(model, VERSION_NAMES, "versions", "versions of the vbPEPS"; timing = true)
-    plot_vbpeps_variants(model, START_NAMES, "starts", "starts of the vbPEPS")
-    plot_vbpeps_term(model)
-end
-
 minutes_or_hours(s) = s < 60 ? @sprintf("%.0f s", s) : s < 3600 ? @sprintf("%.0f min", s / 60) : @sprintf("%.1f h", s / 3600)
+median_of(v) = sort(v)[(end + 1) ÷ 2]
 
 # names: (variant, label, colour); tag: of the file; timing: also the panels of the time per call and of the compilation
-function plot_vbpeps_variants(model, names, tag, title; timing = false)
+function plot_vbpeps_variants(check, model, names, tag, title; timing = false)
     m, trace_β = model_settings(model), VERSION_TRACE_BETA[model]
-    dir = model_data_dir("checks/check_vbpeps_versions", model)
-    rows, warmup, traces = (version_rows(dir, f) for f in ("results.csv", "results_warmup.csv", "results_traces.csv"))
+    rows, traces = version_rows(check, model), version_rows(check, model, "results_traces.csv")
     # only the sets with at least two of these variants
     number(s) = count(v -> any(r -> r.version == v[1] && r.set == s, rows), names)
-    sets = sort(filter(s -> number(s) >= 2, unique(r.set for r in rows)); by = s -> s[1] * s[2]^2)
-    isempty(sets) && return @warn "check_vbpeps_versions: no $tag to compare for $model"
+    sets = sort(filter(s -> number(s) >= 2, several_betas(rows)); by = s -> s[1] * s[2]^2)
+    isempty(sets) && return @warn "$check: nothing to compare for $model"
     versions = [v for v in names if any(r -> r.version == v[1] && r.set in sets, rows)]
     ref_line = model_reference(m)
-    xticks, xlims = (eachindex(versions), [replace(v[2], " (" => "\n(", ", " => "\n", "-O" => "-\nO") for v in versions]), (0.5, length(versions) + 0.5)
+    short = [replace(v[2], " (" => "\n(", ", " => "\n", "-O" => "-\nO") for v in versions]
+    bars = (; xticks = (eachindex(versions), short), xlims = (0.5, length(versions) + 0.5), legend = false)
     hours(rr) = sum(r.time_s * r.cores for r in rr; init = 0.0) / 3600
     for set in sets
         here = filter(r -> r.set == set, rows)
@@ -507,133 +476,147 @@ function plot_vbpeps_variants(model, names, tag, title; timing = false)
         # a lower f than every run of ours: then our runs are not the best ones, or the reference itself is wrong
         for β in βs
             best = minimum((r.f for r in here if r.beta == β && r.version == "ours" && isfinite(r.f)); init = Inf)
-            isfinite(best) && ref[β] < best - VERSION_TOL && @warn "check_vbpeps_versions $set β = $β: the reference $(ref[β]) is below the lowest f of ours, $best"
+            isfinite(best) && ref[β] < best - VERSION_TOL && @warn "$check $set β = $β: the reference $(ref[β]) is below the lowest f of ours, $best"
         end
         missing_ref = [β for β in βs if isnan(ref[β])]
-        isempty(missing_ref) || @warn "check_vbpeps_versions $set: no reference at β = $(join(missing_ref, ", ")), so these β do not count"
+        isempty(missing_ref) || @warn "$check $set: no reference at β = $(join(missing_ref, ", ")), so these β do not count"
 
-        p_m = plot(; title = "every run", xlabel = "β", ylabel = order_label(m), legend = :topleft, legendfontsize = 7, ylims = (-0.03, 1.03))
+        # the order parameter of every run, the variants next to each other at every β
+        p_m = plot(; title = "every run (cross: wrong f)", xlabel = "β", ylabel = order_label(m), ylims = (-0.03, 1.03))
         ref_line === nothing || plot!(p_m, reference_line(m, ref_line, minimum(βs), maximum(βs))...; color = :black, label = ref_line.label)
-        p_c = plot(; title = "correct runs", xlabel = "β", ylabel = "fraction", legend = false, ylims = (-0.05, 1.05))
-        p_h = plot(; title = "cost", ylabel = "core hours per correct run", yscale = :log10, legend = false, xticks, xlims)
-        p_f = plot(; title = "β = $trace_β", xlabel = "time (s)", ylabel = "|f − reference|", xscale = :log10, yscale = :log10, legend = false)
-        p_t = plot(; title = "time per call", ylabel = "s", yscale = :log10, xticks, xlims, legend = :topright, legendfontsize = 7)
-        p_w = plot(; title = "compilation", ylabel = "s", yscale = :log10, xticks, xlims, legend = false)
-        println("\n===== check_vbpeps_versions: $tag, $model $set =====")
+        for (k, (v, label, color)) in enumerate(versions), (ok, marker) in ((true, (; markershape = :circle, markersize = 3, markerstrokewidth = 0)), (false, (; markershape = :xcross, markersize = 2.5, markerstrokewidth = 1)))
+            rr = filter(r -> r.version == v && isfinite(r.m) && correct(r) == ok, here)
+            shift = (k - (length(versions) + 1) / 2) * 0.006 * (maximum(βs) - minimum(βs))
+            scatter!(p_m, [r.beta + shift for r in rr], [min(abs(r.m), 1.0) for r in rr]; color, marker..., label = ok ? label : "")
+        end
+
+        # the number of correct runs as a table: a row per variant, a column per β
+        runs(v, β) = filter(r -> r.version == v && r.beta == β, judged)
+        fraction = [(rr = runs(v[1], β); isempty(rr) ? NaN : count(correct, rr) / length(rr)) for v in versions, β in βs]
+        p_c = heatmap(eachindex(βs), eachindex(versions), fraction; title = "correct runs", xlabel = "β", xticks = (eachindex(βs), string.(βs)), yticks = (eachindex(versions), short), yflip = true,
+                      color = cgrad([:indianred1, :khaki1, :palegreen3]), clims = (0, 1), colorbar = false, legend = false, grid = false, tickfontsize = 7, xrotation = 45)
+        for (i, v) in enumerate(versions), (j, β) in enumerate(βs)
+            rr = runs(v[1], β)
+            isempty(rr) || annotate!(p_c, j, i, text("$(count(correct, rr))/$(length(rr))", 8))
+        end
+
+        # the core hours per correct run
+        println("\n===== $check: $model $set =====")
         println(rpad("variant", 26), rpad("correct", 12), rpad("spread of |m|", 16), rpad("core h", 10), rpad("per correct run", 18), "compilation")
-        costs = Float64[]
-        for (k, (v, label, color)) in enumerate(versions)
-            mine = filter(r -> r.version == v, here)
-            # the versions next to each other at every β
-            shift = (k - (length(versions) + 1) / 2) * 0.012 * (maximum(βs) - minimum(βs))
-            shown = filter(r -> isfinite(r.m), mine)
-            for (ok, markershape) in ((true, :circle), (false, :xcross))
-                rr = filter(r -> correct(r) == ok, shown)
-                scatter!(p_m, [r.beta + shift for r in rr], [min(abs(r.m), 1.0) for r in rr]; color, markershape, markersize = 4, markerstrokewidth = 0.5, label = ok ? label : "")
-            end
+        compile = [maximum((r.compile_s for r in rows if r.version == v[1] && isfinite(r.compile_s)); init = 0.0) for v in versions]
+        costs = map(enumerate(versions)) do (k, (v, label, _))
             jv = filter(r -> r.version == v, judged)
-            isempty(jv) && continue
-            jβ = sort(unique(r.beta for r in jv))
-            frac(β) = (rr = filter(r -> r.beta == β, jv); count(correct, rr) / length(rr))
-            plot!(p_c, jβ, frac.(jβ); color, marker = :circle, markersize = 4)
             n = count(correct, jv)
-            n > 0 && push!(costs, hours(jv) / n)
-            n > 0 && bar!(p_h, [k], [hours(jv) / n]; color, bar_width = 0.6, fillto = 1.0e-4)
-            n > 0 || annotate!(p_h, k, 0.5 * maximum(costs; init = 1.0e-2), text("none\ncorrect", 7))
-            for s in unique(r.seed for r in traces if r.version == v && r.set == set && r.beta == trace_β)
-                tr = filter(r -> r.version == v && r.set == set && r.beta == trace_β && r.seed == s && r.time_s > 0 && isfinite(r.f), traces)
-                isfinite(get(ref, trace_β, NaN)) && plot!(p_f, [r.time_s for r in tr], [max(abs(r.f - ref[trace_β]), 1.0e-9) for r in tr]; color, alpha = 0.7)
-            end
-            w = [r.first_s - r.second_s for r in warmup if r.version == v]
-            if !isempty(w)
-                bar!(p_w, [k], [maximum(w)]; color, bar_width = 0.6, fillto = 1.0)
-                annotate!(p_w, k, 1.3 * maximum(w), text(minutes_or_hours(maximum(w)), 8, :bottom))
-            end
-            spread = [maximum(ms) - minimum(ms) for β in jβ for ms in ([abs(r.m) for r in jv if r.beta == β && isfinite(r.m)],) if length(ms) > 1]
+            spread = [maximum(ms) - minimum(ms) for β in βs for ms in ([abs(r.m) for r in jv if r.beta == β && isfinite(r.m)],) if length(ms) > 1]
             println(rpad(label, 26), rpad("$n of $(length(jv))", 12), rpad(isempty(spread) ? "-" : @sprintf("%.1e", maximum(spread)), 16), rpad(@sprintf("%.2f", hours(jv)), 10),
-                    rpad(n == 0 ? "-" : @sprintf("%.3f", hours(jv) / n), 18), isempty(w) ? "-" : minutes_or_hours(maximum(w)))
+                    rpad(n == 0 ? "-" : @sprintf("%.3f", hours(jv) / n), 18), compile[k] > 0 ? minutes_or_hours(compile[k]) : "-")
+            n == 0 ? NaN : hours(jv) / n
         end
-        isempty(costs) || plot!(p_h; ylims = (minimum(costs) / 5, 2 * maximum(costs)))
-        hline!(p_f, [VERSION_TOL]; color = :black, linestyle = :dot)
-        isempty(warmup) || plot!(p_w; ylims = (1.0, 4 * maximum(max(r.first_s - r.second_s, 2.0) for r in warmup)))
-        scatter!(p_m, [NaN], [NaN]; color = :black, markershape = :xcross, markersize = 4, label = "wrong f")
-        # the time per call of all sets: a marker per set
-        for (a, s) in enumerate(sets)
-            percall(v) = [r.time_s / r.calls for r in rows if r.set == s && r.version == v && r.calls > 1]
-            ks = [k for k in eachindex(versions) if !isempty(percall(versions[k][1]))]
-            plot!(p_t, ks, [sort(percall(versions[k][1]))[(end + 1) ÷ 2] for k in ks]; color = :gray60, marker = [:circle, :diamond, :rect, :utriangle][mod1(a, 4)], markersize = 6,
-                  markercolor = [versions[k][3] for k in ks], label = "$s")
+        ylims, yticks = log_axis(costs; low = 3, high = 2)
+        p_h = plot(; title = "core hours per correct run", yscale = :log10, ylims, yticks, bars...)
+        for (k, v) in enumerate(versions)
+            isnan(costs[k]) || bar!(p_h, [k], [costs[k]]; color = v[3], linewidth = 0, bar_width = 0.6, fillto = ylims[1])
+            annotate!(p_h, k, isnan(costs[k]) ? 1.6 * ylims[1] : 1.05 * costs[k], text(isnan(costs[k]) ? "none correct" : string(round(costs[k]; sigdigits = 2)), 8, :bottom))
         end
-        panels = timing ? [p_m, p_c, p_h, p_f, p_t, p_w] : [p_m, p_c, p_h, p_f]
-        fig = plot(panels...; layout = (2, length(panels) ÷ 2), size = (500 * (length(panels) ÷ 2), 850), left_margin = 7mm, bottom_margin = 8mm, plot_title = "$title, $model, (χenv, χpeps) = $set")
-        @info "wrote $(save_figure(fig, joinpath(dir, "$(tag)_$(set[1])_$(set[2]).png")))"
+
+        # f against the time, of every seed
+        error_of(r) = max(abs(r.f - ref[trace_β]), 1.0e-9)
+        tr = haskey(ref, trace_β) && isfinite(ref[trace_β]) ? filter(r -> r.set == set && r.beta == trace_β && r.time_s > 0 && isfinite(r.f) && r.version in first.(versions), traces) : []
+        xlims, xticks = log_axis([r.time_s for r in tr]; low = 1.1, high = 1.1)
+        ylims, yticks = log_axis([error_of(r) for r in tr])
+        p_f = plot(; title = "|f − reference| at β = $trace_β", xlabel = "time (s)", xscale = :log10, yscale = :log10, xlims, xticks, ylims, yticks)
+        for (v, _, color) in versions, s in unique(r.seed for r in tr if r.version == v)
+            c = filter(r -> r.version == v && r.seed == s, tr)
+            plot!(p_f, [r.time_s for r in c], error_of.(c); color, linewidth = 1, alpha = 0.6, label = "")
+        end
+        isempty(tr) || hline!(p_f, [VERSION_TOL]; color = :black, linestyle = :dot, label = "")
+
+        panels = [p_m, p_c, p_h, p_f]
+        if timing
+            # the time per call of all sets
+            percall(v, s) = [r.time_s / r.calls for r in rows if r.set == s && r.version == v && r.calls > 1]
+            ylims, yticks = log_axis([median_of(t) for v in versions for s in sets for t in (percall(v[1], s),) if !isempty(t)])
+            p_t = plot(; title = "time per call (s), median", xlabel = "(χenv, χpeps)", yscale = :log10, ylims, yticks, xticks = (eachindex(sets), ["($(s[1]),$(s[2]))" for s in sets]), xlims = (0.7, length(sets) + 0.3))
+            for (v, label, color) in versions
+                ks = [k for k in eachindex(sets) if !isempty(percall(v, sets[k]))]
+                plot!(p_t, ks, [median_of(percall(v, sets[k])) for k in ks]; color, marker = :circle, markersize = 4, markercolor = color, markerstrokewidth = 0, label)
+            end
+            p_w = plot(; title = "time of the compilation (min)", ylims = (0, 1.25 * maximum(compile) / 60 + 0.1), bars...)
+            for (k, v) in enumerate(versions)
+                bar!(p_w, [k], [compile[k] / 60]; color = v[3], linewidth = 0, bar_width = 0.6)
+                annotate!(p_w, k, compile[k] / 60, text(@sprintf("%.1f", compile[k] / 60), 8, :bottom))
+            end
+            push!(panels, p_t, p_w)
+        end
+        entries = [[(label, (; color, linewidth = 4)) for (_, label, color) in versions]; ref_line === nothing ? [] : [(ref_line.label, (; color = :black, linewidth = 1))]]
+        cols = length(panels) ÷ 2
+        fig = legend_figure(panels, entries, 2, cols; title = "$title, $model, (χenv, χpeps) = $set", size = (480 * cols, 840))
+        @info "wrote $(save_figure(fig, joinpath(mkpath(check_dir(check, model)), "$(tag)_$(set[1])_$(set[2]).png")))"
     end
 end
 
-# The extra term of the gradient, one row per (χenv, χpeps): the order parameter with and without it, the differences of f and of the order parameter between the two runs with the same seed,
-# and the median time of a run. Crosses: one of the two runs did not converge.
-function plot_vbpeps_term(model)
-    m, dir = model_settings(model), model_data_dir("checks/check_vbpeps_versions", model)
-    rows, warmup = (version_rows(dir, f) for f in ("results.csv", "results_warmup.csv"))
+# The extra term of the gradient, one row per (χenv, χpeps): the order parameter with and without it, the differences of f and of the order parameter between the two runs with the same seed
+# (open: one of the two runs did not converge), and the median time of a run
+function plot_vbpeps_diff_env(check, model)
+    m, rows = model_settings(model), version_rows(check, model)
     (without, with) = first.(TERM_NAMES)
-    sets = sort(unique(r.set for r in rows if r.version == with); by = s -> s[1] * s[2]^2)
-    isempty(sets) && return @warn "check_vbpeps_versions: no runs with the extra term for $model"
+    sets = sort(several_betas(filter(r -> r.version == with, rows)); by = s -> s[1] * s[2]^2)
+    isempty(sets) && return @warn "$check: no runs with the extra term for $model"
     ref_line, floor_d, panels = model_reference(m), 1.0e-16, []
+    differences = [("|Δf|", :royalblue, (a, b) -> abs(a.f - b.f)), ("|Δ$(order_label(m))|", :firebrick, (a, b) -> abs(abs(a.m) - abs(b.m)))]
     for set in sets
         runs = Dict((r.version, r.beta, r.seed) => r for r in rows if r.set == set && r.version in (without, with) && isfinite(r.f))
         pairs = [(runs[(without, β, seed)], r) for ((v, β, seed), r) in runs if v == with && haskey(runs, (without, β, seed))]
         isempty(pairs) && continue
         βs = sort(unique(r.beta for (r, _) in pairs))
-        p1 = plot(; title = "$set", xlabel = "β", ylabel = order_label(m), legend = :topleft)
+        p1 = plot(; title = "($(set[1]),$(set[2])): order parameter", xlabel = "β", ylabel = order_label(m))
         ref_line === nothing || plot!(p1, reference_line(m, ref_line, minimum(βs), maximum(βs))...; color = :black, label = ref_line.label)
-        p2 = plot(; title = "difference with and without", xlabel = "β", yscale = :log10, legend = :topright, legendfontsize = 7)
-        p3 = plot(; title = "time of a run", xlabel = "β", ylabel = "s", yscale = :log10, legend = :topleft, legendfontsize = 7)
-        for (k, (v, label, color)) in enumerate(TERM_NAMES)
-            mine = getindex.(pairs, k)
-            scatter!(p1, [r.beta for r in mine], [min(abs(r.m), 1.0) for r in mine]; color, markershape = k == 1 ? :circle : :xcross, markersize = k == 1 ? 6 : 4, label)
-            w = [r.first_s - r.second_s for r in warmup if r.version == v && r.set == set]
-            med(β) = (t = sort([r.time_s for r in mine if r.beta == β]); t[(end + 1) ÷ 2])
-            plot!(p3, βs, med.(βs); color, marker = :circle, label = label * (isempty(w) ? "" : ", compilation $(minutes_or_hours(maximum(w)))"))
+        # with: an open circle, and in it without: a small dot
+        for (k, marker) in ((2, (; markersize = 5, markercolor = :white, markerstrokewidth = 1.5)), (1, (; markersize = 2.5, markerstrokewidth = 0)))
+            _, label, color = TERM_NAMES[k]
+            scatter!(p1, [x[k].beta for x in pairs], [min(abs(x[k].m), 1.0) for x in pairs]; color, marker..., markerstrokecolor = color, label)
         end
-        for (label, color, d) in (("|Δf|", :black, (a, b) -> abs(a.f - b.f)), ("|Δ order parameter|", :firebrick, (a, b) -> abs(abs(a.m) - abs(b.m)))), (ok, markershape) in ((true, :circle), (false, :xcross))
-            pp = filter(p -> (p[1].converged == 1 && p[2].converged == 1) == ok, pairs)
-            scatter!(p2, [a.beta for (a, _) in pp], [max(d(a, b), floor_d) for (a, b) in pp]; color, markershape, markersize = 4, markerstrokewidth = 0.3, label = ok ? label : "")
+        ylims, yticks = log_axis([max(d(a, b), floor_d) for (_, _, d) in differences for (a, b) in pairs]; low = 3, high = 3)
+        p2 = plot(; title = "difference between with and without", xlabel = "β", yscale = :log10, ylims, yticks)
+        for (label, color, d) in differences, ok in (true, false)
+            pp = filter(x -> (x[1].converged == 1 && x[2].converged == 1) == ok, pairs)
+            scatter!(p2, [a.beta for (a, _) in pp], [max(d(a, b), floor_d) for (a, b) in pp]; color = ok ? color : :white, markersize = 3, markerstrokecolor = color, markerstrokewidth = ok ? 0 : 1, label = ok ? label : "")
         end
+        med(k, β) = median_of([x[k].time_s for x in pairs if x[k].beta == β])
+        ylims, yticks = log_axis([med(k, β) for k in 1:2 for β in βs])
+        p3 = plot(; title = "median time of a run (s)", xlabel = "β", yscale = :log10, ylims, yticks)
+        foreach(k -> plot!(p3, βs, med.(k, βs); color = TERM_NAMES[k][3], marker = :circle, markersize = 3, markercolor = TERM_NAMES[k][3], markerstrokewidth = 0, label = TERM_NAMES[k][2]), 1:2)
         push!(panels, p1, p2, p3)
-        slower = sort([b.time_s / a.time_s for (a, b) in pairs])
+        slower = [b.time_s / a.time_s for (a, b) in pairs]
         println("extra term, $model $set: $(length(pairs)) pairs, largest |Δf| $(@sprintf("%.1e", maximum(abs(a.f - b.f) for (a, b) in pairs))), ",
-                "largest |Δ order parameter| $(@sprintf("%.1e", maximum(abs(abs(a.m) - abs(b.m)) for (a, b) in pairs))), median time with / without $(@sprintf("%.2f", slower[(end + 1) ÷ 2]))")
+                "largest |Δ order parameter| $(@sprintf("%.1e", maximum(abs(abs(a.m) - abs(b.m)) for (a, b) in pairs))), median time with / without $(@sprintf("%.2f", median_of(slower)))")
     end
-    isempty(panels) && return @warn "check_vbpeps_versions: no pairs with and without the extra term for $model"
-    fig = plot(panels...; layout = (length(panels) ÷ 3, 3), size = (1500, 420 * (length(panels) ÷ 3)), left_margin = 7mm, bottom_margin = 8mm, plot_title = "the extra term of the gradient, $model")
-    @info "wrote $(save_figure(fig, joinpath(dir, "term.png")))"
+    isempty(panels) && return @warn "$check: no pairs with and without the extra term for $model"
+    compile(v) = maximum((r.compile_s for r in rows if r.version == v && isfinite(r.compile_s)); init = 0.0)
+    entries = [[("$label (compilation $(minutes_or_hours(compile(v))))", (; color, linewidth = 4)) for (v, label, color) in TERM_NAMES]; [(label, (; color, marker = true)) for (label, color, _) in differences];
+               ref_line === nothing ? [] : [(ref_line.label, (; color = :black, linewidth = 1))]]
+    fig = legend_figure(panels, entries, length(panels) ÷ 3, 3; title = "the extra term of the gradient, $model", size = (1440, 380 * (length(panels) ÷ 3) + 60))
+    @info "wrote $(save_figure(fig, joinpath(check_dir(check, model), "diff_env.png")))"
 end
 
+# ----------------------------------------------------------------------------------------------------------------------
 selected(check) = isempty(CHECKS) || check in CHECKS
-# the models with data of a check
-check_models(check) = (dir = joinpath(DATA_DIR, "checks", check); isdir(dir) ? filter(m -> haskey(MODELS, m), readdir(dir)) : String[])
-for (check, f, models) in (("check_ctmrg3d_init", plot_init, check_models("check_ctmrg3d_init")), ("check_ctmrg3d_eigensolvers", plot_eigensolvers, check_models("check_ctmrg3d_eigensolvers")), ("check_ctmrg3d_west_updates", plot_west_updates, ["tfim_g0"])), model in models
-    selected(check) || continue
-    d = data_of(check; model)
-    d === nothing && continue
+# a check whose figure fails does not stop the others
+function try_plot(f, name)
     try
-        f(d...)
+        f()
     catch err
-        @error "$check: the plot failed (we continue with the next check)" exception = (err, catch_backtrace())
+        @error "$name: the plot failed (we continue with the next one)" exception = (err, catch_backtrace())
     end
+    return nothing
 end
-for (check, f) in (("check_vbpeps_versions", plot_vbpeps_versions),), model in models_with_results("checks/$check")
-    selected(check) || continue
-    try
-        f(model)
-    catch err
-        @error "$check, $model: the plot failed" exception = (err, catch_backtrace())
-    end
+models_of(check) = filter(m -> haskey(MODELS, m), models_with_results(check_task(check)))
+
+for (check, f) in (("check_ctmrg_init", plot_init), ("check_ctmrg_eigensolvers", plot_eigensolvers), ("check_ctmrg_west_updates", plot_west_updates)), model in models_of(check)
+    selected(check) && try_plot(() -> f(check_rows(check, model), check_dir(check, model)), "$check, $model")
 end
-if selected("check_ctmrg3d_exponent")
-    try
-        plot_exponent()
-    catch err
-        @error "check_ctmrg3d_exponent: the plot failed" exception = (err, catch_backtrace())
-    end
+for (check, f) in (("check_vbpeps_versions", (c, model) -> plot_vbpeps_variants(c, model, VERSION_NAMES, "versions", "versions of the vbPEPS"; timing = true)),
+                   ("check_vbpeps_starts", (c, model) -> plot_vbpeps_variants(c, model, START_NAMES, "starts", "starts of the vbPEPS")), ("check_vbpeps_diff_env", plot_vbpeps_diff_env)), model in models_of(check)
+    selected(check) && try_plot(() -> f(check, model), "$check, $model")
 end
+selected("check_ctmrg_exponent") && try_plot(plot_exponent, "check_ctmrg_exponent")

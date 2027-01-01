@@ -15,6 +15,7 @@ const CE = ClusterExpansions
 
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_CHECK_MODEL, CE_CHECK_DIMS, for example 16_6, CE_CHECK_BETAS, for example 0.21_0.23, CE_CHECK_PARTS and CE_CHECK_MAXITER)
@@ -82,9 +83,9 @@ function part1(O, dims, β)
         ov = size(r.U, 2) == size(ref.U, 2) ? overlap(ref.U, r.U) : NaN
         @printf("P1 %s β=%.4f F=%d %-20s %-5s time %8.3f s  products %6d (%.1f F)  max|Δλ|/λ1 %.1e  overlap %.12f  kept %d\n",
                 string(dims), β, F, solver, warm ? "warm" : "cold", r.t, r.ncols, r.ncols / F, dλ, ov, size(r.U, 2))
-        println(OUT[], join((1, dims..., D, β, F, solver, warm, r.t, r.ncols, dλ, ov, size(r.U, 2), "", "", ""), ","))
+        store(1, dims..., D, β, F, solver, warm, r.t, r.ncols, dλ, ov, size(r.U, 2), "", "", "")
     end
-    flush(stdout); flush(OUT[])
+    flush(stdout)
     return nothing
 end
 
@@ -99,23 +100,20 @@ function part2(O, Mobs, dims, β)
                  CE.contract_onesite_dispatch(env, O, RAM_GIB; machine = MACHINE, plans = nothing))
         @printf("P2 %s β=%.4f %-20s %4d it  ϵ %.1e  time %9.1f s (%.3f s/it)  products %8d  m %.10f\n", string(dims), β, solver, length(ϵs), ϵs[end], t,
                 t / length(ϵs), ncols, m)
-        println(OUT[], join((2, dims..., M.D_CE, β, "", solver, "", t, ncols, "", "", "", length(ϵs), ϵs[end], m), ","))
-        flush(stdout); flush(OUT[])
+        store(2, dims..., M.D_CE, β, "", solver, "", t, ncols, "", "", "", length(ϵs), ϵs[end], m)
+        flush(stdout)
     end
     return nothing
 end
 
-const OUT = Ref{IO}(stdout)
+const RUN = get(ENV, "CE_RUN", Libc.strftime("%Y%m%d_%H%M", time()))
+const OUT_CSV = joinpath(model_data_dir("checks/ctmrg/check_ctmrg_eigensolvers", M.name), "results.csv")
+store(values...) = put_rows(OUT_CSV, "run,part,chi_env,chi_peps,D,beta,F,solver,warm,time_s,products,dlambda_rel,overlap,kept,iterations,eps_last,m", [join((RUN, values...), ",")];
+                            key = ("part", "chi_env", "chi_peps", "D", "beta", "solver", "warm"))
 
 function main()
     BLAS.set_num_threads(BLAS_THREADS)
-    outdir = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "data", "checks", "check_ctmrg3d_eigensolvers", M.name))
-    mkpath(outdir)
-    # with the job id on Hortense, so two jobs that start at the same time do not write to the same file
-    path = joinpath(outdir, Libc.strftime("%Y%m%d_%H%M", time()) * (haskey(ENV, "SLURM_JOB_ID") ? "_" * ENV["SLURM_JOB_ID"] : "") * ".csv")
-    OUT[] = open(path, "w")
-    println(OUT[], "part,chi_env,chi_peps,D,beta,F,solver,warm,time_s,products,dlambda_rel,overlap,kept,iterations,eps_last,m")
-    @info "Results: $path (threads $(Threads.nthreads()), BLAS threads $(BLAS.get_num_threads()))"
+    @info "Results: $OUT_CSV, run $RUN (threads $(Threads.nthreads()), BLAS threads $(BLAS.get_num_threads()))"
     # the observable that gives the order parameter
     obs = model_observables(M)[M.kind in (:bose_hubbard, :xy_field) ? 2 : 1]
     PEPOs = load_pepos(MODEL, BETAS; version = :cube)
@@ -132,7 +130,6 @@ function main()
         1 in PARTS && part1(O, dims, β)
         2 in PARTS && part2(O, Mobs, dims, β)
     end
-    close(OUT[])
     return nothing
 end
 

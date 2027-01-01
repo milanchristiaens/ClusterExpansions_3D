@@ -28,7 +28,7 @@ const CASE_STYLES = [
     ("octantgeneral", "Octant (general)", :mediumorchid), ("octantfold", "Octant (hybrid)", :deeppink), ("octantfull", "Octant (full cube)", :orangered), ("vbpeps_bp", "VbPEPS", :darkgreen),
 ]
 # for these models the figure of the vbPEPS alone also uses its results on the BP(β) PEPOs of the check of the evolution (submit_check_imaginary_time_evolution.sh)
-const CHECK_TASK = "checks/check_imaginary_time_evolution"
+const CHECK_TASK = "checks/imaginary_time_evolution"
 const CHECK_MODELS = ["tfim_layer", "xxz_d2", "xy_h1.5", "bh_b", "heis_af"]
 const EXTRA_COLORS = [:gold3, :steelblue, :black, :saddlebrown]
 const HIDE_CASES = ["octant", "svd_P0", "svd_P0long", "svdclass_P0", "octantsigmaweighted", "octantunweighted", "bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]

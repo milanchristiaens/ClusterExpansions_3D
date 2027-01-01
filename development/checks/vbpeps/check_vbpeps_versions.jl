@@ -4,7 +4,8 @@
 #   start_*: ours, from other start states (random after 0, 1 or 20 power steps, Nishino-Okunishi, ones)
 # Every variant runs for every β and several seeds with the same time limit. It gets its own job (CE_VERSION), because sander needs the ClusterExpansions environment and the others development/fast_vbpeps.
 # CE_VERSION = starts makes the random start states, and has to run first.
-# In data/checks/check_vbpeps_versions/<model>/: results.csv (one row per run), results_warmup.csv (compilation) and results_traces.csv (f against the time).
+# The versions go to data/checks/vbpeps/check_vbpeps_versions/<model>/, ours_term to check_vbpeps_diff_env and the starts to check_vbpeps_starts (CE_PART = versions, term or starts):
+# results.csv (one row per run, compile_s is the time of the compilation) and results_traces.csv (f against the time).
 
 const WHICH = get(ENV, "CE_VERSION", "ours")
 const RANDOM_STARTS = Dict("sander" => 20, "lander" => 20, "start_k0" => 0, "start_k1" => 1, "start_k20" => 20)     # the power steps of their random start states
@@ -50,19 +51,13 @@ const OUR_KWARGS = (; VBPEPS_KWARGS..., boundary_verbosity = 0, optimizer_verbos
 # ======================================================================================================================
 # The files
 # ======================================================================================================================
-const OUT_DIR = mkpath(model_data_dir("checks/check_vbpeps_versions", M.name))
+const PART = get(ENV, "CE_PART", WHICH == "ours_term" ? "term" : startswith(WHICH, "start_") ? "starts" : "versions")
+const OUT_DIR = mkpath(model_data_dir("checks/vbpeps/" * Dict("versions" => "check_vbpeps_versions", "term" => "check_vbpeps_diff_env", "starts" => "check_vbpeps_starts")[PART], M.name))
 const RUN = get(ENV, "CE_RUN", Libc.strftime("%Y%m%d_%H%M", time()))
 starts_file(steps) = joinpath(OUT_DIR, "starts_chipeps$chipeps" * (steps == 20 ? "" : "_k$steps") * ".jld2")
 
 # rows: vectors of values; jobs that run at the same time write to the same file
-function append_rows(name, header, rows)
-    path = joinpath(OUT_DIR, name)
-    with_results_lock(path) do
-        (isfile(path) && filesize(path) > 0) || write(path, header * "\n")
-        open(io -> foreach(r -> println(io, join(csv_field.(r), ",")), rows), path, "a")
-    end
-    return nothing
-end
+store(name, header, rows) = put_rows(joinpath(OUT_DIR, name), header, [join(csv_field.(r), ",") for r in rows]; key = ("version", "chi_env", "chi_peps", "beta", "seed"))
 
 # ======================================================================================================================
 # The start states and one run
@@ -133,7 +128,6 @@ function main()
     # Warm-up: one LBFGS iteration, twice. The first time includes the compilation, the second time does not
     first_s, second_s = (@elapsed(run_one(length(BETAS), 1, MAX_SECONDS; optimizer_maxiter = 1)) for _ in 1:2)
     @info "$WHICH: the first call took $(round(first_s; digits = 1)) s, the same call again $(round(second_s; digits = 1)) s; $(memory_note())"
-    append_rows("results_warmup.csv", "run,version,chi_env,chi_peps,first_s,second_s,cores", [(key..., first_s, second_s, CORES)])
 
     for seed in SEEDS, (i, β) in enumerate(BETAS)
         t0 = time()
@@ -146,9 +140,9 @@ function main()
         time_s = time() - t0
         converged = !r.timed_out && r.normgrad <= (WHICH in ("sander", "lander", "lander_bp") ? OLD_KWARGS.optimizer_tol : STALL_GRADIENT)
         println("RUN $WHICH ($chienv, $chipeps) β = $β seed $seed: m = $(r.m), f = $(r.f), fresh f = $(r.f_fresh), $(r.calls) calls, $(round(time_s; digits = 1)) s, timed out = $(r.timed_out), $(r.check)")
-        append_rows("results.csv", "run,version,chi_env,chi_peps,beta,seed,m,f,f_fresh,calls,converged,normgrad,timed_out,time_s,cores,check",
-                    [(key..., β, seed, r.m, r.f, r.f_fresh, r.calls, converged, r.normgrad, r.timed_out, time_s, CORES, r.check)])
-        append_rows("results_traces.csv", "run,version,chi_env,chi_peps,beta,seed,time_s,f", [(key..., β, seed, t, f) for (t, f) in r.history])
+        store("results.csv", "run,version,chi_env,chi_peps,beta,seed,m,f,f_fresh,calls,converged,normgrad,timed_out,time_s,compile_s,cores,check",
+              [(key..., β, seed, r.m, r.f, r.f_fresh, r.calls, converged, r.normgrad, r.timed_out, time_s, first_s - second_s, CORES, r.check)])
+        store("results_traces.csv", "run,version,chi_env,chi_peps,beta,seed,time_s,f", [(key..., β, seed, t, f) for (t, f) in r.history])
         GC.gc()
         flush(stdout)
     end
