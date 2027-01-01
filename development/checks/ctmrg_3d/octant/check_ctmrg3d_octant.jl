@@ -37,7 +37,7 @@ Ot, Mt = TensorMap(o, spaceO), TensorMap(m, spaceO)
 # Helper function for obs
 mval27(env27) = CE.contract_onesite_auto(env27, Mt; ram_gib = RAM_GIB) / CE.contract_onesite_auto(env27, Ot; ram_gib = RAM_GIB)
 # Define random initial :nishino_okunishi octant env
-oct = CTMRG3DOctant(Ot; Vv = ℂ^16, Vbp = ℂ^4, init = :random, init_seed = 5)
+oct = CTMRG3DOctant(Ot; Vv = ℂ^16, Vbp = ℂ^4, init = :nishino_okunishi, init_seed = 5)
 # Copy single CEA into 8 C's 12 E's and 6 A's
 start27 = CE.expand_to_ctmrg3d(oct)
 

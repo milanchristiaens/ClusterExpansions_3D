@@ -37,8 +37,9 @@ end
 # Same keywords as CTMRG3D (so that expectation_value(...; ctm_alg = CTMRG3DOctant) works); projectors, projector_exponent, class_projectors,
 # west_updates and west_tol have no meaning here and are ignored.
 #   init: the start is the 3×3×3 cube of O tensors with the outer legs closed by a vector v (closed_cube, here one corner, one edge and one face are enough):
-#         :bp -> v = the message of belief propagation (bp_fixed_point from a random start), :bp_first -> the same, but BP starts from the first basis vector, :random or :nishino_okunishi -> v Gaussian (seed init_seed; a complex O: the first basis vector),
+#         :bp -> v = the message of belief propagation (bp_fixed_point from a random start), :bp_first -> the same, but BP starts from the first basis vector, :nishino_okunishi -> v Gaussian (seed init_seed; a complex O: the first basis vector),
 #         :ones -> v = ones. The bonds start at D (at most χenv, χpeps) and grow to χenv, χpeps.
+#         :random is another start: c, e and a are random tensors with the bonds χenv and χpeps, averaged over the symmetries of the cube that map them onto themselves (_random_octant_start).
 #   env0: an earlier CTMRG3DOctant (warm start, e.g. the previous β): we copy c, e, a, P.
 #   trunc_window, trunc_rtol: the gap cut of P_c and P_f (_gap_cut), the same rule and defaults as truncgap of BetterPEPSKit in the vbPEPS compare
 #         (window 4, rtol 1e-3); trunc_window = 0 gives the plain cut at χenv, χpeps.
@@ -69,7 +70,10 @@ function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]),
     o = convert(Array, O)
     _check_cube_symmetric(o)
     chi_env, chi_peps = dim(Vv), dim(Vbp)        # (expectation_value passes trunc_env = truncrank(dim(Vv)) as well: the same numbers)
-    if env0 === nothing
+    if env0 === nothing && init === :random
+        c, ed, a = _random_octant_start(T, size(o, 1), chi_env, chi_peps; seed = init_seed)
+        P = nothing
+    elseif env0 === nothing
         D = size(o, 1)
         v = if init === :ones
             ones(T, D)
@@ -103,6 +107,18 @@ function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]),
     return CTMRG3DOctant{T, typeof(O)}(O, o, c, ed, a, P, chi_env, chi_peps, miniter, maxiter, tol, verbosity, Float64(max_seconds),
                                        Float64(subspace_tol), subspace_maxiter, oversample, trunc_window, Float64(trunc_rtol), face_projector, Float64(fold_exponent), corner_projector, Float64(corner_exponent), nothing, eigensolver,
                                        stagnation_window, Float64(stagnation_factor))
+end
+
+# Random corner c, edge e and face a. We average each tensor over the permutations of its legs that are symmetries of the cube:
+# the three equal legs of the corner, the two ends and the two faces of the edge, and the rotations and reflections of the square of the face.
+function _random_octant_start(T, D, chi_env, chi_peps; seed = 1)
+    rng = Random.Xoshiro(seed)
+    average(x, perms) = (y = sum(permutedims(x, perm) for perm in perms); y / norm(y))
+    c = average(randn(rng, T, chi_env, chi_env, chi_env), ((1, 2, 3), (2, 3, 1), (3, 1, 2), (2, 1, 3), (1, 3, 2), (3, 2, 1)))
+    e = average(randn(rng, T, chi_env, chi_env, chi_peps, chi_peps), ((1, 2, 3, 4), (2, 1, 3, 4), (1, 2, 4, 3), (2, 1, 4, 3)))
+    a = average(randn(rng, T, D, chi_peps, chi_peps, chi_peps, chi_peps),
+                ((1, 2, 3, 4, 5), (1, 3, 4, 5, 2), (1, 4, 5, 2, 3), (1, 5, 2, 3, 4), (1, 4, 3, 2, 5), (1, 2, 5, 4, 3), (1, 3, 2, 5, 4), (1, 5, 4, 3, 2)))
+    return c, e, a
 end
 
 function _check_cube_symmetric(o)

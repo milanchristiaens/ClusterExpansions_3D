@@ -32,7 +32,7 @@ const REPS = 3                          # part 1: repetitions per solver (the fa
 const MINITER = 3                       # part 2: the settings of the octant in run_ctmrg.jl
 const MAXITER = parse(Int, get(ENV, "CE_CHECK_MAXITER", "150"))
 const TOL = 1e-7
-const INIT = IS_COMPLEX ? :bp : :random
+const INIT = IS_COMPLEX ? :bp : :nishino_okunishi
 const RAM_GIB = 3                       # the sliced contraction of m (nothing = unsliced)
 const MACHINE = get(ENV, "CE_CHECK_MACHINE", "laptop")
 const BLAS_THREADS = parse(Int, get(ENV, "CE_CHECK_BLAS", "4"))

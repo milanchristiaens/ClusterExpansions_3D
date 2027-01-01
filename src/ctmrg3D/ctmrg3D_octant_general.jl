@@ -75,18 +75,26 @@ function cut_cube(C, E, A, χenv, χpeps)
     return C, E, A
 end
 
-# init: the vectors of closed_cube: the messages of belief propagation (:bp, or :bp_first when BP starts from the first basis vector), ones (:ones) or random vectors (:random). For a real O of a bosonic model use :bp: its hopping bonds
+# init: the vectors of closed_cube: the messages of belief propagation (:bp, or :bp_first when BP starts from the first basis vector), ones (:ones) or a random vector per leg (:nishino_okunishi); :random is not a cube of O,
+# there all corners, edges and faces are random tensors with the bonds χenv and χpeps. For a real O of a bosonic model use :bp: its hopping bonds
 # carry b† and b separately, and a random start can end in an unphysical solution with ⟨b⟩ ≠ ⟨b†⟩
 function CTMRG3DOctantGeneral(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]), Vbp = oneunit(space(O)[1]), miniter::Int = 5, maxiter::Int = 150, tol::Float64 = 1e-8,
                               verbosity::Int = 0, env0 = nothing, init::Symbol = :bp, init_seed::Int = 1, max_seconds::Real = Inf, face_projector::Symbol = :lead_weighted,
                               stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
     sectortype(O) == Trivial || throw(ArgumentError("CTMRG3DOctantGeneral: O must have no symmetry sectors"))
     face_projector in (:lead_weighted, :unweighted) || throw(ArgumentError("face_projector must be :lead_weighted or :unweighted, got :$face_projector"))
-    init in (:bp, :bp_first, :ones, :random) || throw(ArgumentError("init must be :bp, :bp_first, :ones or :random, got :$init"))
+    init in (:bp, :bp_first, :ones, :nishino_okunishi, :random) || throw(ArgumentError("init must be :bp, :bp_first, :ones, :nishino_okunishi or :random, got :$init"))
     o = convert(Array, O)
-    if env0 === nothing
+    if env0 === nothing && init === :random
         rng = Random.Xoshiro(init_seed)
-        v = init === :ones ? [ones(T, size(o, k)) for k in 1:6] : init === :random ? [randn(rng, T, size(o, k)) for k in 1:6] :
+        χenv, χpeps = dim(Vv), dim(Vbp)
+        random(dims...) = (x = randn(rng, T, dims...); x / norm(x))
+        C = [random(χenv, χenv, χenv) for sx in 1:2, sy in 1:2, sz in 1:2]
+        E = [random(χenv, χenv, χpeps, χpeps) for a in 1:3, sb in 1:2, sg in 1:2]
+        A = [random(size(o, _side(o, a, s)), χpeps, χpeps, χpeps, χpeps) for a in 1:3, s in 1:2]
+    elseif env0 === nothing
+        rng = Random.Xoshiro(init_seed)
+        v = init === :ones ? [ones(T, size(o, k)) for k in 1:6] : init === :nishino_okunishi ? [randn(rng, T, size(o, k)) for k in 1:6] :
             [T.(μ) for μ in bp_fixed_point(O; init = init === :bp_first ? :first : :random, init_seed)[1]]
         C, E, A = cut_cube(closed_cube(o, v)..., dim(Vv), dim(Vbp))
     else

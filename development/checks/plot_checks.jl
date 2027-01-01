@@ -10,7 +10,7 @@ include(joinpath(@__DIR__, "..", "reference", "references.jl"))
 
 # Only these checks (names separated by +), for example check_ctmrg3d_exponent; empty: all
 const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
-# Settings: the data per check, in data/checks/<check>/tfim_g0/ (the eigensolvers: of every model):
+# Settings: the data per check, in data/checks/<check>/tfim_g0/ (the starts and the eigensolvers: of every model):
 #   "all"  = every CSV file of the check together (a run that was repeated counts once, with the row of the newest file; see RUN_KEYS)
 #   ""     = only the newest file; "<name>" = that file (without .csv); nothing = skip this check
 # The figures are written next to the newest file that was used.
@@ -74,8 +74,12 @@ pngpath(csv, tag) = replace(csv, r"\.csv$" => "_$tag.png")
 
 # check_ctmrg3d_init: one figure per kind of projectors with all sets and β together. The number of iterations depends on the set and on β, so we divide it by that of the reference start (BP) at the same set and β.
 # Left: this ratio for every run, with its geometric mean per start; right: the difference of |m| with that of the reference start, which shows whether the start changes the result.
+# A run that ends at another |m| than the reference (difference above INIT_SAME) gets a plus and a run that did not converge a cross; both are left out of the mean.
 const INIT_STARTS = [("bp", "BP"), ("warm", "warm"), ("ones", "ones"), ("random", "random"), ("nishino_okunishi", "N-O")]   # N-O = Nishino-Okunishi
 const INIT_FLOOR = 1.0e-8                         # smaller differences of |m| are drawn here
+const INIT_SAME = 1.0e-3
+const INIT_PROJECTORS = [CHECK_PROJECTORS; "octantleadweighted"; "octantgeneral"]
+const INIT_TITLES = Dict("svd" => "SVD", "obliqueclass" => "oblique class", "octantleadweighted" => "octant lead", "octantgeneral" => "general octant")
 
 function init_figure(rows, proj)
     rows = [r for r in rows if r["projectors"] == proj && isfinite(num(r, "m"))]
@@ -87,10 +91,15 @@ function init_figure(rows, proj)
     sets, βs = unique(setname.(rows)), sort(unique(num.(rows, "beta")))
     ratio(r) = num(r, "iterations") / num(ref[key(r)], "iterations")
     Δm(r) = max(abs(abs(num(r, "m")) - abs(num(ref[key(r)], "m"))), INIT_FLOOR)
+    good(r) = r["status"] == "converged" && Δm(r) < INIT_SAME
     xticks, xlims = (eachindex(starts), last.(starts)), (0.5, length(starts) + 0.5)
-    p1 = plot(; title = ":$proj, iterations", ylabel = "iterations / those of the $(reference[2]) start", yscale = :log2, xticks, xlims, legend = false,
-              yticks = ([0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32], ["1/8", "1/4", "1/2", "1", "2", "4", "8", "16", "32"]))
-    p2 = plot(; title = ":$proj, order parameter", ylabel = "| |m| - |m| of the $(reference[2]) start |", yscale = :log10, xticks, xlims, legend = :outerright, legendfontsize = 7)
+    name = get(INIT_TITLES, proj, proj)
+    lo, hi = extrema(ratio.(rows)) .* (0.8, 1.25)
+    powers = filter(k -> lo <= 2.0^k <= hi, -6:10)
+    p1 = plot(; title = "$name, iterations", titlefontsize = 11, ylabel = "iterations / those of the $(reference[2]) start", yscale = :log2, xticks, xlims, ylims = (lo, hi), legend = false,
+              yticks = (2.0 .^ powers, [k < 0 ? "1/$(2^-k)" : "$(2^k)" for k in powers]))
+    p2 = plot(; title = "$name, order parameter", titlefontsize = 11, ylabel = "| |m| - |m| of the $(reference[2]) start |", yscale = :log10, xticks, xlims, legend = :outerright, legendfontsize = 7,
+              yticks = 10.0 .^ (-8:2:0), ylims = (INIT_FLOOR / 2, 2))
     hline!(p1, [1.0]; color = :gray, linestyle = :dot)
     for (k, (init, _)) in enumerate(starts)
         here = [r for r in rows if r["init"] == init]
@@ -99,25 +108,28 @@ function init_figure(rows, proj)
             # the β next to each other inside the column of a start
             x = k - 0.3 + 0.6 * (b - 0.5) / length(βs)
             color = cgrad(:viridis)[length(βs) == 1 ? 0.5 : 0.95 * (b - 1) / (length(βs) - 1)]
-            for (conv, markershape) in ((true, [:circle, :diamond, :rect, :utriangle][mod1(a, 4)]), (false, :xcross))
-                c = [r for r in rr if (r["status"] == "converged") == conv]
+            shape(r) = r["status"] != "converged" ? :xcross : good(r) ? [:circle, :diamond, :rect, :utriangle][mod1(a, 4)] : :cross
+            for markershape in unique(shape.(rr))
+                c = [r for r in rr if shape(r) == markershape]
                 isempty(c) || foreach(((p, f),) -> scatter!(p, fill(x, length(c)), f.(c); color, markershape, markersize = 4, markerstrokewidth = 0.5, label = ""), ((p1, ratio), (p2, Δm)))
             end
         end
-        isempty(here) || plot!(p1, [k - 0.35, k + 0.35], fill(exp(sum(log.(ratio.(here))) / length(here)), 2); color = :red3, linewidth = 2)
+        same = filter(good, here)
+        isempty(same) || plot!(p1, [k - 0.35, k + 0.35], fill(exp(sum(log.(ratio.(same))) / length(same)), 2); color = :red3, linewidth = 2)
     end
     # the legend: a colour per β, a marker per set, the mean and the cross
     for (b, β) in enumerate(βs)
         scatter!(p2, [NaN], [NaN]; color = cgrad(:viridis)[length(βs) == 1 ? 0.5 : 0.95 * (b - 1) / (length(βs) - 1)], markershape = :circle, markersize = 4, label = "β = $β")
     end
     foreach(((a, s),) -> scatter!(p2, [NaN], [NaN]; color = :white, markershape = [:circle, :diamond, :rect, :utriangle][mod1(a, 4)], markersize = 4, label = s), enumerate(sets))
+    scatter!(p2, [NaN], [NaN]; color = :black, markershape = :cross, markersize = 4, label = "another |m|")
     scatter!(p2, [NaN], [NaN]; color = :black, markershape = :xcross, markersize = 4, label = "not converged")
     plot!(p2, [NaN], [NaN]; color = :red3, linewidth = 2, label = "geometric mean (left)")
-    return panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.45, 0.55]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm)
+    return panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.45, 0.55]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm, top_margin = 5mm)
 end
 
 function plot_init(rows, csv)
-    for proj in CHECK_PROJECTORS
+    for proj in INIT_PROJECTORS
         any(r -> r["projectors"] == proj, rows) || continue
         @info "wrote $(save_figure(init_figure(rows, proj), pngpath(csv, projector_tag("init", proj))))"
     end
@@ -127,14 +139,16 @@ end
 # The table of check_ctmrg3d_init: per (set, β, projectors) the iterations of the BP start, the warm start and :ones, and the mean (min-max) of the seeds of the other starts
 function init_table(rows)
     stat(v) = isempty(v) ? "-" : length(v) == 1 ? @sprintf("%.0f", v[1]) : @sprintf("%.1f (%.0f-%.0f)", sum(v) / length(v), minimum(v), maximum(v))
-    println("\n===== check_ctmrg3d_init: CTMRG3D iterations per start; * = not all converged =====")
-    println(rpad("set", 12), rpad("β", 7), rpad("projectors", 14), rpad("BP", 18), rpad("warm", 18), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
-    for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta"))), proj in CHECK_PROJECTORS
+    println("\n===== check_ctmrg3d_init: CTMRG3D iterations per start; * = not all converged, + = another |m| than BP =====")
+    println(rpad("set", 12), rpad("β", 7), rpad("projectors", 20), rpad("|m| of BP", 12), rpad("BP", 18), rpad("warm", 18), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
+    for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta"))), proj in INIT_PROJECTORS
         sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] == proj]
         isempty(sel) && continue
+        m_bp = [abs(num(r, "m")) for r in sel if r["init"] == "bp"]
+        other(rr) = !isempty(m_bp) && any(r -> !(abs(abs(num(r, "m")) - m_bp[1]) < INIT_SAME), rr)
         col(init) = (rr = [r for r in sel if r["init"] == init];
-                     isempty(rr) ? "-" : stat(num.(rr, "iterations")) * (all(r -> r["status"] == "converged", rr) ? "" : " *"))
-        println(rpad(s, 12), rpad(β, 7), rpad(proj, 14), rpad(col("bp"), 18), rpad(col("warm"), 18), rpad(col("ones"), 18), rpad(col("random"), 34), col("nishino_okunishi"))
+                     isempty(rr) ? "-" : stat(num.(rr, "iterations")) * (all(r -> r["status"] == "converged", rr) ? "" : " *") * (other(rr) ? " +" : ""))
+        println(rpad(s, 12), rpad(β, 7), rpad(proj, 20), rpad(isempty(m_bp) ? "-" : @sprintf("%.5f", m_bp[1]), 12), rpad(col("bp"), 18), rpad(col("warm"), 18), rpad(col("ones"), 18), rpad(col("random"), 34), col("nishino_okunishi"))
     end
 end
 
@@ -596,9 +610,9 @@ function plot_vbpeps_term(model)
 end
 
 selected(check) = isempty(CHECKS) || check in CHECKS
-# the models with data of check_ctmrg3d_eigensolvers
-eigen_models() = (dir = joinpath(DATA_DIR, "checks", "check_ctmrg3d_eigensolvers"); isdir(dir) ? filter(m -> haskey(MODELS, m), readdir(dir)) : String[])
-for (check, f, models) in (("check_ctmrg3d_init", plot_init, ["tfim_g0"]), ("check_ctmrg3d_eigensolvers", plot_eigensolvers, eigen_models()), ("check_ctmrg3d_west_updates", plot_west_updates, ["tfim_g0"])), model in models
+# the models with data of a check
+check_models(check) = (dir = joinpath(DATA_DIR, "checks", check); isdir(dir) ? filter(m -> haskey(MODELS, m), readdir(dir)) : String[])
+for (check, f, models) in (("check_ctmrg3d_init", plot_init, check_models("check_ctmrg3d_init")), ("check_ctmrg3d_eigensolvers", plot_eigensolvers, check_models("check_ctmrg3d_eigensolvers")), ("check_ctmrg3d_west_updates", plot_west_updates, ["tfim_g0"])), model in models
     selected(check) || continue
     d = data_of(check; model)
     d === nothing && continue
