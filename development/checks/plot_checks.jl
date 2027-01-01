@@ -15,7 +15,7 @@ const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)
 #   ""     = only the newest file (decompositions: the newest run folder); "<name>" = that file (without .csv) or run folder; nothing = skip this check
 # The figures are written next to the newest file that was used.
 const RUNS = Dict(
-    "check_ctmrg3d_init"          => "all",
+    "check_ctmrg3d_init"          => "",
     "check_ctmrg3d_eigensolvers"  => "all",
     "check_vbpeps_diff_env"       => "all",
     "check_ctmrg3d_west_updates"  => "all",
@@ -29,8 +29,9 @@ const RUN_KEYS = Dict(
     "check_ctmrg3d_west_updates"  => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "west_updates", "case"],
     "check_vbpeps_decompositions" => ["chi_env", "chi_peps", "D_CE", "network", "method"],
 )
-const INIT_PROJECTORS = ["svd"]   # the projectors shown in the two init figures: ["svd"], ["oblique"] or ["svd", "oblique"]
-const WEST_PROJECTORS = ["svd"]   # the projectors shown in the west_updates figure: ["svd"], ["oblique"] or ["svd", "oblique"]
+# the projectors of the init and west_updates checks: each gets its own figures, <name>.pdf for :svd and <name>_oblique.pdf for :oblique
+const CHECK_PROJECTORS = ["svd", "oblique"]
+projector_tag(tag, proj) = proj == "svd" ? tag : "$(tag)_$proj"
 const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check: this case of comparing_algorithms on the same PEPO (tfim_g0: the magnetization of Talapov and Blöte)
 const EXPONENT_MAX_EPS = 1.0e-5   # a point with a larger ϵ is a cross, and is not used for the best P
 const EXPONENT_FIT_P = 0.01:0.001:1.0    # the values of P that we try for the single best P (linear interpolation between the P of the scan)
@@ -77,31 +78,27 @@ end
 setname(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D_CE"]))"
 pngpath(csv, tag) = replace(csv, r"\.csv$" => "_$tag.png")
 
-# check_ctmrg3d_init: one panel per (set, β), x = the start (INIT_STARTS): every seed is a point, a bar from the smallest to the largest seed; :svd left, :oblique right of each start.
-# Two figures: <run>_init.png (y = |m|, with the Bethe and Talapov-Blöte values) and <run>_init_iterations.png (y = the CTMRG3D iterations).
+# check_ctmrg3d_init: one panel per (set, β), x = the start (INIT_STARTS): every seed is a point, a bar from the smallest to the largest seed.
+# Two figures per kind of projectors: <run>_init.png (y = |m|, with the Bethe and Talapov-Blöte values) and <run>_init_iterations.png (y = the CTMRG3D iterations).
 const INIT_STARTS = [("bp", "BP"), ("warm", "warm"), ("ones", "ones"), ("random", "random"), ("nishino_okunishi", "N-O")]   # N-O = Nishino-Okunishi
 
-function init_figure(rows, yof, ylabel; references = false)
+function init_figure(rows, proj, yof, ylabel; references = false)
     panels = []
     for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta")))
-        sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] in INIT_PROJECTORS]
+        sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] == proj]
+        isempty(sel) && continue
         ys = [yof(r) for r in sel]
         p = plot(; title = "$s, β = $β", xticks = (eachindex(INIT_STARTS), last.(INIT_STARTS)), xlims = (0.5, length(INIT_STARTS) + 0.5), ylabel, legend = :outerright, titlefontsize = 9,
                  ylims = references ? :auto : (0, 1.1 * maximum(ys)))
-        shown = [(proj, col, dx) for (proj, col, dx) in (("svd", :blue, -0.12), ("oblique", :red, 0.12)) if proj in INIT_PROJECTORS]
-        for (proj, col, dx) in shown
-            length(shown) == 1 && (dx = 0.0)
-            for (k, (init, _)) in enumerate(INIT_STARTS)
-                rr = [r for r in sel if r["projectors"] == proj && r["init"] == init]
-                length(rr) >= 2 && plot!(p, [k + dx, k + dx], collect(extrema(yof.(rr))); color = col, linewidth = 2, alpha = 0.5, label = "")
-            end
-            for conv in (true, false)
-                rr = [r for r in sel if r["projectors"] == proj && (r["status"] == "converged") == conv]
-                isempty(rr) && continue
-                x = [findfirst(st -> st[1] == r["init"], INIT_STARTS) + dx for r in rr]
-                scatter!(p, x, yof.(rr); color = col, markershape = conv ? :circle : :xcross, markersize = 5, markeralpha = 0.7,
-                         label = ":$proj" * (conv ? "" : " (not converged)"))
-            end
+        for (k, (init, _)) in enumerate(INIT_STARTS)
+            rr = [r for r in sel if r["init"] == init]
+            length(rr) >= 2 && plot!(p, [k, k], collect(extrema(yof.(rr))); color = :blue, linewidth = 2, alpha = 0.5, label = "")
+        end
+        for conv in (true, false)
+            rr = [r for r in sel if (r["status"] == "converged") == conv]
+            isempty(rr) && continue
+            x = [findfirst(st -> st[1] == r["init"], INIT_STARTS) for r in rr]
+            scatter!(p, x, yof.(rr); color = :blue, markershape = conv ? :circle : :xcross, markersize = 5, markeralpha = 0.7, label = ":$proj" * (conv ? "" : " (not converged)"))
         end
         if references
             hline!(p, [ClusterExpansions.bethe_ising_magnetization(β)]; color = :gray, linestyle = :dash, label = "Bethe")
@@ -115,8 +112,11 @@ function init_figure(rows, yof, ylabel; references = false)
 end
 
 function plot_init(rows, csv)
-    @info "wrote $(save_figure(init_figure(rows, r -> abs(num(r, "m")), "|m|"; references = true), pngpath(csv, "init")))"
-    @info "wrote $(save_figure(init_figure(rows, r -> num(r, "iterations"), "CTMRG3D iterations"), pngpath(csv, "init_iterations")))"
+    for proj in CHECK_PROJECTORS
+        any(r -> r["projectors"] == proj, rows) || continue
+        @info "wrote $(save_figure(init_figure(rows, proj, r -> abs(num(r, "m")), "|m|"; references = true), pngpath(csv, projector_tag("init", proj))))"
+        @info "wrote $(save_figure(init_figure(rows, proj, r -> num(r, "iterations"), "CTMRG3D iterations"), pngpath(csv, projector_tag("init_iterations", proj))))"
+    end
     init_table(rows)
 end
 
@@ -389,17 +389,21 @@ function plot_diff_env(rows, csv)
 end
 
 # check_ctmrg3d_west_updates: one row of three panels per (set, projectors): |m|, the CTMRG3D time and the number of West updates (partial_ctmrgstep calls)
-# against β, one line per west_updates (xcross = not converged: stopped by the iteration cap, the stagnation stop or the time limit)
+# against β, one line per west_updates; one figure per kind of projectors (xcross = not converged: stopped by the iteration cap, the stagnation stop or the time limit)
 function plot_west_updates(rows, csv)
     haskey(rows[1], "case") && return plot_west_updates_old(rows, csv)
+    for proj in CHECK_PROJECTORS
+        any(r -> r["projectors"] == proj, rows) && west_updates_figure(rows, csv, proj)
+    end
+end
+function west_updates_figure(rows, csv, proj)
     panels = []
-    for s in unique(setname.(rows)), proj in unique(getindex.(rows, "projectors"))
-        proj in WEST_PROJECTORS || continue
+    for s in unique(setname.(rows))
         sel = [r for r in rows if setname(r) == s && r["projectors"] == proj]
         isempty(sel) && continue
         βs = sort(unique(num.(sel, "beta")))
         p1 = plot(; title = "$s :$proj: |m|", xlabel = "β", ylabel = "|m|", legend = :topleft, titlefontsize = 9)
-        plot_ising_references!(p1, minimum(βs) - 0.01, maximum(βs) + 0.01)
+        plot_ising_references!(p1, minimum(βs) - 0.01, maximum(βs) + 0.01; mc_csv = "")
         p2 = plot(; title = "$s :$proj: CTMRG3D time (s)", xlabel = "β", legend = false, titlefontsize = 9, ylims = (0, 1.1 * maximum(num.(sel, "t_ctm_s"))))
         p3 = plot(; title = "$s :$proj: West updates (partial_ctmrgstep calls)", xlabel = "β", legend = false, titlefontsize = 9, ylims = (0, 1.1 * maximum(num.(sel, "partial_steps"))))
         for (k, w) in enumerate(unique(getindex.(sel, "west_updates")))
@@ -414,7 +418,7 @@ function plot_west_updates(rows, csv)
         push!(panels, p1, p2, p3)
     end
     fig = plot(panels...; layout = (length(panels) ÷ 3, 3), size = (1600, 400 * length(panels) ÷ 3), left_margin = 6mm, bottom_margin = 6mm)
-    @info "wrote $(save_figure(fig, pngpath(csv, "west_updates")))"
+    @info "wrote $(save_figure(fig, pngpath(csv, projector_tag("west_updates", proj))))"
 end
 
 # The CSV of the old version of the check (column case, own PEPOs with D = 4 and 5)

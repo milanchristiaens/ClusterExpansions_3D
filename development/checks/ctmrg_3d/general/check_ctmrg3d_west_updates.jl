@@ -18,7 +18,7 @@ include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-const DIMS = [(8, 4, 3), (11, 5, 3)]     # (χenv, χpeps, D_CE), the sets of check_ctmrg3d_init.jl
+const DIMS = [(8, 4, 3), (11, 5, 3)]     # (χenv, χpeps, D_CE)
 const BETAS = [0.19, 0.21, 0.225, 0.25]  # below, near and above βc ≈ 0.2217 (must be in the PEPO file)
 const PROJECTORS = [:svd, :oblique]
 const WEST_UPDATES = [:auto, 1, 2, 4]
