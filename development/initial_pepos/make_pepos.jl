@@ -73,7 +73,13 @@ function make_pepo_file(name)
     eltypes = unique(string(scalartype(O)) for O in Os)
     # a complex PEPO (bh_a, xy_h1.5): we save its real part (all we need for the traces), the real PEPO without cube symmetry and the complex PEPO itself.
     # When the traced O is complex (D_CE > 3) there is no real part, so also no 2D tensors for the vbPEPS
-    nosym = any(O -> scalartype(O) <: Complex, Os) ? (; pepo3d_nosym = [pack_tensor(nosym_pepo(O)) for O in Os], pepo3d_complex = map(pack_tensor, Os)) : (;)
+    # If a β has no real PEPO without cube symmetry, we save the file without them: only octantgeneral and check_ctmrg_real_complex need them
+    nosym = (;)
+    if any(O -> scalartype(O) <: Complex, Os)
+        real_Os = map(nosym_pepo, Os)
+        nosym = (; pepo3d_complex = map(pack_tensor, Os))
+        any(isnothing, real_Os) ? (@warn "$name: no real PEPO without cube symmetry at β = $(betas[isnothing.(real_Os)])") : (nosym = (; nosym..., pepo3d_nosym = map(pack_tensor, real_Os)))
+    end
     real_O = all(has_real_trace, Os)
     data = (; model = m.name, beta = betas, D_CE = m.D_CE, dbeta = m.dbeta, pepo = pepo_name(m), nosym..., evolve_s, cut_s)
     if real_O

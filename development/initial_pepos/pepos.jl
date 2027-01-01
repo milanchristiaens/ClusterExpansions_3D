@@ -186,29 +186,33 @@ function transpose_symmetric_pepo(PEPO)
 end
 
 # The same PEPO in real numbers, without cube symmetry: x[..., a, ...] on U, N, E times conj(φ_a) and on D, S, W times φ_a with φ_a = 1 (real legs) or i (imaginary legs).
-# conj(x) = R·x on a leg gives R (eigenvalue 1: real, -1: imaginary) from the tensors with one leg excited.
+# A Gram matrix of a leg is real between two legs of the same kind and imaginary between different ones, so the eigenvectors V of its real part are legs of one kind. We also use the Gram matrix
+# with the transposed tensor, because x and p = i(b - b†) can have the same weight. Then an element with an even number of imaginary legs is real and one with an odd number imaginary,
+# and we take the kinds that fit best. nothing: there is no such basis (up to tol)
 function nosym_pepo(PEPO; tol = 1.0e-5)
     scalartype(PEPO) <: Real && return PEPO
     x = convert(Array, PEPO)
-    A = reshape(permutedims(x[:, :, :, 1, 1, 1, 1, 1], (3, 1, 2)), size(x, 3), :)
-    R = real(conj(A) * pinv(A))
-    ev = eigen(Symmetric((R + R') / 2))
-    # in both groups the legs with the largest weight first, and all of them ordered by weight: the first one stays the leading one (init = :first)
-    G = Hermitian(A * A')
-    legs = map((ev.vectors[:, ev.values .> 0], ev.vectors[:, ev.values .<= 0])) do W
-        w = eigen(Hermitian(W' * G * W))
-        (; w = w.values, V = W * w.vectors)
-    end
-    V, φ, w = [legs[1].V legs[2].V], [ones(ComplexF64, length(legs[1].w)); fill(1.0im, length(legs[2].w))], [legs[1].w; legs[2].w]
-    order = sortperm(w; rev = true)
-    V, φ = V[:, order], φ[order]
+    D = size(x, 3)
+    unfold(p, q) = reshape(permutedims(x, (3, p, q, 4, 5, 6, 7, 8)), D, :)
+    X, Xt = unfold(1, 2), unfold(2, 1)
+    G = real(X * X')
+    V = eigen(Symmetric(G + 0.3 * real(X * Xt'))).vectors
+    # the legs with the largest weight first: the first one stays the leading one (init = :first)
+    V = V[:, sortperm([dot(v, G, v) for v in eachcol(V)]; rev = true)]
     leg(y, G, k) = (perm = (k, (i for i in 1:8 if i != k)...); z = transpose(G) * reshape(permutedims(y, perm), size(y, k), :);
                     permutedims(reshape(z, size(y)[collect(perm)]), invperm(perm)))
     for k in 3:8
-        x = leg(x, V * Diagonal(k <= 5 ? conj.(φ) : φ), k)
+        x = leg(x, V, k)
     end
-    norm(imag(x)) < tol * norm(x) || error("nosym_pepo: no real gauge, imaginary part $(norm(imag(x)) / norm(x))")
-    return TensorMap(real(x), space(PEPO))
+    wrong_part(kinds) = sum(i -> abs2(iseven(sum(kinds[i[k]] for k in 3:8)) ? imag(x[i]) : real(x[i])), CartesianIndices(x))
+    kinds = argmin(wrong_part, [[0; digits(n; base = 2, pad = D - 1)] for n in 0:(2^(D - 1) - 1)])      # 1: imaginary
+    φ = [kind == 1 ? 1.0im : 1.0 + 0.0im for kind in kinds]
+    for k in 3:8
+        x = leg(x, Diagonal(k <= 5 ? conj.(φ) : φ), k)
+    end
+    norm(imag(x)) < tol * norm(x) && return TensorMap(real(x), space(PEPO))
+    @warn "nosym_pepo: no real gauge, imaginary part $(norm(imag(x)) / norm(x))"
+    return nothing
 end
 
 # A tensor without symmetry as plain data, and back
