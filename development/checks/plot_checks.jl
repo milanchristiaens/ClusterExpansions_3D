@@ -141,7 +141,8 @@ end
 # check_ctmrg3d_eigensolvers (the solvers of ρ_F in CTMRG3DOctant). Two figures next to the newest file:
 #   <run>_eigensolvers_runs.png   part 2 (whole runs): per (set, β) the time per iteration, the products ρ_F·v per iteration and |m| − m(reference solver) of every solver
 #   <run>_eigensolvers_step.png   part 1 (one step on the same environment): time and number of products per F against F, warm (filled) and cold (open) start
-const EIGEN_SOLVERS = [("subspace", :royalblue, :circle), ("block_lanczos", :seagreen, :diamond), ("dense_block_lanczos", :darkorange, :utriangle), ("dense_eigen", :crimson, :square)]
+const EIGEN_SOLVERS = [("subspace", :royalblue, :circle), ("block_lanczos", :seagreen, :diamond), ("dense_block_lanczos", :darkorange, :utriangle), ("dense_eigen", :crimson, :square),
+                       ("arnoldi", :seagreen, :diamond), ("dense_arnoldi", :darkorange, :utriangle)]   # the last two: complex O
 const EIGEN_REFERENCE = "dense_eigen"      # the solver whose m is the reference of the third panel (the first solver of the file if it has no rows)
 eigen_set(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D"]))"
 efloat(r, k) = isempty(r[k]) ? NaN : parse(Float64, r[k])

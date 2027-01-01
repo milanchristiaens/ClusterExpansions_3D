@@ -23,7 +23,7 @@ include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 const PLOT_MODELS = String[]           # empty: every model with results
 # the cases in the order of the legend: name, label, colour (cases that are not in the list come last)
 const CASE_STYLES = [
-    ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
+    ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :royalblue), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
     ("oblique", "Oblique", :crimson), ("obliqueclass", "Oblique (P = 0, class)", :darkorange), ("octantleadweighted", "Octant (lead)", :purple), ("octantsigmaweighted", "Octant (sigma)", :teal), ("octantunweighted", "Octant (unw.)", :olive),
     ("octantgeneral", "Octant (general)", :mediumorchid), ("octantfold", "Octant (hybrid)", :deeppink), ("octantfull", "Octant (full cube)", :orangered), ("vbpeps_bp", "VbPEPS", :darkgreen),
 ]

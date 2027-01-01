@@ -8,7 +8,7 @@ MODELS=${MODELS:-}                             # with their D_CE: tfim_g0 (exact
 CASES=${CASES:-"svd_P05 obliqueclass octantleadweighted vbpeps_bp"}   # vbpeps_bp or the cases of run_ctmrg.jl; the layered model gets octantgeneral instead of the other octants
 DIMS=${DIMS:-}                                 # chienv_chipeps for all cases; empty: the table below
 BETAS=${BETAS:-spread}                         # spread (the same as compare, but for tfim_g0 without the β very close to βc), compare (betas and betas_high of models.jl), near, high or a list separated by _
-BUDGET_CORE_H=${BUDGET_CORE_H:-}               # core hours per case, the evolution of the PEPO included; empty: 64, and 128 for the difficult models heis_af and tfim_layer
+BUDGET_CORE_H=${BUDGET_CORE_H:-}               # core hours per case, the evolution of the PEPO included; empty: 64, and 128 for the difficult models heis_af and tfim_layer and for D_CE = 5
 CORES=${CORES:-4}                              # of the CTMRG3D cases
 CORES_VBPEPS=${CORES_VBPEPS:-}                 # empty: what its memory needs (cores.sh)
 WALLTIME=${WALLTIME:-48:00:00}
@@ -20,7 +20,7 @@ RUN=${RUN:-$(date +%Y%m%d_%H%M)}
 # about the budget for twelve β, per D_CE
 dims() {   # case D_CE budget
     case $1:$2:$3 in
-        vbpeps_bp:*:128) echo 36_5; return ;; octantgeneral:*:128) echo 17_4; return ;; *:4:128) echo 17_5; return ;;
+        vbpeps_bp:*:128) echo 36_5; return ;; octantgeneral:*:128) echo 17_4; return ;; *:4:128) echo 17_5; return ;; *:5:128) echo 16_4; return ;;
     esac
     case $1:$2 in
         svd_*:2) echo 18_6 ;; oblique*:2|octantleadweighted:2) echo 17_6 ;; octantgeneral:*) echo 10_4 ;; octantfold:*|octantfull*:*) echo 6_2 ;; octant*:2) echo 16_6 ;;
@@ -38,7 +38,7 @@ for m in $MODELS; do
     D=${m##*_D}; [ "$D" = "$m" ] && { [ "$m" = tfim_g0 ] || { echo "$m: give D_CE too, for example ${m}_D3"; exit 1; }; D=2; }
     base=${m%_D$D}
     [ -n "$AFTER" ] || ls data/pepos/$base/D${D}_*.jld2 > /dev/null 2>&1 || { echo "No PEPO file of $m in data/pepos/$base: run submit_pepos.sh first"; exit 1; }
-    budget=${BUDGET_CORE_H:-$(case $base in heis_af|tfim_layer) echo 128 ;; *) echo 64 ;; esac)}
+    budget=${BUDGET_CORE_H:-$(case $base:$D in heis_af:*|tfim_layer:*|*:5) echo 128 ;; *) echo 64 ;; esac)}
     for c in $CASES; do
         [[ $base == tfim_layer && $c == octant* ]] && c=octantgeneral
         d=${DIMS:-$(dims "$c" "$D" "$budget")}

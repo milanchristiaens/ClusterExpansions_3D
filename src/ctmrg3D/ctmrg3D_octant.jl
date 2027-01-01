@@ -1,5 +1,5 @@
 # ctmrg3D_octant.jl -- cube-symmetric CTMRG3D with octant projectors (CTMRG3DOctant): one step grows all six sides at once, so we store one corner c, one edge e and one face a, compressed with two projectors P_c and P_f (a step is exact without truncation).
-# Use: expectation_value(PEPO, obss, bpepsspace, envspace; ctm_alg = CTMRG3DOctant, ...); it needs an O with the cube symmetry (rot_invariance = true) and no symmetry sectors. O may be complex (see _symmetric_top_eigvecs).
+# Use: expectation_value(PEPO, obss, bpepsspace, envspace; ctm_alg = CTMRG3DOctant, ...); it needs an O with the cube symmetry (rot_invariance = true) and no symmetry sectors. O may be complex (see _complex_top_eigvecs).
 # Plain arrays: O[u, n, e, d, s, w], c[x, y, z] (the corner at (+,+,+), legs to -x, -y, -z), e[c-, c+, fU, fN] (the x-edge at (0,+,+)), a[o, +x, +y, -x, -y] (the up face at (0,0,+)).
 
 using LinearAlgebra: I, Diagonal, Hermitian, Symmetric, diagm, eigen, mul!, opnorm, qr, svd, svdvals, tr
@@ -29,7 +29,7 @@ mutable struct CTMRG3DOctant{T<:Number, TT} <: CTMRG3D_alg
     corner_projector::Symbol           # P_c from one octant (:octant) or from the whole cube of eight octants (:full or :fold, see ctmrg3D_full.jl)
     corner_exponent::Float64           # as fold_exponent, for corner_projector = :fold
     full_state::Any                    # :full only: the singular vectors of the last step (start of the next one)
-    eigensolver::Symbol                # how we find the top eigenvectors of ρ_F: :subspace, :block_lanczos, :dense_block_lanczos or :dense_eigen (see _octant_top_eigvecs)
+    eigensolver::Symbol                # how we find the top eigenvectors of ρ_F: :subspace, :block_lanczos, :dense_block_lanczos or :dense_eigen (see _octant_top_eigvecs), for a complex O :arnoldi, :dense_arnoldi or :dense_eigen
     stagnation_window::Int             # stagnation stop of leading_boundary (0 = off)
     stagnation_factor::Float64
 end
@@ -45,14 +45,16 @@ end
 #   face_projector: :unweighted, :sigma_weighted or :lead_weighted (P_f from the enlarged edge, _octant_face_projector_edge; :lead_weighted closes
 #         the corner legs with the leading eigenvector of σ instead of weighting them with σ)
 #   eigensolver: P_c from ρ_F by subspace iteration (:subspace), block Lanczos on ρ_F as a linear map (:block_lanczos), or ρ_F built as a dense matrix
-#         and then block Lanczos (:dense_block_lanczos) or a dense eigendecomposition (:dense_eigen)
+#         and then block Lanczos (:dense_block_lanczos) or a dense eigendecomposition (:dense_eigen). For a complex O :arnoldi, :dense_arnoldi or :dense_eigen (_complex_top_eigvecs).
+#         :auto -> :block_lanczos, and :arnoldi for a complex O
 #   stagnation_window, stagnation_factor: the stagnation stop of leading_boundary (0 = off)
 function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]), Vbp = oneunit(space(O)[1]), trunc_env = nothing, trunc_bpeps = nothing,
                        miniter::Int = 5, maxiter::Int = 150, tol::Float64 = 1e-8, verbosity::Int = 0, env0 = nothing, init::Symbol = :bp,
                        init_seed::Int = 1, max_seconds::Real = Inf, subspace_tol::Real = min(1e-6, 10 * tol), subspace_maxiter::Int = 30, oversample::Int = 8,
-                       trunc_window::Int = 4, trunc_rtol::Real = 1e-3, face_projector::Symbol = :lead_weighted, corner_projector::Symbol = :octant, fold_exponent::Real = 0.15, corner_exponent::Real = 0.0, eigensolver::Symbol = :block_lanczos, stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
+                       trunc_window::Int = 4, trunc_rtol::Real = 1e-3, face_projector::Symbol = :lead_weighted, corner_projector::Symbol = :octant, fold_exponent::Real = 0.15, corner_exponent::Real = 0.0, eigensolver::Symbol = :auto, stagnation_window::Int = 0, stagnation_factor::Real = 0.5, kwargs...) where {T,S}
     # a complex O without imaginary part: we continue with real numbers
     if T <: Complex && norm(imag(O.data)) <= 1e-12 * norm(O.data)
+        eigensolver in (:arnoldi, :dense_arnoldi) && (eigensolver = :auto)
         return CTMRG3DOctant(real(O); Vv, Vbp, trunc_env, trunc_bpeps, miniter, maxiter, tol, verbosity, env0, init, init_seed, max_seconds, subspace_tol, subspace_maxiter, oversample,
                              trunc_window, trunc_rtol, face_projector, fold_exponent, corner_projector, corner_exponent, eigensolver, stagnation_window, stagnation_factor)
     end
@@ -61,8 +63,9 @@ function CTMRG3DOctant(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]),
     face_projector in (:unweighted, :sigma_weighted, :lead_weighted, :full, :fold) || throw(ArgumentError("face_projector must be :unweighted, :sigma_weighted, :lead_weighted, :full or :fold, got :$face_projector"))
     corner_projector in (:octant, :full, :fold) || throw(ArgumentError("corner_projector must be :octant, :full or :fold, got :$corner_projector"))
     (T <: Real || (corner_projector === :octant && !(face_projector in (:full, :fold)))) || throw(ArgumentError("the projectors from the full cube need a real O"))
-    eigensolver in (:subspace, :block_lanczos, :dense_block_lanczos, :dense_eigen) ||
-        throw(ArgumentError("eigensolver must be :subspace, :block_lanczos, :dense_block_lanczos or :dense_eigen, got :$eigensolver"))
+    solvers = T <: Complex ? (:arnoldi, :dense_arnoldi, :dense_eigen) : (:block_lanczos, :subspace, :dense_block_lanczos, :dense_eigen)
+    eigensolver === :auto && (eigensolver = first(solvers))
+    eigensolver in solvers || throw(ArgumentError("eigensolver must be :auto or one of $solvers for an O with elements $T, got :$eigensolver"))
     o = convert(Array, O)
     _check_cube_symmetric(o)
     chi_env, chi_peps = dim(Vv), dim(Vbp)        # (expectation_value passes trunc_env = truncrank(dim(Vv)) as well: the same numbers)
@@ -235,17 +238,7 @@ _symmetric(ρ::AbstractMatrix{<:Real}) = Symmetric(ρ)
 _symmetric(ρ::AbstractMatrix) = ρ
 
 # Complex O: the two halves behind a bond are still the same tensor (contracted without complex conjugation), so ρ = Q·Qᵀ is complex symmetric and not Hermitian.
-# Its eigenvectors with vᵀv = 1 (no conjugation) give P with Pᵀ·P = 1, and we keep the ones with the largest |λ|. For a real ρ this is the usual eigendecomposition.
-function _symmetric_top_eigvecs(ρ::AbstractMatrix{T}, k; x0 = randn(Random.Xoshiro(1), T, size(ρ, 1)), tol = 1e-8) where {T}
-    n = size(ρ, 1)
-    if T <: Real || 4k >= n || n <= 200
-        ev = eigen(ρ)
-        order = sortperm(ev.values; by = abs, rev = true)[1:min(k, n)]
-        return ev.values[order], ev.vectors[:, order]
-    end
-    vals, vecs, _ = eigsolve(x -> ρ * x, x0, k, :LM; krylovdim = 2k + 20, maxiter = 50, tol = tol * opnorm(ρ, Inf), verbosity = 0)
-    return vals[1:min(k, end)], reduce(hcat, vecs[1:min(k, end)])
-end
+# Its eigenvectors with vᵀv = 1 (no conjugation) give P with Pᵀ·P = 1, and we keep the ones with the largest |λ| (_complex_top_eigvecs). For a real ρ this is the usual eigendecomposition.
 
 # V·C with (V·C)ᵀ·(V·C) = 1, for eigenvectors V of a complex symmetric matrix
 function _bilinear_orthonormal(V::AbstractMatrix{T}) where {T}
@@ -279,11 +272,35 @@ function KrylovKit.apply(op::_OctantRho, b::KrylovKit.Block)
     return KrylovKit.Block([Y[:, j] for j in axes(Y, 2)])
 end
 
+# The eigenvectors with the largest |λ| of the complex symmetric ρ_F, as many as V has columns. Lanczos needs a Hermitian matrix, so here we use Arnoldi:
+#   :arnoldi        Arnoldi (eigsolve of KrylovKit) on the linear map ρ_F = X·M·Xᵀ
+#   :dense_arnoldi  ρ_F built once as a dense matrix, then the same Arnoldi
+#   :dense_eigen    ρ_F built once as a dense matrix, then LAPACK; also for a small F, and when Arnoldi does not find all eigenvectors
+function _complex_top_eigvecs(solver, V::AbstractMatrix{T}, M, e, a, o; tol) where {T}
+    F, b = size(V)
+    dense() = @timeit to "octant: dense ρ_F" _octant_rho_dense(M, e, a, o)
+    (4b >= F || F <= 200) && (solver = :dense_eigen)
+    ρ = solver === :arnoldi ? nothing : dense()
+    if solver !== :dense_eigen
+        # estimate of the largest |λ|, so that the tolerance is relative to it
+        s = T(norm(ρ === nothing ? _octant_rhoV(V[:, 1:1], M, e, a, o) : ρ * V[:, 1:1]))
+        # we start from the sum of all start vectors: one almost exact eigenvector would stop Arnoldi after one value
+        x0 = vec(sum(V; dims = 2))
+        vals, vecs, info = @timeit to "octant: Arnoldi" eigsolve(_OctantRho(M, e, a, o, ρ, s), x0, b, :LM; krylovdim = 2b + 20, maxiter = 10, tol, verbosity = 0)
+        info.converged >= b && return s .* vals[1:b], reduce(hcat, vecs[1:b])
+        ρ === nothing && (ρ = dense())
+    end
+    ev = @timeit to "octant: dense eigen" eigen(ρ)
+    order = sortperm(ev.values; by = abs, rev = true)[1:b]
+    return ev.values[order], ev.vectors[:, order]
+end
+
 # Top nkeep eigenvectors of ρ_F = Q·Qᵀ, with the method env.eigensolver:
 #   :subspace             block subspace iteration with Rayleigh-Ritz on the linear map ρ_F = X·M·Xᵀ (block nkeep + oversample)
 #   :block_lanczos        block Lanczos of KrylovKit on the same linear map (block nkeep + oversample, Krylov dimension three blocks)
 #   :dense_block_lanczos  ρ_F built once as a dense matrix (_octant_rho_dense), then the same block Lanczos
 #   :dense_eigen          ρ_F built once as a dense matrix, then the top nkeep + oversample eigenpairs of LAPACK
+#   :arnoldi, :dense_arnoldi  only for a complex O, see _complex_top_eigvecs
 # All start from the P_c of the previous step (warm start, except :dense_eigen). Returns (U, λ, WU): U (F × k) orthonormal, λ the eigenvalues (descending),
 # WU = Qᵀ·U (F² × k), where k = nkeep moved by the gap cut (_gap_cut; with nkeep + oversample values we can also see the gap above nkeep).
 function _octant_top_eigvecs(env::CTMRG3DOctant, B, nkeep)
@@ -302,9 +319,8 @@ function _octant_top_eigvecs(env::CTMRG3DOctant, B, nkeep)
         end
         V = Matrix(qr(V).Q)
     end
-    if T <: Complex                                    # complex symmetric ρ_F: the eigenvectors of _symmetric_top_eigvecs, from the dense matrix
-        ρ = @timeit to "octant: dense ρ_F" _octant_rho_dense(M, e, a, o)
-        λ, Vk = @timeit to "octant: eigenvectors of the complex ρ_F" _symmetric_top_eigvecs(ρ, b; x0 = V[:, 1], tol = env.subspace_tol)
+    if T <: Complex                                    # complex symmetric ρ_F
+        λ, Vk = @timeit to "octant: eigenvectors of the complex ρ_F" _complex_top_eigvecs(env.eigensolver, V, M, e, a, o; tol = env.subspace_tol)
         k = _gap_cut(abs.(λ), min(nkeep, length(λ)); window = env.trunc_window, rtol = env.trunc_rtol, margin = b == F ? 0 : 1)
         U = _bilinear_orthonormal(Vk[:, 1:k])
         return U, abs.(λ[1:k]), @timeit to "octant: Qᵀ·P_c (for C')" _octant_QtV(U, B, e, a, o)
