@@ -32,7 +32,7 @@ function lattice_asymmetry(PEPO, m)
 end
 
 # The data of a PEPO file together with those of the other β that were in it already, sorted by β; the start states of the checks are a list per step and χpeps.
-# What only one of the two has, such as the 2D tensors when the traced O of the other β is complex, we leave out.
+# What only one of the two has, such as the 2D tensors when the traced O of the other β is complex, we leave out, and also empty lists (the method local has no cut_s).
 const PER_BETA = (:beta, :pepo3d, :pepo3d_nosym, :pepo3d_complex, :O, :M, :evolve_s, :cut_s)
 is_in(β, betas) = any(b -> isapprox(b, β; atol = 1.0e-10), betas)
 function merge_betas(data, old)
@@ -40,7 +40,8 @@ function merge_betas(data, old)
     order = sortperm(vcat(old["beta"][keep], data.beta))
     merged(x, y) = vcat(x[keep], y)[order]
     value(k) = k in PER_BETA ? merged(old[String(k)], data[k]) : k === :psi_start ? [map(merged, x, y) for (x, y) in zip(old["psi_start"], data.psi_start)] : data[k]
-    return (; (k => value(k) for k in keys(data) if haskey(old, String(k)))...)
+    in_both(k) = haskey(old, String(k)) && !(k in PER_BETA && (isempty(data[k]) || isempty(old[String(k)])))
+    return (; (k => value(k) for k in keys(data) if in_both(k))...)
 end
 
 function make_pepo_file(name)
