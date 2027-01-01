@@ -1,5 +1,5 @@
 # The vbPEPS run on the tensors of the PEPO file, shared by run_vbpeps.jl and the checks of the vbPEPS: the settings of the optimization, one start of one observation, and the start rules.
-# It works with BetterPEPSKit (environment development/fast_vbpeps, module FastBpeps); vbpeps_observe_pepskit is the same observation with PEPSKit (the clone), only for check_vbpeps_implementations.jl.
+# It works with BetterPEPSKit (environment development/fast_vbpeps, module FastBpeps).
 
 # boundary CTMRG: C4v symmetric (every PEPO has the symmetry of the square layer), block-Krylov decompositions (sparse) and the gap cut (truncation_*); its error often stays at 1e-8 - 1e-6 (gap cut),
 # a lower tolerance only runs to boundary_maxiter. The gradient keeps the environments fixed (differentiate_environment = false).
@@ -35,18 +35,6 @@ function vbpeps_warmup(input, chipeps, chienv; start = :bp)
     FastBpeps.copy_state!("warmup", key)
     vbpeps_observe("warmup", input, chipeps, chienv, :warm, Inf; tiny...)
     return nothing
-end
-
-# The same observation with PEPSKit (ClusterExpansions.bpeps_optimize), from a random start state after `start` power steps with the seed of the PEPO file. PEPO: the 3D PEPO
-function vbpeps_observe_pepskit(PEPO, obss, chipeps, chienv, start, seed, allowed)
-    Random.seed!(seed)
-    kw = (; boundary_alg_type = C4vCTMRG, symmetrization = RotateReflect(), VBPEPS_KWARGS.boundary_tol, VBPEPS_KWARGS.boundary_maxiter, VBPEPS_KWARGS.boundary_verbosity, VBPEPS_KWARGS.gradient_tol,
-          gradient_maxiter = 5, gradient_krylovdim = 20, VBPEPS_KWARGS.optimizer_memory, VBPEPS_KWARGS.optimizer_tol, VBPEPS_KWARGS.optimizer_maxiter, VBPEPS_KWARGS.optimizer_verbosity,
-          differentiate_environment = false)
-    r = ClusterExpansions.bpeps_optimize(PEPO, ℂ^chipeps, ℂ^chienv; state0 = nothing, maxiter_init = start, max_seconds = allowed, kw...)
-    m = ComplexF64.(ClusterExpansions.bpeps_observables(PEPO, obss, r))
-    f_fresh = ClusterExpansions.bpeps_fresh_cost(PEPO, r.psi, ℂ^chienv; kw...)
-    return (; r.cost, r.numfg, r.timed_out, normgrad = r.normgradhistory === nothing ? NaN : last(r.normgradhistory), m, f_fresh)
 end
 
 # The text of the column check

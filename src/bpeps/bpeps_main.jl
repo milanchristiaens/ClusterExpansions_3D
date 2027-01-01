@@ -6,7 +6,8 @@
 struct BpepsTimeLimit <: Exception end
 
 # Find the boundary PEPS of the 3D PEPO.
-# Returns (; psi, env2, env3, cost, numfg, normgradhistory, timed_out); psi is an InfinitePEPS, env3 is the CTMRG environment of <psi|O|psi>.
+# Returns (; psi, env2, env3, cost, numfg, normgradhistory, timed_out, history); psi is an InfinitePEPS, env3 is the CTMRG environment of <psi|O|psi>,
+# history the time (s) and the cost after every LBFGS iteration.
 #   max_seconds: once one LBFGS iteration is finished, stop at the first iteration end or cost-function call after max_seconds since the start of this
 #     call (default Inf = no limit); then the last finished iterate is returned with timed_out = true, numfg = number of cost-function calls and
 #     normgradhistory = nothing
@@ -63,6 +64,7 @@ function bpeps_optimize(
     ncalls = Ref(0)
     iters_done = Ref(0)
     last_state = Ref{Any}(nothing)
+    history = Tuple{Float64, Float64}[]
     function counted_costfun(x)
         # Check if time is finished after a single cost evaluation/call inside a LBFGS step
         iters_done[] > 0 && time() - t_start > max_seconds && throw(BpepsTimeLimit())
@@ -75,6 +77,7 @@ function bpeps_optimize(
     function finalize_limited!(x, f, g, numiter)
         x, f, g = finalize!(x, f, g, numiter)
         last_state[] = (x, f)
+        push!(history, (time() - t_start, f))
         iters_done[] = numiter
         # Check if time is finished after a full LBFGS step
         numiter > 0 && time() - t_start > max_seconds && throw(BpepsTimeLimit())
@@ -100,7 +103,7 @@ function bpeps_optimize(
     end
 
     # Return the NamedTuple
-    return (; psi, env2, env3, cost, numfg, normgradhistory, timed_out)
+    return (; psi, env2, env3, cost, numfg, normgradhistory, timed_out, history)
 end
 
 # The cost -log|λ3/λ2| of psi with new environments (bpeps_initial_environment, then the CTMRG of bpeps_optimize to convergence) instead of the

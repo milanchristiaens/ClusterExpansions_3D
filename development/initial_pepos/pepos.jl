@@ -306,8 +306,9 @@ function cut_start_bond(ψ, k, χ)
     return apply(apply(ψ, n, Q), s, conj(Q))
 end
 
-# input: a row of load_bpeps_tensors; O is packed with the legs (DOWN, UP; N, E, S, W). Returns the packed start state with bond dimension χ
-function bp_start_state(input, χ)
+# input: a row of load_bpeps_tensors; O is packed with the legs (DOWN, UP; N, E, S, W). Returns the packed start state with bond dimension χ;
+# seed: of the noise
+function bp_start_state(input, χ; seed = BP_START_SEED)
     o = permutedims(input.O.data, (2, 3, 4, 1, 5, 6))          # [U, N, E, D, S, W]
     μ = bp_messages(o)[1]
     # DOWN is the leg to the next layer: [D, N, E, S, W]
@@ -315,7 +316,7 @@ function bp_start_state(input, χ)
     ψ = permutedims(ψ, (3, 1, 2, 4, 5))
     ψ = cut_start_bond(cut_start_bond(ψ, 1, χ), 2, χ)
     cod, dom = input.O.cod[1:1], [(χ, false), (χ, false), (χ, true), (χ, true)]
-    arr = BP_START_NOISE * maximum(abs, ψ) .* randn(Random.Xoshiro(BP_START_SEED), eltype(ψ), (cod[1][1], χ, χ, χ, χ))
+    arr = BP_START_NOISE * maximum(abs, ψ) .* randn(Random.Xoshiro(seed), eltype(ψ), (cod[1][1], χ, χ, χ, χ))
     arr[map(n -> 1:n, size(ψ))...] = ψ                         # noise only in the directions that ψ does not fill
     return (; cod, dom, data = arr / norm(arr))
 end

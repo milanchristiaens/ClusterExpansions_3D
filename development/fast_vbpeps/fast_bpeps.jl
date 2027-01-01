@@ -245,6 +245,7 @@ function bpeps_optimize(
     iters_done = Ref(0)
     jumps = Ref(0)
     last_state = Ref{Any}(nothing)
+    history = Tuple{Float64, Float64}[]     # the time (s) and f after every iteration
 
     # Guard (guard_every > 0): every guard_every iterations (every guard_early_every up to iteration guard_early_until), or when the gradient norm
     # jumps above guard_jump times its lowest value so far,
@@ -274,6 +275,7 @@ function bpeps_optimize(
     function finalize_limited!(x, f, g, numiter)
         x, f, g = finalize!(x, f, g, numiter)
         last_state[] = (x, f)
+        push!(history, (time() - t_start, f))
         iters_done[] = numiter
         # x = (peps, env2, env3), needed to give because g⋅g depends on location x of curved parameter space
         ng = sqrt(PEPSKit.real_inner(x, g, g))
@@ -367,7 +369,7 @@ function bpeps_optimize(
     numfg = ncalls[]
     normgrad = normgradhistory === nothing ? NaN : last(normgradhistory)
     return (; psi, env2, env3, cost, numfg, normgrad, timed_out, stalled = stalled[], guard_checks = guard_checks[], guard_stopped = guard_stopped[],
-             guard_good_iter = guard_good_iter[], round = current[], jumps = jumps[], checked = guard_every > 0 && !timed_out && !guard_stopped[])
+             guard_good_iter = guard_good_iter[], round = current[], jumps = jumps[], history, checked = guard_every > 0 && !timed_out && !guard_stopped[])
 end
 
 # ⟨M⟩ = ⟨ψ|M|ψ⟩ / ⟨ψ|O|ψ⟩ on the converged state (M = the 2D tensor of the observable, bpeps_pepo_tensor(PEPO, obs) of ClusterExpansions)
@@ -424,7 +426,7 @@ function run_observation(key::String, Op, Mp, psi0p, χpeps::Int, χenv::Int; wa
     sp = spectra ? (; bpeps_transfer_spectra(result.r)..., psi = convert(Array, result.r.psi[1, 1])) : (;)
     return (; cost = result.r.cost, numfg = result.r.numfg, timed_out = result.r.timed_out, stalled = result.r.stalled, normgrad = result.r.normgrad,
             m = Mp isa AbstractVector ? result.ms : only(result.ms), f_fresh, guard_checks = result.r.guard_checks, guard_stopped = result.r.guard_stopped,
-            guard_good_iter = result.r.guard_good_iter, round = result.r.round, jumps = result.r.jumps, sp...)
+            guard_good_iter = result.r.guard_good_iter, round = result.r.round, jumps = result.r.jumps, history = result.r.history, sp...)
 end
 
 # The state of the kept start becomes the warm start of the next observation
