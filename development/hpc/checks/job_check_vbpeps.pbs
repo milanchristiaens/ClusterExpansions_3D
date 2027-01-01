@@ -1,6 +1,6 @@
 #!/bin/bash
-# One check of the vbPEPS: CHECK = starts, versions or diff_env (development/checks/vbpeps/check_vbpeps_<CHECK>.jl). The checks read their CE_* settings from qsub -v.
-# versions: one job per CE_VERSION (submit_check_vbpeps_versions.sh); IMPL=pepskit takes the ClusterExpansions environment, for its versions starts and sander.
+# The checks of the vbPEPS: CHECK = versions, one job per CE_VERSION (submit_check_vbpeps_versions.sh). The script reads its CE_* settings from qsub -v.
+# IMPL=pepskit takes the ClusterExpansions environment, for CE_VERSION = starts and sander.
 #PBS -A starting_2026_079
 #PBS -N check_vbpeps
 #PBS -l nodes=1:ppn=4

@@ -1,4 +1,4 @@
-# The vbPEPS run on the tensors of the PEPO file, shared by run_vbpeps.jl and the checks of the vbPEPS: the settings of the optimization, one start of one observation, and the start rules.
+# The vbPEPS run on the tensors of the PEPO file, shared by run_vbpeps.jl and the checks of the vbPEPS: the settings of the optimization, one start of one observation, and the start.
 # It works with BetterPEPSKit (environment development/fast_vbpeps, module FastBpeps).
 
 # boundary CTMRG: C4v symmetric (every PEPO has the symmetry of the square layer), block-Krylov decompositions (sparse) and the gap cut (truncation_*); its error often stays at 1e-8 - 1e-6 (gap cut),
@@ -48,74 +48,14 @@ function vbpeps_check_text(res, note)
 end
 
 # ======================================================================================================================
-# The start rules
+# The start
 # ======================================================================================================================
-# Start rule of the vbPEPS (check_vbpeps_starts.jl). After every optimization we recompute f with fresh environments (f_fresh); if it differs
-# more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment and we start again with the next start. 
-# The current order (found emperically): 
-#    If far away from β_c: first try k0, if k0 failed try k1.
-#    If close to β_c (within VBPEPS_K1_WINDOW of βc): first try k1, if k1 failed try k0
-# If warm start is enabled (not default): then same as above but first run/test warm, if that fails go to k0/k1 checks
-# We keep the first run that passes the check; if none passes, the run with the
-# smallest difference (the f_fresh of a failed run is not reliable either). The first start gets at most VBPEPS_FIRST_FRACTION of the time, so that
-# a retry always keeps the rest; a retry needs at least VBPEPS_RETRY_MIN_S seconds left.
+# After the optimization we recompute f with fresh environments (f_fresh); if it differs more than VBPEPS_CHECK_TOL from the f of the run, the run sat on a wrong environment.
 const VBPEPS_CHECK_TOL = env_override("CE_CHECK_TOL", s -> parse(Float64, s), 1.0e-5)
-const VBPEPS_K1_WINDOW = 0.006
-const VBPEPS_FIRST_FRACTION = 2 / 3
-const VBPEPS_RETRY_MIN_S = 120.0
-
 start_name(s) = s === :warm ? "warm" : s === :bp ? "bp" : "k$s"
 
-# run_start(s, seconds) runs one start s (:warm, 0 or 1 power steps) with at most `seconds` and returns (; res, state); res has cost, numfg,
-# timed_out, normgrad, m and f_fresh. Returns (; kept = the kept run, runs = all runs, note = a text for the check column).
-function vbpeps_starts(run_start, β, βc, allowed; warm::Bool = false)
-    # True if nearby beta_c
-    near = !warm && βc !== nothing && abs(β - βc) <= VBPEPS_K1_WINDOW + 1.0e-12
-    # List of starts to try in what order for each β
-    todo = Any[(warm ? [:warm, 0, 1] : near ? [1, 0] : [0, 1])...]
-    runs = []
-    t0 = time()
-    while !isempty(todo)
-        # Next start to try:
-        s = popfirst!(todo)
-        # Allowed time left
-        left = allowed - (time() - t0)
-        # First starts always starts, next start only if enough time left
-        isempty(runs) || left >= VBPEPS_RETRY_MIN_S || break
-        # Run the vbpeps with given start and given time budget
-        r = run_start(s, isempty(runs) ? VBPEPS_FIRST_FRACTION * allowed : left)
-        # A run that the guard stopped before any check passed returns its start state: we count it as failed
-        stuck = get(r.res, :guard_stopped, false) && get(r.res, :guard_good_iter, -1) == 0
-        # Check the fresh f with obtained f (also for unguarded vbPEPS runs)
-        ok = !stuck && isfinite(r.res.f_fresh) && abs(r.res.f_fresh - r.res.cost) <= VBPEPS_CHECK_TOL
-        push!(runs, (; start = s, r.res, r.state, ok, stuck))
-        # Stop at first good run
-        ok && break
-    end
-
-    # Choose the best fitting result
-    Δf(r) = !r.stuck && isfinite(r.res.f_fresh) ? abs(r.res.f_fresh - r.res.cost) : Inf
-    good = filter(r -> r.ok, runs)
-    kept = isempty(good) ? runs[argmin(map(Δf, runs))] : only(good)
-    Δfs(r) = string(round(Δf(r); sigdigits = 2))
-    run_note(r) = r.stuck ? "guard stop at the start" : "f_fresh $(round(r.res.f_fresh; sigdigits = 8)) Δf $(Δfs(r))"
-    note = "start $(start_name(kept.start))" * (length(runs) == 1 ? (kept.stuck ? " (guard stop at the start)" : " (Δf $(Δfs(kept)))") :
-           " of " * join(["$(start_name(r.start)): $(run_note(r))" for r in runs], " / ")) *
-           (isempty(good) ? "; fresh-f check failed" : "")
-    return (; kept, runs, note)
-end
-
-# The start of the old vbPEPS method (case k20): one cold start after K20_STEPS power steps with all the time, no fresh check and no retry.
-# Returns the same as vbpeps_starts.
-const K20_STEPS = 20
-function vbpeps_k20_start(run_start, allowed)
-    r = run_start(K20_STEPS, allowed)
-    kept = (; start = K20_STEPS, r.res, r.state, ok = true, stuck = false)
-    return (; kept, runs = [kept], note = "start k$K20_STEPS (no fresh check)")
-end
-
-# The BP start, the start of run_vbpeps.jl: one cold start from the BP start state (bp_start_state in pepos.jl) with all the
-# time and the fresh-f check, no retry. Returns the same as vbpeps_starts.
+# The BP start, the start of run_vbpeps.jl: run_start(s, seconds) runs the start s with at most `seconds` and returns (; res, state); one cold start from the BP start state (bp_start_state in pepos.jl) with all the
+# time and the fresh-f check, no retry. Returns (; kept = the run, runs, note = a text for the check column).
 function vbpeps_bp_start(run_start, allowed)
     r = run_start(:bp, allowed)
     stuck = get(r.res, :guard_stopped, false) && get(r.res, :guard_good_iter, -1) == 0

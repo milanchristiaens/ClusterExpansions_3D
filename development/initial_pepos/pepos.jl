@@ -307,10 +307,10 @@ function cut_start_bond(ψ, k, χ)
 end
 
 # input: a row of load_bpeps_tensors; O is packed with the legs (DOWN, UP; N, E, S, W). Returns the packed start state with bond dimension χ;
-# seed: of the noise
-function bp_start_state(input, χ; seed = BP_START_SEED)
+# seed: of the noise; message: another vector instead of the BP message
+function bp_start_state(input, χ; seed = BP_START_SEED, message = nothing)
     o = permutedims(input.O.data, (2, 3, 4, 1, 5, 6))          # [U, N, E, D, S, W]
-    μ = bp_messages(o)[1]
+    μ = message === nothing ? bp_messages(o)[1] : message
     # DOWN is the leg to the next layer: [D, N, E, S, W]
     ψ = dropdims(sum(reshape(μ, :, 1, 1, 1, 1, 1) .* o; dims = 1); dims = 1)
     ψ = permutedims(ψ, (3, 1, 2, 4, 5))
