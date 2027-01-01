@@ -1,5 +1,5 @@
 # Times the plans of the plan file src/utility/onesite_plans.csv (written by find_orders_ome.jl): the sliced contraction `contract_onesite` with a given contraction tree and given cut bonds, each plan in a fresh child julia process.
-# The times go into the plan file and, with all repetitions, into results.csv of a new run folder in data/contraction_plans/benchmark_contract_onesite/, together with the plots.
+# The times go into the plan file and, with all repetitions, into results_<machine>.csv in data/contraction_plans/benchmark_contract_onesite. A plan that is already in that file is not timed again.
 
 using Printf, LinearAlgebra
 using TensorKit
@@ -19,15 +19,15 @@ const CE = ClusterExpansions
 const PROFILE = Symbol(get(ENV, "CE_BENCH_PROFILE", "laptop"))
 const PROFILES = Dict(
     :laptop   => (; machine = "laptop",   ram_min = 0, ram_max = 3, dims = [(11, 5, 3)],                         allocators = ["reuse", "manual"], max_hours = 10,
-                  sources = nothing, run_dir = ""),
+                  sources = nothing),
     :hpc      => (; machine = "hortense", ram_min = 3, ram_max = 3, dims = [(8, 4, 3), (10, 5, 3), (12, 4, 3), (12, 5, 3), (16, 4, 3), (16, 5, 3), (16, 6, 3), (18, 6, 3)],
                   allocators = ["reuse"], max_hours = 16,
-                  sources = nothing, run_dir = ""),
+                  sources = nothing),
     :hpc29    => (; machine = "hortense", ram_min = 29, ram_max = 29, dims = [(8, 4, 3), (10, 5, 3), (12, 4, 3), (12, 5, 3), (16, 4, 3), (16, 5, 3), (16, 6, 3), (18, 6, 3)],
                   allocators = ["reuse"], max_hours = 16,
-                  sources = nothing, run_dir = ""),
+                  sources = nothing),
     :validate => (; machine = "hortense", ram_min = 3, ram_max = 3, dims = [(8, 4, 3), (11, 5, 3), (18, 6, 3)],  allocators = ["reuse", "manual"], max_hours = 13,
-                  sources = ["current", "ome-sc"], run_dir = ""),
+                  sources = ["current", "ome-sc"]),
 )
 haskey(PROFILES, PROFILE) || error("unknown profile :$PROFILE (CE_BENCH_PROFILE): use laptop, hpc, hpc29 or validate")
 const P = PROFILES[PROFILE]
@@ -37,23 +37,21 @@ const PLAN_FILE  = CE.ONESITE_PLAN_FILE   # plan file that is read and updated (
 const ENV_LOADER = get(ENV, "CE_BENCH_ENV", "mock") == "real" ? "development/contraction_plans/tools/env_loader_pepo.jl" : nothing
 const MOCK_SEED  = 1                      # seed of the random mock environment: the same seed gives the same environment for all plans of the same dimensions
 const T_MOCK     = Float64                # element type of the mock environment (the CE Ising PEPOs are Float64); only the plans made for it (column eltype) are timed
-const REPS       = 2                      # timed repetitions of the contraction after the warm-up (the fastest is used; all are in results.csv)
+const REPS       = 2                      # timed repetitions of the contraction after the warm-up (the fastest is used; all are in the results file)
 const ALLOCATORS = P.allocators           # the allocators whose rows are timed (missing rows are added first, see above): ["reuse"], ["manual"] or both
 const FORCE      = true                   # true = run also if the estimated memory exceeds 85 % of the free memory
 const RAM_MIN_GIB = P.ram_min             # only plans made for a RAM budget (column ram_gib of the plan file) of at least RAM_MIN_GIB ...
 const RAM_BUDGET_GIB = P.ram_max          # ... and at most RAM_BUDGET_GIB are timed (laptop 0-3, Hortense 3)
 const DIMS = P.dims                       # nothing = all dimensions of the plan file; or a list such as [(8, 4, 3), (12, 4, 3)] for (chi_env, chi_peps, D)
-const SOURCES = P.sources                 # nothing = all tree kinds; or a list such as ["current", "ome-sc"] (tree_kind of plot_contraction_plans.jl)
+const SOURCES = P.sources                 # nothing = all tree kinds; or a list such as ["current", "ome-sc"] (tree_kind of tools/bench_results.jl)
 const MAX_FLOPS  = 1.0e15                 # plans whose model flops (all slices together) exceed this are not timed (Inf = no limit)
 const MAX_SLICES = 20_000                 # plans with more slices than this are not timed (Inf = no limit)
 const MAX_HOURS  = P.max_hours            # no new group of dimensions is started if it is predicted not to finish within this many hours after the start (see above)
-const RUN_DIR    = P.run_dir              # "" = new run folder; the NAME of an existing run folder (for example "20261111_2230") = continue that run / make its plots again
 # ======================================================================================================================
 
-# The plots and the results.csv functions are only needed by the parent process (loading Plots takes long: the children do not do it)
-any(==("--child"), ARGS) || include(joinpath(@__DIR__, "plot_contraction_plans.jl"))
+include(joinpath(@__DIR__, "tools", "bench_results.jl"))
 
-# WHAT IS MEASURED (the plan file gets: time, machine, rss_gib, pool_gib, sys_s, minflt, check, note; results.csv has all repetitions and more)
+# WHAT IS MEASURED (the plan file gets: time, machine, rss_gib, pool_gib, sys_s, minflt, check, note; the results file has all repetitions and more)
 #   time: wall time of the whole sliced contraction (fastest of REPS, GC.gc() before each), without compilation
 #   model_*, tracked_gib: cost model and peak bytes of the temporaries of one slice (screen only)
 #   rss_gib: peak resident memory of the whole child process; pool_gib: what the ReuseAllocator asked the OS for at its high-water mark
@@ -334,23 +332,23 @@ end
 # Round to 6 significant digits (NaN and 0 stay as they are), for the plan file
 rnd(x) = (isfinite(x) && x != 0) ? round(x; sigdigits = 6) : x
 
-# The settings of this run, written (appended) to settings.txt of the run folder
-function write_settings(outdir)
-    open(joinpath(outdir, "settings.txt"), "a") do io
+# The settings of this run, added to settings_<machine>.txt
+function write_settings()
+    open(bench_path("benchmark_contract_onesite", "settings_$MACHINE.txt"), "a") do io
         println(io, "start: ", Libc.strftime("%Y-%m-%d %H:%M:%S", time()))
         println(io, "Julia ", VERSION, ", threads ", Threads.nthreads(), ", BLAS threads ", BLAS.get_num_threads(), " (", blas_name(), ")")
         println(io, "memory GiB: total ", round(GiB(Sys.total_memory()), digits = 1), ", free at start ", round(GiB(Sys.free_memory()), digits = 1))
         println(io, "PLAN_FILE = ", PLAN_PATH)
         println(io, "ENV_LOADER = ", ENV_LOADER, ", MOCK_SEED = ", MOCK_SEED, ", T_MOCK = ", T_MOCK, ", REPS = ", REPS, ", ALLOCATORS = ", ALLOCATORS, ", FORCE = ", FORCE)
         println(io, "PROFILE = ", PROFILE, ", MACHINE = ", MACHINE, ", host = ", gethostname())
-        println(io, "RAM_MIN_GIB = ", RAM_MIN_GIB, ", RAM_BUDGET_GIB = ", RAM_BUDGET_GIB, ", DIMS = ", DIMS, ", MAX_HOURS = ", MAX_HOURS, ", RUN_DIR = \"", RUN_DIR, "\"")
+        println(io, "RAM_MIN_GIB = ", RAM_MIN_GIB, ", RAM_BUDGET_GIB = ", RAM_BUDGET_GIB, ", DIMS = ", DIMS, ", MAX_HOURS = ", MAX_HOURS)
         println(io)
     end
 end
 
 
 # Main function, if in child mode: runs one plan
-# Otherwise it is the parent: times all selected plans that are not in results.csv of the run folder yet, writes the measurements back, and makes the plots
+# Otherwise it is the parent: times all selected plans that are not in the results file yet, and writes the measurements back
 function main()
     # Define Dict o: holding the command-line options of the current process; only a child has them
     o = parse_cli(ARGS)
@@ -383,7 +381,7 @@ function main()
         T = CE.onesite_eltype(env, M)
         d_env = CE.onesite_dims(env, M)
     end
-    # The environment as written into results.csv; only the rows of results.csv with this environment count as done
+    # The environment as written into the results file; only the rows with this environment count as done
     envtag = ENV_LOADER === nothing ? "mock seed $MOCK_SEED $T" : "real $T"
 
     # The groups of dimensions that are timed: all of them for the mock environment (or those of DIMS); for the real environment only the one with its dimensions
@@ -407,15 +405,14 @@ function main()
         env = M = nothing; GC.gc()
     end
 
-    # The run folder, and the rows of results.csv that are already in it (empty for a new run)
-    outdir = isempty(RUN_DIR) ? bench_run_dir(@__FILE__) : existing_bench_run_dir(@__FILE__, RUN_DIR)
-    resultspath = joinpath(outdir, "results.csv")
+    # The results file of this machine, and the rows that are already in it
+    resultspath = bench_path("benchmark_contract_onesite", "results_$MACHINE.csv")
     isfile(resultspath) || open(io -> println(io, BENCH_HEADER), resultspath, "w")
-    write_settings(outdir)
-    rows = read_bench_results(resultspath)                      # ALL rows of the run folder (the plots use these)
+    write_settings()
+    rows = read_bench_results(resultspath)
     nold = length(rows)
 
-    # reference value and fingerprint of the first plan of every group of dimensions (also from the rows of an earlier part of this run)
+    # reference value and fingerprint of the first plan of every group of dimensions (also from the rows of earlier runs)
     refs = Dict{Any,ComplexF64}(); fps = Dict{Any,Float64}()
     for r in rows
         (isfinite(r.tmin) && r.env == envtag) || continue
@@ -423,10 +420,12 @@ function main()
         haskey(refs, g) || (refs[g] = complex(r.re, r.im); fps[g] = r.fp)
     end
     # Define a Dict which given row info as key, returns Boolean which tells you if it was already timed
-    isdone(g, name, alloc) = any(r -> (r.chi_env, r.chi_peps, r.D) == g && r.name == name && r.alloc == alloc && r.env == envtag && isfinite(r.tmin), rows)
+    # (the cuts and the budget too, because the number in the name changes when the plan file gets new plans)
+    isdone(g, p) = any(r -> (r.chi_env, r.chi_peps, r.D) == g && (r.name, r.cuts, r.ram_gib, r.alloc) == (p.name, join(p.cuts, " "), p.ram_gib, p.allocator) &&
+                            r.env == envtag && r.blas == BLAS.get_num_threads() && isfinite(r.tmin), rows)
 
     println("plan file: ", PLAN_PATH, "  (", length(plans), " plans)")
-    println("run folder: ", outdir, "  (", nold, " results in it already)")
+    println("results file: ", resultspath, "  (", nold, " rows in it already)")
     println("selected: plans for RAM budget ", RAM_MIN_GIB, "-", RAM_BUDGET_GIB, " GiB and element type ", T, " (machine ", MACHINE, "), ", length(groups), " dimension sets, cheapest first: ", join(("(" * join(g, ",") * ")" for g in groups), " "))
     print_system_info()
 
@@ -447,7 +446,7 @@ function main()
             (isfinite(r.ram_gib) && RAM_MIN_GIB <= r.ram_gib <= RAM_BUDGET_GIB) || continue
             r.allocator in ALLOCATORS || continue
             (SOURCES === nothing || tree_kind(r.source) in SOURCES) || continue
-            isdone(g, r.name, r.allocator) && continue
+            isdone(g, r) && continue
             cost = CE.onesite_cost(CE.onesite_reorder(r.tree, d; cuts = r.cuts), d; cuts = r.cuts)
             # we skip plans that are predicted to take far too long (for example an OME slicing with very many slices)
             if cost.flops > MAX_FLOPS || cost.slices > MAX_SLICES
@@ -484,7 +483,7 @@ function main()
                 try
                     append_bench_row(resultspath, row)
                 catch e
-                    @warn "could not write results.csv (the row is kept in memory, the plots still work)" exception = e
+                    @warn "could not write the results file (the row is only kept in memory)" exception = e
                 end
             end
 
@@ -530,7 +529,7 @@ function main()
             # the environment must be the same one as for the first plan of these dimensions
             note = ""
             if haskey(fps, g)
-                if res.fp != fps[g]
+                if !isapprox(res.fp, fps[g]; rtol = 1.0e-12)
                     note = "ENVIRONMENT DIFFERS from the first plan of these dimensions (fingerprint $(res.fp) against $(fps[g]))"
                     println(stderr, "    WARNING: ", note)
                 end
@@ -547,32 +546,29 @@ function main()
             # Write the measurements back into THE row of the plan file (time = fastest repetition, rss_gib, pool_gib, sys_s, minflt, check, note)
             planfile_update(key, (time_s = rnd(minimum(res.times)), rss_gib = rnd(res.rss), pool_gib = rnd(res.pool),
                                   sys_s = rnd(res.sys), minflt = rnd(res.minflt), check = rnd(c), note = note), envkind)
-            println(stderr, "    ", timecol, " = ", rnd(minimum(res.times)), " (reps ", join(round.(res.times; digits = 2), ", "), "), written into the plan file and results.csv")
+            println(stderr, "    ", timecol, " = ", rnd(minimum(res.times)), " (reps ", join(round.(res.times; digits = 2), ", "), "), written into the plan file and the results file")
         end
     end
 
     # Summary on screen
     new_rows = rows[(nold + 1):end]
-    isempty(new_rows) ? println("\nnothing to time in this run (all selected plans are in results.csv, or the time did not suffice)") : print_table(new_rows)
-    ok = filter(r -> isfinite(r.tmin), rows)
+    isempty(new_rows) ? println("\nnothing to time in this run (all selected plans are in the results file, or the time did not suffice)") : print_table(new_rows)
+    ok = filter(r -> isfinite(r.tmin) && r.env == envtag, rows)
     println("\nenvironment check (same environment for all plans of the same dimensions):")
     for g in unique((r.chi_env, r.chi_peps, r.D) for r in ok)
         sel = [r for r in ok if (r.chi_env, r.chi_peps, r.D) == g]
-        @printf("  (%s): %d plans, same environment: %s, largest check %.1e\n", join(g, ","), length(sel), length(unique(r.fp for r in sel)) == 1 ? "yes" : "NO", maximum(r.check for r in sel))
+        @printf("  (%s): %d plans, same environment: %s, largest check %.1e\n", join(g, ","), length(sel), all(r -> isapprox(r.fp, sel[1].fp; rtol = 1.0e-12), sel) ? "yes" : "NO", maximum(r.check for r in sel))
     end
     println("\ntotal time of this run: ", round((time() - t_start) / 60, digits = 1), " min")
     println("results: ", resultspath)
-
-    # The plots (from ALL rows of the run folder); each plot in its own try
-    make_all_benchmark_plots(rows, outdir)
 end
 
-# Write into the plan file; if that fails (on Windows, a file in a OneDrive folder can be locked for a moment) the run goes on: results.csv has the data anyway
+# Write into the plan file; if that fails (on Windows, a file in a OneDrive folder can be locked for a moment) the run goes on: the results file has the data anyway
 function planfile_update(key, vals, envkind)
     try
         CE.onesite_update_plans(PLAN_PATH, [merge(key, vals, (; machine = MACHINE))]; env = envkind)
     catch e
-        @warn "could not update the plan file (the result is in results.csv)" exception = e
+        @warn "could not update the plan file (the result is in the results file)" exception = e
     end
     return nothing
 end

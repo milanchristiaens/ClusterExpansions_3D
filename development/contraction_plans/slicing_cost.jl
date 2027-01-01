@@ -6,6 +6,7 @@ using Printf, LinearAlgebra
 using TensorKit
 using ClusterExpansions
 const CE = ClusterExpansions
+include(joinpath(@__DIR__, "tools", "bench_results.jl"))
 
 # ======================================================================================================================
 # SETTINGS (a Hortense job may pass CE_SLICING_DIMS, CE_SLICING_GC, CE_SLICING_HOURS, CE_SLICING_SUMMARY, CE_SLICING_TREE, CE_SLICING_RAM)
@@ -14,7 +15,7 @@ parse_dims(s) = [Tuple(parse.(Int, split(g, ','))) for g in split(s, ';') if !is
 const DIMS = parse_dims(get(ENV, "CE_SLICING_DIMS", "8,4,3;12,4,3;10,5,3;12,5,3;16,4,3"))  # (χenv, χpeps, D), cheapest first
 const GC_EVERYS = parse.(Int, split(get(ENV, "CE_SLICING_GC", "1,10"), ','))                # gc_every of contract_onesite_sliced
 const MAX_HOURS = parse(Float64, get(ENV, "CE_SLICING_HOURS", "8"))                         # no new child is started after this many hours
-const SUMMARY_ONLY = get(ENV, "CE_SLICING_SUMMARY", "")      # name of an existing run folder: only remake its summary
+const SUMMARY_ONLY = get(ENV, "CE_SLICING_SUMMARY", "false") == "true"   # true: nothing is timed, we only make the summary of TREE and RAM_GIB again
 const RAM_GIB = parse(Float64, get(ENV, "CE_SLICING_RAM", "3"))   # RAM budget that decides k_min (3: the 3 GiB plans of the benchmark, 29: a quarter node)
 # The tree: current (TREE_CURRENT), opt_true (OPT_TRUE), ome_flops or ome_scN (the OME tree of the ome-flops-mincuts or ome-scN-mincuts plan of the plan file for these
 # dimensions; ome_sc takes the sc tree with the fewest model flops; find_orders_ome.jl makes them with OME_SLICING = :mincuts or :both)
@@ -31,7 +32,8 @@ const MAX_SLICES = 20_000
 const MARGIN = 0.8                    # as in onesite_choose_cuts
 # ======================================================================================================================
 
-const DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "contraction_plans", "slicing_cost"))
+# the files of this tree and RAM budget, for example results_current_3GiB.tsv
+data_file(kind, ext) = bench_path("slicing_cost", "$(kind)_$(slicing_label(TREE, RAM_GIB)).$ext")
 const SEP = '\t'
 const HEADER = join(("chi_env", "chi_peps", "D", "k", "k_min", "cuts", "gc_every", "slices", "flops", "peak_gib", "time_s", "times_s", "gc_s",
                      "alloc_gib", "rss0_gib", "rss_gib", "tracked_gib", "pool_gib", "sys_s", "minflt", "value", "note"), SEP)
@@ -163,8 +165,9 @@ end
 # Least squares y ≈ X β
 lsq(X, y) = X \ y
 
-function summary(dir)
-    rows = filter(r -> isfinite(r.time), read_results(joinpath(dir, "results.tsv")))
+function summary()
+    all_rows = read_results(data_file("results", "tsv"))
+    rows = filter(r -> isfinite(r.time), all_rows)
     io = IOBuffer()
     rules = CE.ONESITE_RAM_RULES
     println(io, "Slicing cost of the tree $TREE at $RAM_GIB GiB (mock, $T_MOCK, seed $MOCK_SEED, reuse allocator, fastest of $REPS repetitions)")
@@ -217,32 +220,36 @@ function summary(dir)
                     p1.k, round(Int, p1.slices), join(p1.cuts, " "), p1.fits ? "" : "  does not fit")
         end
     end
-    failed = filter(r -> !isempty(r.note), read_results(joinpath(dir, "results.tsv")))
+    plan(r) = (r.dims, r.cuts, r.gc)
+    timed = Set(plan(r) for r in rows)
+    failed = unique(plan, filter(r -> !isempty(r.note) && !(plan(r) in timed), all_rows))
     isempty(failed) || println(io, "\nnot measured: ", join(("($(join(r.dims, ","))) k $(r.k) gc $(r.gc): $(r.note)" for r in failed), "; "))
     s = String(take!(io))
-    write(joinpath(dir, "summary.txt"), s)
+    write(data_file("summary", "txt"), s)
     print(s)
 end
 
 function main()
     o = parse_cli(ARGS)
     haskey(o, "child") && return run_child(o)
-    isempty(SUMMARY_ONLY) || return summary(joinpath(DATA_DIR, SUMMARY_ONLY))
+    SUMMARY_ONLY && return summary()
 
-    dir = joinpath(DATA_DIR, Libc.strftime("%Y%m%d_%H%M", time()))
-    mkpath(dir)
-    path = joinpath(dir, "results.tsv")
-    open(io -> println(io, HEADER), path, "w")
-    open(joinpath(dir, "settings.txt"), "w") do io
+    path = data_file("results", "tsv")
+    isfile(path) || open(io -> println(io, HEADER), path, "w")
+    # the plans that are already in the file are not timed again
+    done = Set((r.dims, r.cuts, r.gc) for r in read_results(path) if isfinite(r.time))
+    open(data_file("settings", "txt"), "a") do io
+        println(io, "start: ", Libc.strftime("%Y-%m-%d %H:%M:%S", time()))
         println(io, "Julia ", VERSION, ", threads ", Threads.nthreads(), ", BLAS threads ", BLAS.get_num_threads(), ", host ", gethostname())
         println(io, "TREE = ", TREE, ", DIMS = ", DIMS, ", GC_EVERYS = ", GC_EVERYS, ", RAM_GIB = ", RAM_GIB, ", REPS = ", REPS, ", K_STEPS = ", K_STEPS,
-                ", MAX_PEAK_GIB = ", MAX_PEAK_GIB, ", T_MOCK = ", T_MOCK, ", MOCK_SEED = ", MOCK_SEED)
+                ", MAX_PEAK_GIB = ", MAX_PEAK_GIB, ", T_MOCK = ", T_MOCK, ", MOCK_SEED = ", MOCK_SEED, "\n")
     end
-    println("run folder: ", dir)
+    println("results file: ", path, "  (", length(done), " plans in it already)")
     t0 = time()
     for g in DIMS
         ps = plans_of(g)
         for ge in GC_EVERYS, p in ps
+            (g, isempty(p.cuts) ? "none" : join(p.cuts, " "), ge) in done && continue
             line = (meas, note) -> join((g..., p.k, p.kmin, isempty(p.cuts) ? "none" : join(p.cuts, " "), ge, p.slices, p.flops, p.peak_gib, meas..., note), SEP)
             if p.k < p.kmin && p.peak_gib > MAX_PEAK_GIB
                 open(io -> println(io, line(fill("NaN", 11), "skipped: model peak $(round(p.peak_gib; digits = 2)) GiB > MAX_PEAK_GIB")), path, "a")
@@ -259,7 +266,7 @@ function main()
             open(io -> println(io, line(meas, note)), path, "a")
         end
     end
-    summary(dir)
+    summary()
 end
 
 main()

@@ -1,90 +1,24 @@
-# All figures of the contraction plans, made from the data only: the benchmark of the plans (benchmark_contract_onesite.jl, which also uses the first part of this file for its results.csv and
-# its own figures) and the cost of slicing (slicing_cost.jl). Run as a script it makes the figures of both again; nothing is timed, and times of different machines are not mixed.
+# All figures of the contraction plans: the benchmark of the plans (benchmark_contract_onesite.jl) and the cost of slicing (slicing_cost.jl).
+# Nothing is timed here, and times of different machines are not mixed.
 
 ENV["GKSwstype"] = "nul"     # no plot window: the plots are only saved to a file
 using Plots, Printf
 using Plots.PlotMeasures # for `mm`, used for plot margins
 include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "tools", "bench_results.jl"))
 
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
 # the benchmark
-const BENCH_RUNS = nothing          # nothing = every run folder; or a list of names, for example ["20261121_0230", "20261121_1700"]
-const BENCH_MACHINE = "hortense"    # only run folders measured on this machine ("hortense" or "laptop"; the line MACHINE = ... of their settings.txt)
-const BENCH_RAM_GIBS = nothing      # the RAM budgets of the plans of the combined figures: nothing = every budget in the data (one figure per budget); or a list, for example [3, 29]
-const BENCH_ALLOCATOR = "reuse"     # the allocator of the plans in the combined figure (reuse: the default of contract_onesite_auto)
-const BENCH_ENVIRONMENT = "mock"    # "mock" or "real": the environment of the plans in the combined figure (beginning of the column env of results.csv)
-const BENCH_PER_RUN = true          # false = only the combined figure
+const BENCH_MACHINE = "hortense"    # the results file of this machine ("hortense" or "laptop")
+const BENCH_ALLOCATOR = "reuse"     # the allocator of the plans in the times figure (reuse: the default of contract_onesite_auto)
+const BENCH_ENVIRONMENT = "mock"    # "mock" or "real": the environment of the plans in the times and allocators figures
 # the cost of slicing
-const SLICING_RUNS = nothing        # nothing = every run folder (per RAM budget the newest one is drawn); or a list of names, for example ["20261130_1100", "20261130_1105"]
-const SLICING_TREE = "current"      # only run folders of this tree (the line TREE = ... of settings.txt)
+const SLICING_TREE = "current"      # the results files of this tree, one column of panels per RAM budget
 const GC_COLORS = Dict(1 => :royalblue, 10 => :darkorange)    # colour of a gc_every (any other value gets gray)
 const RULE = (baseline = 1.4, factor = 2.7)                   # the memory rule of ONESITE_RAM_RULES (reuse): rss = baseline + factor × model peak
 # ======================================================================================================================
-
-# ======================================================================================================================
-# Where the data of a script goes: data/contraction_plans/<script name>/<run>/
-# ======================================================================================================================
-# Every script has ONE folder, every run of the script is a subfolder named by the date and time of the run
-# (for example 20261111_2230), with all files of that run in it (results.csv, settings.txt, the plots). RUN_DIR in the script is the name of such a run folder.
-const BENCH_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "data", "contraction_plans"))      # <repo>/data/contraction_plans
-
-# A new run folder (date and time of now) of the script; it is created. script_file is @__FILE__ of the script.
-function bench_run_dir(script_file)
-    dir = joinpath(BENCH_DATA_DIR, splitext(basename(script_file))[1], Libc.strftime("%Y%m%d_%H%M", time()))
-    mkpath(dir)
-    return dir
-end
-
-# The run folder with this name (the RUN_DIR of the script); an error that lists the existing run folders if there is none.
-function existing_bench_run_dir(script_file, name)
-    base = joinpath(BENCH_DATA_DIR, splitext(basename(script_file))[1])
-    dir = joinpath(base, name)
-    isdir(dir) && return dir
-    runs = isdir(base) ? sort(filter(d -> isdir(joinpath(base, d)), readdir(base))) : String[]
-    error("RUN_DIR = \"$name\": there is no folder $dir. Run folders of this script: " * (isempty(runs) ? "none" : join(runs, ", ")))
-end
-
-# ======================================================================================================================
-# results.csv: one row per timed plan
-# ======================================================================================================================
-# The columns are the fields of BENCH_HEADER: bond dimensions, plan name/source/RAM budget/cuts/slices, cost model, the times of every repetition, memory (GiB),
-# allocator, environment, BLAS threads, fingerprint and value of the contraction, check, and note (empty, or why the plan was skipped or failed)
-const BENCH_HEADER = "chi_env,chi_peps,D,name,source,ram_gib,cuts,slices,flops,peak_gib,times_s,tracked_gib,rss_gib,pool_gib,allocator,env,blas_threads,env_fp,value_re,value_im,check,note"
-const BENCH_NCOLS = 22
-
-# Append one row (a NamedTuple with the fields below) to results.csv; the file is closed after every row, so the data is on disk.
-# r.tmin and r.times: tmin is not written, it is recomputed when reading.
-function append_bench_row(path, r)
-    note = replace(String(r.note), ',' => ';', '\n' => ' ', '\r' => ' ')
-    fields = (r.chi_env, r.chi_peps, r.D, r.name, r.source, r.ram_gib, r.cuts, r.slices, r.flops, r.peak, join(r.times, " "), r.tracked, r.rss, r.pool,
-              r.alloc, r.env, r.blas, r.fp, r.re, r.im, r.check, note)
-    open(path, "a") do io
-        println(io, join(fields, ","))
-    end
-    return nothing
-end
-
-# Read results.csv back into a Vector of NamedTuples with the fields
-#   chi_env, chi_peps, D, name, source, ram_gib, cuts, slices, flops, peak, times (Vector), tmin (fastest repetition, NaN if none), tracked, rss, pool, alloc, env, blas, fp, re, im, check, note
-# A line that is cut off (for example because the computer was switched off while writing) is ignored.
-function read_bench_results(path)
-    rows = NamedTuple[]
-    isfile(path) || return rows
-    for line in Iterators.drop(eachline(path), 1)
-        isempty(strip(line)) && continue
-        p = split(line, ','; limit = BENCH_NCOLS)
-        length(p) == BENCH_NCOLS || continue
-        num(i) = (s = strip(p[i]); isempty(s) ? NaN : parse(Float64, s))
-        times = isempty(strip(p[11])) ? Float64[] : parse.(Float64, split(strip(p[11])))
-        push!(rows, (; chi_env = parse(Int, p[1]), chi_peps = parse(Int, p[2]), D = parse(Int, p[3]), name = String(p[4]), source = String(p[5]), ram_gib = num(6),
-            cuts = String(p[7]), slices = num(8), flops = num(9), peak = num(10), times, tmin = isempty(times) ? NaN : minimum(times),
-            tracked = num(12), rss = num(13), pool = num(14), alloc = String(p[15]), env = String(p[16]), blas = round(Int, num(17)), fp = num(18),
-            re = num(19), im = num(20), check = num(21), note = String(strip(p[22]))))
-    end
-    return rows
-end
 
 # ======================================================================================================================
 # Helpers for the plots
@@ -99,17 +33,6 @@ const TREE_KINDS = [
     (; kind = "ome-flops-mincuts", color = "#7b3fbf", marker = :star5),
     (; kind = "ome-sc-mincuts", color = "#a0522d", marker = :hexagon),
 ]
-
-# "TREE_CURRENT" -> "current", "OPT_TRUE" -> "opt-true", "ome-flops-sliced" -> "ome-flops", "ome-sc23-sliced" (any number) -> "ome-sc",
-# "ome-flops-mincuts" -> "ome-flops-mincuts", "ome-sc23-mincuts" -> "ome-sc-mincuts"; anything else is returned as it is
-function tree_kind(source)
-    source == "TREE_CURRENT" && return "current"
-    source == "OPT_TRUE" && return "opt-true"
-    endswith(source, "-mincuts") && return (startswith(source, "ome-flops") ? "ome-flops" : "ome-sc") * "-mincuts"
-    startswith(source, "ome-flops") && return "ome-flops"
-    startswith(source, "ome-sc") && return "ome-sc"
-    return String(source)
-end
 
 bench_dims(r) = (r.chi_env, r.chi_peps, r.D)
 dims_label(d) = "$(d[1]),$(d[2]),$(d[3])"
@@ -126,14 +49,12 @@ end
 dodge(k) = (k - (length(TREE_KINDS) + 1) / 2) * 0.1
 
 # The text under the title: what is fixed in the run (taken from the rows, so it is also right when the plots are made again later)
-function bench_label(rows; nruns = 0)
+function bench_label(rows)
     ok = filter(r -> isfinite(r.tmin), rows)
     isempty(ok) && return "no finished plan"
     uniq(f) = join(sort(unique(string(f(r)) for r in ok)), "/")
-    reps = maximum(length(r.times) for r in ok)
-    timetext = nruns > 0 ? "time = fastest of all repetitions of $nruns runs (solid = fastest, see-through = the others)" : "time = fastest of $reps repetitions"
     return "contract_onesite (27 tensors, dense), environment: $(uniq(r -> r.env)), plans made for RAM budget $(uniq(r -> r.ram_gib)) GiB, allocator $(uniq(r -> r.alloc)), " *
-           "BLAS threads $(uniq(r -> r.blas)), $timetext\n" *
+           "BLAS threads $(uniq(r -> r.blas)), time = fastest repetition (see-through: the other repetitions)\n" *
            "varied: (χenv, χpeps, D) and tree + cut bonds        fixed: everything else"
 end
 
@@ -201,7 +122,7 @@ function plot_bench_deviation(rows)
         v = [r.tmin for r in rows if isfinite(r.tmin) && bench_dims(r) == d]
         length(v) >= 2 && (means[d] = sum(v) / length(v))
     end
-    p = plot(; xlabel = "(χenv, χpeps, D), sorted by mean time", ylabel = "(time - mean of the set) / mean of the set [%]", legend = false,
+    p = plot(; xlabel = "(χenv, χpeps, D), sorted by mean time", ylabel = "deviation from the mean time [%]", legend = false,
         title = "deviation from the mean of the dimension set (bar: fastest to slowest repetition)", xticks = (1:n, dims_label.(order)), xrotation = 45, xlims = (0.5, n + 0.5),
         gridalpha = 0.25)
     hline!(p, [0.0]; color = :black, linewidth = 1, label = "")
@@ -230,13 +151,13 @@ function plot_bench_deviation(rows)
 end
 
 # ONE figure with the two panels next to each other
-function make_times_figure(rows; nruns = 0)
-    return plot(plot_bench_times(rows), plot_bench_deviation(rows); layout = (1, 2), size = (1900, 760), left_margin = 10mm, bottom_margin = 12mm, top_margin = 4mm,
-        plot_title = bench_label(rows; nruns), plot_titlefontsize = 10)
+function make_times_figure(rows)
+    return panel_figure([plot_bench_times(rows), plot_bench_deviation(rows)]; layout = (1, 2), size = (1900, 760), left_margin = 10mm, bottom_margin = 12mm, top_margin = 4mm,
+        plot_title = bench_label(rows), plot_titlefontsize = 10)
 end
 
 # ======================================================================================================================
-# Reuse against manual allocator, and time against RAM budget
+# Reuse against manual allocator
 # ======================================================================================================================
 # The finished rows of one allocator
 rows_of(rows, alloc) = [r for r in rows if r.alloc == alloc && isfinite(r.tmin)]
@@ -278,8 +199,6 @@ function plot_allocator_pair(pairs, ram)
     return pt, pr
 end
 
-fmt_gib(x) = isinteger(x) ? string(Int(x)) : string(x)
-
 # ONE figure: one row of two panels (plot_allocator_pair) per RAM budget that has plans timed with both allocators; nothing if there is none
 function make_allocator_figure(rows)
     pairs = allocator_pairs(rows)
@@ -290,105 +209,13 @@ function make_allocator_figure(rows)
         append!(panels, plot_allocator_pair([p for p in pairs if p.reuse.ram_gib == ram], ram))
     end
     height = 120 + 620 * length(rams)
-    return plot(panels...; layout = (length(rams), 2), size = (1900, height), left_margin = 10mm, bottom_margin = 12mm, top_margin = 4mm,
+    return panel_figure(panels; layout = (length(rams), 2), size = (1900, height), left_margin = 10mm, bottom_margin = 12mm, top_margin = 4mm,
         plot_title = bench_label(rows) * "\nreuse against manual: same tree and same cuts, only the allocator differs", plot_titlefontsize = 10,
         plot_titlevspan = 100 / height)       # room for the 3 lines of the title
 end
 
-# Time against RAM budget for ONE dimension set: x = RAM budget of the plan (log axis, ticks at the budgets), y = time (log).
-# One step line per tree and allocator (solid + filled markers = reuse, dashed + open markers = manual): a tree keeps its time until a larger
-# budget allows a plan with fewer cuts (a plan that is the same for several budgets is only in the file once, for the smallest one), so the line
-# is drawn as a step and carried on to the largest budget of the panel. The number next to a marker is the number of slices of that plan.
-function plot_ram_panel(rows, d)
-    sel = [r for r in rows if isfinite(r.tmin) && bench_dims(r) == d]
-    rams = sort(unique(r.ram_gib for r in sel))
-    xmax = maximum(rams)
-    ylims, yticks = log_time_axis(sel)
-    p = plot(; title = "(χenv, χpeps, D) = ($(dims_label(d)))", xlabel = "RAM budget of the plan [GiB]", ylabel = "time [s]", xscale = :log10, yscale = :log10,
-        xticks = (rams, fmt_gib.(rams)), xlims = (minimum(rams) / 1.4, xmax * 1.4), ylims, yticks, legend = :outertopright, gridalpha = 0.25)
-    for tk in TREE_KINDS, (alloc, ls, open_marker) in (("reuse", :solid, false), ("manual", :dash, true))
-        pts = sort([r for r in sel if tree_kind(r.source) == tk.kind && r.alloc == alloc]; by = r -> r.ram_gib)
-        isempty(pts) && continue
-        xs = [r.ram_gib for r in pts]; ys = [r.tmin for r in pts]
-        plot!(p, vcat(xs, xmax), vcat(ys, ys[end]); seriestype = :steppost, color = tk.color, linestyle = ls, linewidth = 2, label = "")
-        scatter!(p, xs, ys; color = open_marker ? :white : tk.color, marker = tk.marker, markersize = 7, markerstrokecolor = open_marker ? tk.color : :white,
-            markerstrokewidth = open_marker ? 2 : 1, label = "$(tk.kind), $alloc")
-        annotate!(p, [(x * 1.08, y, text(string(round(Int, r.slices)), 7, tk.color, :left)) for (x, y, r) in zip(xs, ys, pts)])
-    end
-    return p
-end
-
-# ONE figure: one panel (plot_ram_panel) per dimension set that has plans for at least two RAM budgets; nothing if there is none
-function make_ram_figure(rows)
-    ok = filter(r -> isfinite(r.tmin), rows)
-    dims = [d for d in dims_order(ok) if length(unique(r.ram_gib for r in ok if bench_dims(r) == d)) >= 2]
-    isempty(dims) && return nothing
-    ncol = min(length(dims), 3)
-    nrow = cld(length(dims), ncol)
-    height = 120 + 560 * nrow
-    return plot([plot_ram_panel(ok, d) for d in dims]...; layout = (nrow, ncol), size = (max(900 * ncol, 1500), height), left_margin = 10mm, bottom_margin = 10mm,
-        top_margin = 4mm, plot_title = bench_label(rows) * "\ntime against the RAM budget the plan was made for (number = slices)", plot_titlefontsize = 10,
-        plot_titlevspan = 100 / height)       # room for the 3 lines of the title
-end
-
-# Time against the number of slices, for the plans made for ONE RAM budget (ram; 3 GiB is the budget of all compare runs), all dimension sets in one figure
-# One colour per dimension set, one marker per tree. Left: the time itself (log-log). Right: the time divided by the time of the plan with the
-# fewest slices of the same set (and, for a draw, the fastest of those), so that the sets lie on top of each other and the trend within a set is visible.
-# The numbers printed by plot_benchmark_runs: the slope of log(time) against log(slices) per set. nothing if there is no plan of this budget.
-function make_slices_figure(rows; ram = 3)
-    sel = [r for r in rows if isfinite(r.tmin) && r.ram_gib == ram && isfinite(r.slices)]
-    isempty(sel) && return nothing
-    order = dims_order(sel)
-    colors = Dict(d => palette(:tab10)[mod1(i, 10)] for (i, d) in enumerate(order))
-    p1 = plot(; title = "time against slices (plans for $(fmt_gib(ram)) GiB)", xlabel = "number of slices", ylabel = "time of the contraction [s]",
-        xscale = :log10, yscale = :log10, legend = :outertopright, gridalpha = 0.25, minorgrid = true, minorgridalpha = 0.1)
-    # ticks of the ratio axes at 1, 2, 5, 10, ... (plain numbers instead of 10^0.5)
-    rx = [r.slices / minimum(q.slices for q in sel if bench_dims(q) == bench_dims(r)) for r in sel]
-    ry = [r.tmin / minimum(q.tmin for q in sel if bench_dims(q) == bench_dims(r)) for r in sel]
-    ratio_ticks(v) = (t = [m * 10.0^k for k in 0:ceil(Int, log10(max(maximum(v), 1.0))) for m in (1, 2, 5) if m * 10.0^k <= 1.5 * maximum(v)];
-                      (t, [string(isinteger(x) ? Int(x) : x) for x in t]))
-    p2 = plot(; title = "relative to the plan with the fewest slices of the same set", xlabel = "number of slices / fewest slices of the set",
-        ylabel = "time / time of that plan", xscale = :log10, yscale = :log10, legend = false, gridalpha = 0.25, minorgrid = true, minorgridalpha = 0.1,
-        xticks = ratio_ticks(rx), yticks = ratio_ticks(ry))
-    hline!(p2, [1.0]; color = :black, linewidth = 1, label = "")
-    for d in order
-        rd = [r for r in sel if bench_dims(r) == d]
-        r0 = sort(rd; by = r -> (r.slices, r.tmin))[1]
-        scatter!(p1, [NaN], [NaN]; color = colors[d], marker = :circle, markerstrokewidth = 0, label = "($(dims_label(d)))")   # legend: the set
-        for tk in TREE_KINDS
-            pts = [r for r in rd if tree_kind(r.source) == tk.kind]
-            isempty(pts) && continue
-            scatter!(p1, [r.slices for r in pts], [r.tmin for r in pts]; color = colors[d], marker = tk.marker, markersize = 6, markerstrokewidth = 0.5,
-                markerstrokecolor = :white, label = "")
-            scatter!(p2, [r.slices / r0.slices for r in pts], [r.tmin / r0.tmin for r in pts]; color = colors[d], marker = tk.marker, markersize = 6,
-                markerstrokewidth = 0.5, markerstrokecolor = :white, label = "")
-        end
-    end
-    # the markers of the trees, in grey, for the legend
-    for tk in TREE_KINDS
-        any(r -> tree_kind(r.source) == tk.kind, sel) && scatter!(p1, [NaN], [NaN]; color = :gray, marker = tk.marker, label = "tree: $(tk.kind)")
-    end
-    return plot(p1, p2; layout = (1, 2), size = (1900, 720), left_margin = 10mm, bottom_margin = 10mm, top_margin = 4mm,
-        plot_title = bench_label(sel) * "\ncolour = (χenv, χpeps, D), marker = tree", plot_titlefontsize = 10, plot_titlevspan = 0.1)
-end
-
-# The slope of log(time) against log(slices) per dimension set (least squares; only sets with at least two different slice numbers): a slope near 1 means
-# the time grows like the number of slices, near 0 that the slices do not matter
-function slices_slopes(rows; ram = 3)
-    sel = [r for r in rows if isfinite(r.tmin) && r.ram_gib == ram && isfinite(r.slices)]
-    out = []
-    for d in dims_order(sel)
-        rd = [r for r in sel if bench_dims(r) == d]
-        x = log.([r.slices for r in rd]); y = log.([r.tmin for r in rd])
-        length(unique(x)) >= 2 || continue
-        xm, ym = sum(x) / length(x), sum(y) / length(y)
-        push!(out, (; dims = d, n = length(rd), slices = extrema([r.slices for r in rd]), slope = sum((x .- xm) .* (y .- ym)) / sum((x .- xm) .^ 2)))
-    end
-    return out
-end
-
 # Mock against real environment: the same plan (dimensions, tree, cuts, RAM budget) and allocator timed once on the mock environment and once on
-# the real one (the :validate profile runs both, in two run folders: plot_benchmark_runs pools the run folders). One row of two panels per allocator:
+# the real one (the :validate profile, run twice). One row of two panels per allocator:
 #   left:  time of every plan, filled marker = mock, open marker = real (same colour and marker = same tree), a thin line joins the two of one plan
 #   right: (t_real - t_mock) / t_mock in percent (> 0: the real environment is slower)
 # x = the dimension sets, sorted by the mean mock time. nothing if no plan was timed on both.
@@ -425,12 +252,12 @@ function make_env_figure(rows)
         append!(panels, (pt, pr))
     end
     height = 120 + 620 * length(allocs)
-    return plot(panels...; layout = (length(allocs), 2), size = (1900, height), left_margin = 10mm, bottom_margin = 12mm, top_margin = 4mm,
+    return panel_figure(panels; layout = (length(allocs), 2), size = (1900, height), left_margin = 10mm, bottom_margin = 12mm, top_margin = 4mm,
         plot_title = bench_label([p.a for p in pairs]) * "\nmock against real environment: same plan and allocator, only the environment differs",
         plot_titlefontsize = 10, plot_titlevspan = 100 / height)
 end
 
-# One row per plan (and allocator and environment kind) from the rows of several runs: the repetitions of all runs are kept together in times, tmin is the fastest of them
+# One row per plan, allocator and environment kind: when a plan was timed in several runs, all repetitions are kept together in times and tmin is the fastest of them
 function pool_repetitions(rows)
     groups = Dict{Any,Vector{NamedTuple}}()
     for r in rows
@@ -444,139 +271,32 @@ function pool_repetitions(rows)
     return out
 end
 
-# The figure of make_times_figure for the rows of ONE allocator (nothing if that allocator has no finished plan)
-times_figure_of(alloc) = rows -> (sub = rows_of(rows, alloc); isempty(sub) ? nothing : make_times_figure(sub))
+# Makes one figure and saves it next to the results; makefig returns nothing when the data for it is missing
+function save_bench_figure(makefig, script, name)
+    fig = makefig()
+    fig === nothing ? @info("$name not made: no data for it") : @info("Plot saved: $(save_figure(fig, bench_path(script, name * ".pdf")))")
+    return nothing
+end
 
-# All plots that are made at the end of the benchmark: file name => function(rows) returning a plot, or nothing if there is no data for it. A new plot = a new entry here.
-const BENCH_PLOTS = Pair{String,Function}[
-    "benchmark_times_reuse.png" => times_figure_of("reuse"),
-    "benchmark_times_manual.png" => times_figure_of("manual"),
-    "benchmark_allocators.png" => make_allocator_figure,
-    "benchmark_ram.png" => make_ram_figure,
-    "benchmark_slices.png" => make_slices_figure,
-]
-
-# Makes every plot of BENCH_PLOTS from the rows and saves it in outdir. Every plot is made in its own try, so that a plot that cannot be made does not stop the others
-# (the data is in results.csv: set RUN_DIR in the benchmark script to make the plots again).
-function make_all_benchmark_plots(rows, outdir)
-    if !any(r -> isfinite(r.tmin), rows)
-        @warn "no finished plan in the results: no plots made (the plans were skipped or failed, see the note column of results.csv)"
-        return nothing
+function plot_benchmark()
+    script = "benchmark_contract_onesite"
+    path = bench_path(script, "results_$BENCH_MACHINE.csv")
+    isfile(path) || return @warn "no file $path"
+    rows = pool_repetitions(read_bench_results(path))
+    of_env = [r for r in rows if startswith(r.env, BENCH_ENVIRONMENT)]
+    of_alloc = rows_of(of_env, BENCH_ALLOCATOR)
+    for ram in sort(unique(r.ram_gib for r in of_alloc))
+        save_bench_figure(() -> make_times_figure([r for r in of_alloc if r.ram_gib == ram]), script, "times_$(BENCH_MACHINE)_$(fmt_gib(ram))GiB")
     end
-    for (file, makeplot) in BENCH_PLOTS
-        try
-            plt = makeplot(rows)
-            if plt === nothing
-                @info "Plot $file not made: no data for it in this run"
-                continue
-            end
-            @info "Plot saved: $(save_figure(plt, joinpath(outdir, file)))"
-        catch err
-            @error "Plot $file failed, the data is in results.csv (set RUN_DIR to retry)" exception = (err, catch_backtrace())
-        end
-    end
+    save_bench_figure(() -> make_allocator_figure(of_env), script, "allocators_$BENCH_MACHINE")
+    save_bench_figure(() -> make_env_figure(rows), script, "mock_vs_real_$BENCH_MACHINE")
     return nothing
 end
 
 # ======================================================================================================================
-# The figures of the benchmark over all run folders
+# The cost of slicing: for one tree the time against the number of slices and the peak memory against the model peak, with the RAM budgets next to each other.
 # ======================================================================================================================
-# The machine of a run folder, from its settings.txt ("" if there is none)
-function run_machine(dir)
-    f = joinpath(dir, "settings.txt")
-    isfile(f) || return ""
-    m = match(r"MACHINE = (\w+)", read(f, String))
-    return m === nothing ? "" : String(m.captures[1])
-end
-
-function plot_benchmark_runs()
-    base = joinpath(BENCH_DATA_DIR, "benchmark_contract_onesite")
-    isdir(base) || return @warn "no folder $base: copy the run folders of the benchmark first"
-    names = BENCH_RUNS === nothing ? sort(filter(d -> isfile(joinpath(base, d, "results.csv")), readdir(base))) : BENCH_RUNS
-    everything = NamedTuple[]     # all timed rows of the selected run folders (every allocator, environment and budget), for part 3
-    nruns = 0                     # number of run folders of this machine
-    for name in names
-        dir = joinpath(base, name)
-        mach = run_machine(dir)
-        if mach != BENCH_MACHINE
-            @info "run $name: machine \"$mach\", not \"$BENCH_MACHINE\": skipped"
-            continue
-        end
-        rows = read_bench_results(joinpath(dir, "results.csv"))
-        nruns += 1
-        @info "run $name: $(count(r -> isfinite(r.tmin), rows)) timed plans"
-        BENCH_PER_RUN && make_all_benchmark_plots(rows, dir)
-        append!(everything, [r for r in rows if isfinite(r.tmin)])
-    end
-    # part 3: one row per (plan, allocator, environment kind), the fastest of the runs that timed it
-    envkind(r) = startswith(r.env, "mock") ? "mock" : "real"
-    best3 = Dict{Any, NamedTuple}()
-    for r in everything
-        k = (plan_id(r), r.alloc, envkind(r))
-        (!haskey(best3, k) || r.tmin < best3[k].tmin) && (best3[k] = r)
-    end
-    rows3 = collect(values(best3))
-    for (file, fig) in (("all_runs_allocators_$(BENCH_MACHINE).png", () -> make_allocator_figure([r for r in rows3 if envkind(r) == BENCH_ENVIRONMENT])),
-                        ("all_runs_mock_vs_real_$(BENCH_MACHINE).png", () -> make_env_figure(rows3)))
-        try
-            plt = fig()
-            plt === nothing ? @info("$file not made: no plan was timed both ways") : @info("Plot saved: $(save_figure(plt, joinpath(base, file)))")
-        catch err
-            @error "$file failed" exception = (err, catch_backtrace())
-        end
-    end
-    # the time against the RAM budget of the plans, over all run folders (the 3 GiB and the 29 GiB plans come from different runs)
-    file = "all_runs_ram_$(BENCH_ALLOCATOR)_$(BENCH_MACHINE).png"
-    try
-        sub = pool_repetitions(rows_of([r for r in everything if startswith(r.env, BENCH_ENVIRONMENT)], BENCH_ALLOCATOR))
-        plt = make_ram_figure(sub)
-        plt === nothing ? @info("$file not made: no dimension set has plans for two RAM budgets") : @info("Plot saved: $(save_figure(plt, joinpath(base, file)))")
-    catch err
-        @error "$file failed" exception = (err, catch_backtrace())
-    end
-    # per RAM budget: the times figure (all repetitions of all runs) and the slices figure (the fastest of the runs per plan) of the plans of this budget
-    budgets = BENCH_RAM_GIBS === nothing ? sort(unique(r.ram_gib for r in everything if r.alloc == BENCH_ALLOCATOR && startswith(r.env, BENCH_ENVIRONMENT))) : BENCH_RAM_GIBS
-    isempty(budgets) && return @warn "no timed plan for the combined figures (machine $BENCH_MACHINE, allocator $BENCH_ALLOCATOR, environment $BENCH_ENVIRONMENT)"
-    for ram in budgets
-        tag = "$(BENCH_MACHINE)_$(fmt_gib(ram))GiB"
-        file = "all_runs_times_$(BENCH_ALLOCATOR)_$tag.png"
-        try
-            sub = pool_repetitions(rows_of([r for r in everything if r.ram_gib == ram && startswith(r.env, BENCH_ENVIRONMENT)], BENCH_ALLOCATOR))
-            if isempty(sub)
-                @info "$file not made: no plan with allocator $BENCH_ALLOCATOR"
-            else
-                @info "Plot saved: $(save_figure(make_times_figure(sub; nruns), joinpath(base, file))) ($(length(sub)) plans)"
-            end
-        catch err
-            @error "$file failed" exception = (err, catch_backtrace())
-        end
-        best = Dict{Any, NamedTuple}()
-        for r in everything
-            (r.alloc == BENCH_ALLOCATOR && startswith(r.env, BENCH_ENVIRONMENT) && r.ram_gib == ram) || continue
-            k = plan_id(r)
-            (!haskey(best, k) || r.tmin < best[k].tmin) && (best[k] = r)
-        end
-        rows = collect(values(best))
-        fig = make_slices_figure(rows; ram)
-        if fig === nothing
-            @info "all_runs_slices_$tag not made: no plan with slices"
-        else
-            @info "Plot saved: $(save_figure(fig, joinpath(base, "all_runs_slices_$tag.png"))) ($(length(rows)) plans of $(length(unique(bench_dims.(rows)))) dimension sets)"
-        end
-        println("\nslope of log(time) against log(slices) per dimension set (plans for $ram GiB, $BENCH_ALLOCATOR, $BENCH_ENVIRONMENT, $BENCH_MACHINE):")
-        println(rpad("(χenv, χpeps, D)", 18), rpad("plans", 7), rpad("slices", 16), "slope")
-        for s in slices_slopes(rows; ram)
-            println(rpad("($(dims_label(s.dims)))", 18), rpad(s.n, 7), rpad("$(Int(s.slices[1]))-$(Int(s.slices[2]))", 16), @sprintf("%.2f", s.slope))
-        end
-    end
-    return nothing
-end
-
-# ======================================================================================================================
-# The cost of slicing: for every run folder (one tree at one RAM budget) the time against the number of slices and the peak memory against the model peak.
-# Run folders with the same tree and different RAM budgets are drawn next to each other in one figure.
-# ======================================================================================================================
-# One row per line of results.tsv (rows without a time, skipped or failed plans, are dropped)
+# One row per line of a results file (rows without a time, skipped or failed plans, are dropped)
 function read_slicing(path)
     lines = filter(!isempty, readlines(path))
     names = split(lines[1], '\t')
@@ -592,21 +312,13 @@ function read_slicing(path)
     return rows
 end
 
-# (tree, RAM budget) of a run folder, from the first line of its summary.txt ("Slicing cost of the tree current at 3.0 GiB ...") or its settings.txt
-function run_setting(dir)
-    f = joinpath(dir, "settings.txt")
-    txt = isfile(f) ? read(f, String) : ""
-    t = match(r"TREE = (\w+)", txt); r = match(r"RAM_GIB = ([0-9.]+)", txt)
-    return (t === nothing ? "" : String(t.captures[1]), r === nothing ? NaN : parse(Float64, r.captures[1]))
-end
-
 dims_str(d) = "($(d[1]),$(d[2]),$(d[3]))"
 gc_color(g) = get(GC_COLORS, g, :gray)
 
 # time / time of the plan with k_min cuts (same set and gc_every) against slices / slices of that plan, one line per set and gc_every, log-log
 function time_panel(rows, title)
     p = plot(; title, xlabel = "slices / slices at k_min", ylabel = "time / time at k_min", xscale = :log10, yscale = :log10, legend = :topleft, legendfontsize = 7,
-             titlefontsize = 10, gridalpha = 0.25, minorgrid = true, minorgridalpha = 0.1)
+             titlefontsize = 10, gridalpha = 0.25, minorgrid = true, minorgridalpha = 0.1, yticks = ([0.5, 0.7, 1, 1.2, 1.5, 2, 3, 5], ["0.5", "0.7", "1", "1.2", "1.5", "2", "3", "5"]))
     hline!(p, [1.0]; color = :black, linewidth = 1, label = "")
     sets = sort(unique(r.dims for r in rows); by = d -> d)
     marks = [:circle, :square, :diamond, :utriangle, :dtriangle, :star5, :hexagon]
@@ -638,42 +350,25 @@ function memory_panel(rows, title)
     return p
 end
 
-function plot_slicing_runs()
-    base = joinpath(BENCH_DATA_DIR, "slicing_cost")
-    isdir(base) || return @warn "no folder $base: copy the run folders of slicing_cost.jl first"
-    names = SLICING_RUNS === nothing ? sort(filter(d -> isfile(joinpath(base, d, "results.tsv")), readdir(base))) : SLICING_RUNS
-    bytree = Dict{String, Vector{Any}}()
-    for name in names
-        dir = joinpath(base, name)
-        tree, ram = run_setting(dir)
-        tree == SLICING_TREE || (@info "run $name: tree \"$tree\", not \"$SLICING_TREE\": skipped"; continue)
-        isfinite(ram) || (@info "run $name: no RAM budget in settings.txt: skipped"; continue)
-        rows = read_slicing(joinpath(dir, "results.tsv"))
-        isempty(rows) && (@info "run $name: no timed plan"; continue)
-        push!(get!(bytree, tree, Any[]), (; name, ram, rows))
-    end
-    # one run per RAM budget: the newest run folder (the names are dates)
-    newest = Dict{Float64, Any}()
-    for r in get(bytree, SLICING_TREE, Any[])
-        (!haskey(newest, r.ram) || r.name > newest[r.ram].name) && (newest[r.ram] = r)
-    end
-    runs = sort(collect(values(newest)); by = r -> r.ram)
-    isempty(runs) && return @warn "no run folder of the tree $SLICING_TREE in $base"
-    panels = []
-    for r in runs
-        push!(panels, time_panel(r.rows, "time against slices, RAM budget $(r.ram) GiB (run $(r.name))"))
-    end
-    for r in runs
-        push!(panels, memory_panel(r.rows, "memory against model peak, RAM budget $(r.ram) GiB"))
-    end
+function plot_slicing()
+    script = "slicing_cost"
+    dir = joinpath(BENCH_DATA_DIR, script)
+    isdir(dir) || return @warn "no folder $dir"
+    # the RAM budgets are in the file names, for example results_current_3GiB.tsv
+    found = [match(r"^results_(.+)_([0-9.]+)GiB\.tsv$", file) for file in readdir(dir)]
+    rams = sort([parse(Float64, m.captures[2]) for m in found if m !== nothing && m.captures[1] == SLICING_TREE])
+    runs = [(; ram, rows = read_slicing(joinpath(dir, "results_$(slicing_label(SLICING_TREE, ram)).tsv"))) for ram in rams]
+    filter!(r -> !isempty(r.rows), runs)
+    isempty(runs) && return @warn "no timed plan of the tree $SLICING_TREE in $dir"
+    panels = vcat([time_panel(r.rows, "time against slices, RAM budget $(fmt_gib(r.ram)) GiB") for r in runs],
+                  [memory_panel(r.rows, "memory against model peak, RAM budget $(fmt_gib(r.ram)) GiB") for r in runs])
     n = length(runs)
-    fig = plot(panels...; layout = (2, n), size = (800 * n, 1300), left_margin = 8mm, bottom_margin = 8mm,
-               plot_title = "slicing cost of the tree $SLICING_TREE (mock environment, reuse allocator): one marker shape per dimension set (χenv, χpeps, D)")
-    @info "Plot saved: $(save_figure(fig, joinpath(base, "slicing_cost_$(SLICING_TREE).png")))"
+    save_bench_figure(script, "slicing_cost_$SLICING_TREE") do
+        panel_figure(panels; layout = (2, n), size = (800 * n, 1300), left_margin = 8mm, bottom_margin = 8mm,
+                     plot_title = "slicing cost of the tree $SLICING_TREE (mock environment, reuse allocator): one marker shape per dimension set (χenv, χpeps, D)")
+    end
     return nothing
 end
 
-if abspath(PROGRAM_FILE) == @__FILE__
-    plot_benchmark_runs()
-    plot_slicing_runs()
-end
+plot_benchmark()
+plot_slicing()

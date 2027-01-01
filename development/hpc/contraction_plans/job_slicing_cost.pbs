@@ -1,6 +1,6 @@
 #!/bin/bash
 # Times one tree (TREE: current, opt_true, ome_flops or ome_scN, see slicing_cost.jl) with k_min - 1, k_min, k_min + 1 and k_min + 2 cuts for the RAM budget RAM
-# and two garbage-collection intervals, and fits the memory rule of the contraction plans from the measured peak memory. Results in data/contraction_plans/slicing_cost/<run>/.
+# and two garbage-collection intervals, and fits the memory rule of the contraction plans from the measured peak memory. Results in data/contraction_plans/slicing_cost.
 # RAM = 29 needs a quarter node: qsub -l nodes=1:ppn=16 with THREADS=16 (Julia and BLAS threads).
 #PBS -A starting_2026_079
 #PBS -N slicing_cost
