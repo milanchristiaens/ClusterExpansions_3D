@@ -80,7 +80,7 @@ end
 # ----------------------------------------------------------------------------------------------------------------------
 # The checks with one results file for all models
 # ----------------------------------------------------------------------------------------------------------------------
-const ITE = "check_imaginary_time_evolution"            # the old check pepo_methods
+const ITE = "check_imaginary_time_evolution_bp"          # the old check pepo_methods
 function split_check(check, file, model_of; new_check = check, header = identity, line = (r, l) -> l)
     path = joinpath(OLD_CHECKS, check, file)
     isfile(path) || return nothing

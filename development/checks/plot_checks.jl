@@ -1,5 +1,5 @@
 # The figures of the checks, written next to the data of each check: the init, eigensolvers, west_updates, exponent, diff_env and decompositions checks, the starts of the vbPEPS, and PEPSKit against
-# BetterPEPSKit. Only the check of the PEPOs has its own plot script (plot_imaginary_time_evolution.jl). The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
+# BetterPEPSKit. The check of the imaginary time evolution has its own plot script (plot_imaginary_time_evolution.jl). The checks themselves run on Hortense or the laptop; copy their data to the laptop first.
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
@@ -18,7 +18,7 @@ const RUNS = Dict(
     "check_ctmrg3d_init"          => "",
     "check_ctmrg3d_eigensolvers"  => "all",
     "check_vbpeps_diff_env"       => "all",
-    "check_ctmrg3d_west_updates"  => "all",
+    "check_ctmrg3d_west_updates"  => "",
     "check_vbpeps_decompositions" => "",
 )
 # The columns that identify one run of a check (for "all": the same values = the same run, the newest file wins)
@@ -29,8 +29,8 @@ const RUN_KEYS = Dict(
     "check_ctmrg3d_west_updates"  => ["chi_env", "chi_peps", "D_CE", "beta", "projectors", "west_updates", "case"],
     "check_vbpeps_decompositions" => ["chi_env", "chi_peps", "D_CE", "network", "method"],
 )
-# the projectors of the init and west_updates checks: each gets its own figures, <name>.pdf for :svd and <name>_oblique.pdf for :oblique
-const CHECK_PROJECTORS = ["svd", "oblique"]
+# the projectors of the init and west_updates checks: each gets its own figure, <name>.pdf for :svd and <name>_obliqueclass.pdf for :oblique with class projectors
+const CHECK_PROJECTORS = ["svd", "obliqueclass", "oblique"]
 projector_tag(tag, proj) = proj == "svd" ? tag : "$(tag)_$proj"
 const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check: this case of comparing_algorithms on the same PEPO (tfim_g0: the magnetization of Talapov and Blöte)
 const EXPONENT_MAX_EPS = 1.0e-5   # a point with a larger ϵ is a cross, and is not used for the best P
@@ -78,59 +78,69 @@ end
 setname(r) = "($(r["chi_env"]),$(r["chi_peps"]),$(r["D_CE"]))"
 pngpath(csv, tag) = replace(csv, r"\.csv$" => "_$tag.png")
 
-# check_ctmrg3d_init: one panel per (set, β), x = the start (INIT_STARTS): every seed is a point, a bar from the smallest to the largest seed.
-# Two figures per kind of projectors: <run>_init.png (y = |m|, with the Bethe and Talapov-Blöte values) and <run>_init_iterations.png (y = the CTMRG3D iterations).
+# check_ctmrg3d_init: one figure per kind of projectors with all sets and β together. The number of iterations depends on the set and on β, so we divide it by that of the reference start (BP) at the same set and β.
+# Left: this ratio for every run, with its geometric mean per start; right: the difference of |m| with that of the reference start, which shows whether the start changes the result.
 const INIT_STARTS = [("bp", "BP"), ("warm", "warm"), ("ones", "ones"), ("random", "random"), ("nishino_okunishi", "N-O")]   # N-O = Nishino-Okunishi
+const INIT_FLOOR = 1.0e-8                         # smaller differences of |m| are drawn here
 
-function init_figure(rows, proj, yof, ylabel; references = false)
-    panels = []
-    for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta")))
-        sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] == proj]
-        isempty(sel) && continue
-        ys = [yof(r) for r in sel]
-        p = plot(; title = "$s, β = $β", xticks = (eachindex(INIT_STARTS), last.(INIT_STARTS)), xlims = (0.5, length(INIT_STARTS) + 0.5), ylabel, legend = :outerright, titlefontsize = 9,
-                 ylims = references ? :auto : (0, 1.1 * maximum(ys)))
-        for (k, (init, _)) in enumerate(INIT_STARTS)
-            rr = [r for r in sel if r["init"] == init]
-            length(rr) >= 2 && plot!(p, [k, k], collect(extrema(yof.(rr))); color = :blue, linewidth = 2, alpha = 0.5, label = "")
+function init_figure(rows, proj)
+    rows = [r for r in rows if r["projectors"] == proj && isfinite(num(r, "m"))]
+    starts = [s for s in INIT_STARTS if any(r -> r["init"] == s[1], rows)]
+    reference = starts[1]
+    key(r) = (setname(r), num(r, "beta"))
+    ref = Dict(key(r) => r for r in rows if r["init"] == reference[1])
+    rows = filter(r -> haskey(ref, key(r)), rows)
+    sets, βs = unique(setname.(rows)), sort(unique(num.(rows, "beta")))
+    ratio(r) = num(r, "iterations") / num(ref[key(r)], "iterations")
+    Δm(r) = max(abs(abs(num(r, "m")) - abs(num(ref[key(r)], "m"))), INIT_FLOOR)
+    xticks, xlims = (eachindex(starts), last.(starts)), (0.5, length(starts) + 0.5)
+    p1 = plot(; title = ":$proj, iterations", ylabel = "iterations / those of the $(reference[2]) start", yscale = :log2, xticks, xlims, legend = false,
+              yticks = ([0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32], ["1/8", "1/4", "1/2", "1", "2", "4", "8", "16", "32"]))
+    p2 = plot(; title = ":$proj, order parameter", ylabel = "| |m| - |m| of the $(reference[2]) start |", yscale = :log10, xticks, xlims, legend = :outerright, legendfontsize = 7)
+    hline!(p1, [1.0]; color = :gray, linestyle = :dot)
+    for (k, (init, _)) in enumerate(starts)
+        here = [r for r in rows if r["init"] == init]
+        for (a, s) in enumerate(sets), (b, β) in enumerate(βs)
+            rr = [r for r in here if key(r) == (s, β)]
+            # the β next to each other inside the column of a start
+            x = k - 0.3 + 0.6 * (b - 0.5) / length(βs)
+            color = cgrad(:viridis)[length(βs) == 1 ? 0.5 : 0.95 * (b - 1) / (length(βs) - 1)]
+            for (conv, markershape) in ((true, [:circle, :diamond, :rect, :utriangle][mod1(a, 4)]), (false, :xcross))
+                c = [r for r in rr if (r["status"] == "converged") == conv]
+                isempty(c) || foreach(((p, f),) -> scatter!(p, fill(x, length(c)), f.(c); color, markershape, markersize = 4, markerstrokewidth = 0.5, label = ""), ((p1, ratio), (p2, Δm)))
+            end
         end
-        for conv in (true, false)
-            rr = [r for r in sel if (r["status"] == "converged") == conv]
-            isempty(rr) && continue
-            x = [findfirst(st -> st[1] == r["init"], INIT_STARTS) for r in rr]
-            scatter!(p, x, yof.(rr); color = :blue, markershape = conv ? :circle : :xcross, markersize = 5, markeralpha = 0.7, label = ":$proj" * (conv ? "" : " (not converged)"))
-        end
-        if references
-            hline!(p, [ClusterExpansions.bethe_ising_magnetization(β)]; color = :gray, linestyle = :dash, label = "Bethe")
-            hline!(p, [talapov_blote_magnetization(β)]; color = :black, label = "MC fit (TB)")
-        end
-        push!(panels, p)
+        isempty(here) || plot!(p1, [k - 0.35, k + 0.35], fill(exp(sum(log.(ratio.(here))) / length(here)), 2); color = :red3, linewidth = 2)
     end
-    return plot(panels...; layout = (cld(length(panels), 3), min(3, length(panels))), size = (1500, 380 * cld(length(panels), 3)),
-                left_margin = 6mm, bottom_margin = 8mm, plot_title = "bar = smallest to largest seed (random, Nishino-Okunishi: seeds $(join(unique(r["seed"] for r in rows if r["init"] == "random"), ", ")))",
-                plot_titlefontsize = 10)
+    # the legend: a colour per β, a marker per set, the mean and the cross
+    for (b, β) in enumerate(βs)
+        scatter!(p2, [NaN], [NaN]; color = cgrad(:viridis)[length(βs) == 1 ? 0.5 : 0.95 * (b - 1) / (length(βs) - 1)], markershape = :circle, markersize = 4, label = "β = $β")
+    end
+    foreach(((a, s),) -> scatter!(p2, [NaN], [NaN]; color = :white, markershape = [:circle, :diamond, :rect, :utriangle][mod1(a, 4)], markersize = 4, label = s), enumerate(sets))
+    scatter!(p2, [NaN], [NaN]; color = :black, markershape = :xcross, markersize = 4, label = "not converged")
+    plot!(p2, [NaN], [NaN]; color = :red3, linewidth = 2, label = "geometric mean (left)")
+    return panel_figure([p1, p2]; layout = grid(1, 2, widths = [0.45, 0.55]), size = (1300, 480), left_margin = 8mm, bottom_margin = 6mm)
 end
 
 function plot_init(rows, csv)
     for proj in CHECK_PROJECTORS
         any(r -> r["projectors"] == proj, rows) || continue
-        @info "wrote $(save_figure(init_figure(rows, proj, r -> abs(num(r, "m")), "|m|"; references = true), pngpath(csv, projector_tag("init", proj))))"
-        @info "wrote $(save_figure(init_figure(rows, proj, r -> num(r, "iterations"), "CTMRG3D iterations"), pngpath(csv, projector_tag("init_iterations", proj))))"
+        @info "wrote $(save_figure(init_figure(rows, proj), pngpath(csv, projector_tag("init", proj))))"
     end
     init_table(rows)
 end
 
-# The table of check_ctmrg3d_init: per (set, β, projectors) the iterations and the time of the BP start, the warm start and :ones, and the mean (min-max) of the seeds of the other starts
+# The table of check_ctmrg3d_init: per (set, β, projectors) the iterations of the BP start, the warm start and :ones, and the mean (min-max) of the seeds of the other starts
 function init_table(rows)
     stat(v) = isempty(v) ? "-" : length(v) == 1 ? @sprintf("%.0f", v[1]) : @sprintf("%.1f (%.0f-%.0f)", sum(v) / length(v), minimum(v), maximum(v))
-    println("\n===== check_ctmrg3d_init: CTMRG3D iterations [time of the run in s, including the contraction of m] per start; * = not all converged =====")
-    println(rpad("set", 12), rpad("β", 7), rpad("projectors", 11), rpad("BP", 18), rpad("warm", 18), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
-    for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta"))), proj in ("svd", "oblique")
+    println("\n===== check_ctmrg3d_init: CTMRG3D iterations per start; * = not all converged =====")
+    println(rpad("set", 12), rpad("β", 7), rpad("projectors", 14), rpad("BP", 18), rpad("warm", 18), rpad("ones", 18), rpad("random: mean (min-max)", 34), "Nishino-Okunishi: mean (min-max)")
+    for s in unique(setname.(rows)), β in sort(unique(num.(rows, "beta"))), proj in CHECK_PROJECTORS
         sel = [r for r in rows if setname(r) == s && num(r, "beta") == β && r["projectors"] == proj]
         isempty(sel) && continue
         col(init) = (rr = [r for r in sel if r["init"] == init];
-                     isempty(rr) ? "-" : stat(num.(rr, "iterations")) * " [" * stat(num.(rr, "time_s")) * "]" * (all(r -> r["status"] == "converged", rr) ? "" : " *"))
-        println(rpad(s, 12), rpad(β, 7), rpad(proj, 11), rpad(col("bp"), 18), rpad(col("warm"), 18), rpad(col("ones"), 18), rpad(col("random"), 34), col("nishino_okunishi"))
+                     isempty(rr) ? "-" : stat(num.(rr, "iterations")) * (all(r -> r["status"] == "converged", rr) ? "" : " *"))
+        println(rpad(s, 12), rpad(β, 7), rpad(proj, 14), rpad(col("bp"), 18), rpad(col("warm"), 18), rpad(col("ones"), 18), rpad(col("random"), 34), col("nishino_okunishi"))
     end
 end
 

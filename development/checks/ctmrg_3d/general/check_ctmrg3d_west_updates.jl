@@ -1,4 +1,4 @@
-# Check of the CTMRG3D option `west_updates` (how many West updates, partial_ctmrgstep, per side and per CTMRG3D iteration): :auto, 1, 2 and 4, on the PEPOs of the classical Ising model; prints numbers, tests nothing.
+# Check of the CTMRG3D option `west_updates` (how many West updates, partial_ctmrgstep, per side and per CTMRG3D iteration): :auto, 1, 2 and 4, on the exact PEPO of the classical Ising model; prints numbers, tests nothing.
 # For every set in DIMS, every β, every projector kind and every west_updates it runs MPSKit.expectation_value from the same cold start and stores m, the iterations, the West updates, the last ϵ and the times in data/checks/check_ctmrg3d_west_updates/tfim_g0/<date>_<time>.csv.
 
 using TensorKit
@@ -18,20 +18,18 @@ include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
-const DIMS = [(8, 4, 3), (11, 5, 3)]     # (χenv, χpeps, D_CE)
-const BETAS = [0.19, 0.21, 0.225, 0.25]  # below, near and above βc ≈ 0.2217 (must be in the PEPO file)
-const PROJECTORS = [:svd, :oblique]
+const DIMS = [(8, 4, 2), (12, 4, 2)]     # (χenv, χpeps, D_CE); D_CE = 2 is the exact PEPO, which needs no PEPO file
+const BETAS = [0.19, 0.20, 0.21, 0.22, 0.225, 0.23, 0.24, 0.25]     # below, near and above βc ≈ 0.2217
+# the settings of run_ctmrg.jl: the original projectors, and :oblique with class projectors (P = 0), whose corner spectrum settles long before m
+const PROJECTORS = ["svd" => (; projectors = :svd, miniter = 3), "obliqueclass" => (; projectors = :oblique, class_projectors = true, miniter = 100, stagnation_window = 20)]
 const WEST_UPDATES = [:auto, 1, 2, 4]
 const BLAS_THREADS = 4                   # CTMRG3D gets its parallelism from BLAS (as run_ctmrg.jl)
 
 # CTMRG3D settings
-const ctm_miniter = 3
-const ctm_maxiter = 80
+const ctm_maxiter = 300
 const ctm_tol = 1e-7
-const INIT = :random                     # the cold start
+const INIT = :bp                         # the cold start
 const INIT_SEED = 1
-const STAGNATION_WINDOW = 20             # the stagnation stop, only for :oblique (0 = off)
-const STAGNATION_FACTOR = 0.5
 const MAX_SECONDS = 1200.0               # time limit of the CTMRG3D iterations of one run (s)
 const RAM_GIB = 3                        # RAM budget of the sliced contraction of m (contract_onesite_auto)
 const MACHINE = get(ENV, "CE_CHECK_MACHINE", "laptop")   # contract_onesite_auto uses the plan times of this machine
@@ -60,13 +58,12 @@ function timer_total(t::TimerOutput, label)
     return n, s
 end
 
-function run_one(PEPO, obs, dims, projectors, west_updates)
+function run_one(PEPO, obs, dims, kw, west_updates)
     chienv, chipeps, _ = dims
     reset_timer!(to)
     t0 = time()
-    expvals, _, ϵs, timed_out = MPSKit.expectation_value(PEPO, [obs], ℂ^chipeps, ℂ^chienv; miniter = ctm_miniter, maxiter = ctm_maxiter, tol = ctm_tol,
-                                                          verbosity = 0, west_updates, projectors, init = INIT, init_seed = INIT_SEED, max_seconds = MAX_SECONDS,
-                                                          stagnation_window = projectors === :oblique ? STAGNATION_WINDOW : 0, stagnation_factor = STAGNATION_FACTOR,
+    expvals, _, ϵs, timed_out = MPSKit.expectation_value(PEPO, [obs], ℂ^chipeps, ℂ^chienv; kw..., maxiter = ctm_maxiter, tol = ctm_tol,
+                                                          verbosity = 0, west_updates, init = INIT, init_seed = INIT_SEED, max_seconds = MAX_SECONDS,
                                                           return_env = true, ram_gib = RAM_GIB, onesite_kwargs = ONESITE_KWARGS)
     dt = time() - t0
     npart, _ = timer_total(to, "partial_ctmrgstep")
@@ -95,7 +92,7 @@ end
 function print_summary(rows)
     fmt(x) = isfinite(x) ? string(round(x; sigdigits = 6)) : "-"
     println("\n===== west_updates: m, |Δm| to :auto, iterations, West updates (partial_ctmrgstep), CTMRG3D time =====")
-    for dims in DIMS, β in BETAS, projectors in PROJECTORS
+    for dims in DIMS, β in BETAS, (projectors, _) in PROJECTORS
         sub = filter(r -> r.dims == dims && r.β == β && r.projectors == projectors, rows)
         isempty(sub) && continue
         ref = filter(r -> r.west_updates === :auto, sub)
@@ -123,8 +120,8 @@ function main()
 
     # Warm-up (compilation, not stored): the smallest β and the first set, every projector kind and every west_updates, two iterations
     let PEPO = only(load_pepos(model_of(DIMS[1][3]), [BETAS[1]])), t0 = time()
-        for projectors in PROJECTORS, w in WEST_UPDATES
-            MPSKit.expectation_value(PEPO, [obs], ℂ^DIMS[1][2], ℂ^DIMS[1][1]; miniter = 1, maxiter = 2, tol = ctm_tol, projectors, west_updates = w,
+        for (_, kw) in PROJECTORS, w in WEST_UPDATES
+            MPSKit.expectation_value(PEPO, [obs], ℂ^DIMS[1][2], ℂ^DIMS[1][1]; kw..., miniter = 1, maxiter = 2, tol = ctm_tol, west_updates = w,
                                      init = INIT, return_env = true, ram_gib = RAM_GIB, onesite_kwargs = ONESITE_KWARGS)
         end
         @info "Warm-up took $(round(time() - t0; digits = 1)) s"
@@ -133,9 +130,9 @@ function main()
     rows = NamedTuple[]
     for dims in DIMS
         PEPOs = load_pepos(model_of(dims[3]), BETAS)
-        for (i, β) in enumerate(BETAS), projectors in PROJECTORS, w in WEST_UPDATES
+        for (i, β) in enumerate(BETAS), (projectors, kw) in PROJECTORS, w in WEST_UPDATES
             r = try
-                run_one(PEPOs[i], obs, dims, projectors, w)
+                run_one(PEPOs[i], obs, dims, kw, w)
             catch err
                 @error "$dims β = $β $projectors west_updates = $w failed" exception = (err, catch_backtrace())
                 (; m = NaN, iters = 0, npart = 0, eps = NaN, status = "ERROR: " * replace(first(sprint(showerror, err), 100), "," => ";", "\n" => " "),

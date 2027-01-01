@@ -126,7 +126,7 @@ end
 #   octant:     as local_bp, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
 #   bp_t:       the BP cut of local_bp at every time step (to D_evolve), so with the environment at the current temperature t, and one octant cut to D_CE at the end; only for the tfim models with cube symmetry
 #   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β, and after every cut a factor keeps the observables; for all models
-#   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for check_imaginary_time_evolution_vbpeps.jl
+#   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for submit_check_imaginary_time_evolution.sh
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
 #   double:     ρ(Δβ) squared up to β, with a local truncation to D_CE after every product
 # trace, local_bp and steptrace may have the weight of the response behind their name, for example trace_w0.03 (otherwise TRACE_WEIGHT or UNIFORM_WEIGHT)
