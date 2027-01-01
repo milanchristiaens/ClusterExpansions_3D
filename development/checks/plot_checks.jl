@@ -33,7 +33,7 @@ const INIT_PROJECTORS = ["svd"]   # the projectors shown in the two init figures
 const WEST_PROJECTORS = ["svd"]   # the projectors shown in the west_updates figure: ["svd"], ["oblique"] or ["svd", "oblique"]
 const EXPONENT_REFERENCE_CASE = "vbpeps_bp"   # the reference of the exponent check: this case of comparing_algorithms on the same PEPO (tfim_g0: the magnetization of Talapov and Blöte)
 const EXPONENT_MAX_EPS = 1.0e-5   # a point with a larger ϵ is a cross, and is not used for the best P
-const EXPONENT_FIXED_P = 0.15     # one P for all models and β, for comparison
+const EXPONENT_FIT_P = 0.01:0.001:1.0    # the values of P that we try for the single best P (linear interpolation between the P of the scan)
 const EXPONENT_BETA_MAX = Dict("tfim_g0" => 0.25, "tfim_g4.5" => 0.45)   # the upper limit of the β axis (otherwise the largest β)
 # A small CSV reader (no CSV.jl in the environment): a vector of rows (Dict column => string); the fields have no commas
 function read_rows(path)
@@ -208,8 +208,8 @@ function eigen_step_figure(rows, csv)
 end
 
 # check_ctmrg3d_exponent, the scan of the exponent P of the :svd projectors U·S^P. Per model the order parameter against β for every P, with BP and a reference, and its error.
-# The best P is the P at which the order parameter equals the reference. In the last figure we show it against β/βc for all models, and test whether the best P of the classical Ising
-# model (g = 0, exact reference) also works for the other models.
+# The last figure compares the models, for :svd and :oblique. Left: the P at which the order parameter equals the reference, per β, with the single best P of every scan (the smallest rms error
+# over all its β, also those below βc). Right: the error with that single P, with the common best P of all models for these projectors, and with P = 1/2.
 # projectors = "svd" or "oblique"; for a P that also has results with class projectors we take only those
 function read_exponent(model, projectors = "svd")
     dir = model_data_dir("checks/check_ctmrg3d_exponent", model)
@@ -228,6 +228,21 @@ function interpolate(x, y, x0)
     k = findfirst(i -> x[i] <= x0 <= x[i+1], 1:length(x)-1)
     k === nothing && return nothing
     return y[k] + (x0 - x[k]) / (x[k+1] - x[k]) * (y[k+1] - y[k])
+end
+
+# the order parameter of one β of a scan at P (nothing outside its P)
+m_at(x, P) = interpolate(first.(x.pts), last.(x.pts), P)
+# the rms error of a scan with one P for all β, and the number of β
+function rms_error(scan, P)
+    d = [m - x.ref for x in scan.table if isfinite(x.ref) for m in (m_at(x, P),) if m !== nothing]
+    return isempty(d) ? NaN : sqrt(sum(abs2, d) / length(d)), length(d)
+end
+# The single best P of these scans: the smallest mean of the squared rms errors, so every model has the same weight. Only the P that the scans have at the most β count
+function single_P(scans)
+    e = [(P, [rms_error(s, P) for s in scans]) for P in EXPONENT_FIT_P]
+    n = maximum(sum(last, r) for (_, r) in e)
+    e = filter(((_, r),) -> sum(last, r) == n, e)
+    return e[argmin([sum(x[1]^2 for x in r) for (_, r) in e])][1]
 end
 
 # the P with order parameter ref, for increasing (P, order parameter) points; nothing when ref lies outside the scan
@@ -288,7 +303,7 @@ function exponent_figure(model, D, pepo, rows; projectors = "svd")
         pts = sort(points[β])
         (; β, t = β / m.beta_c, pts, ref = ref(β), bp = get(bp, β, NaN), P = β > m.beta_c && isfinite(ref(β)) ? best_P(first.(pts), last.(pts), ref(β)) : nothing)
     end
-    return (; model = "$model, D_CE $D", exact = m.exact, table)
+    return (; name = model, model = "$model, D_CE $D, $projectors", projectors, exact = m.exact, table)
 end
 
 function plot_exponent()
@@ -296,46 +311,59 @@ function plot_exponent()
     isempty(models) && return @warn "check_ctmrg3d_exponent: no data (copy it from Hortense first)"
     out = joinpath(DATA_DIR, "checks", "check_ctmrg3d_exponent")
     scans = Any[]
-    for model in models
-        rows = read_exponent(model)
+    for model in models, projectors in ("svd", "oblique")
+        rows = read_exponent(model, projectors)
         for (D, pepo) in sort(unique((r.D_CE, r.pepo) for r in rows))
-            scan = exponent_figure(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows))
+            scan = exponent_figure(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows); projectors)
             scan === nothing || push!(scans, scan)
         end
-        rows = read_exponent(model, "oblique")
-        for (D, pepo) in sort(unique((r.D_CE, r.pepo) for r in rows))
-            exponent_figure(model, D, pepo, filter(r -> r.D_CE == D && r.pepo == pepo, rows); projectors = "oblique")
-        end
     end
-    # the best P of g = 0 as a function of β/βc
-    k = findfirst(s -> s.exact, scans)
-    g0 = k === nothing ? [] : [(x.t, x.P) for x in scans[k].table if x.P !== nothing]
-    P_g0(t) = length(g0) < 2 ? nothing : interpolate(first.(g0), last.(g0), t)
-    p1 = plot(; xlabel = "β/βc", ylabel = "best P", legend = :outerright, legendfontsize = 6, title = "Best P")
-    p2 = plot(; xlabel = "β/βc", ylabel = "|error|, order parameter", yscale = :log10, legend = :outerright, legendfontsize = 6, title = "P of g = 0 (line) and P = 1/2 (dotted)")
-    open(joinpath(out, "exponent_best_P.csv"), "w") do io
-        println(io, "model,beta,beta_over_betac,reference,bp,best_P,error_P05,error_P$(EXPONENT_FIXED_P),P_of_g0,error_P_of_g0")
-        for (i, s) in enumerate(scans)
-            errors = map(s.table) do x
-                m_at(P) = P === nothing ? NaN : something(interpolate(first.(x.pts), last.(x.pts), P), NaN)
-                P0 = P_g0(x.t)
-                e = (; t = x.t, half = m_at(0.5) - x.ref, fixed = m_at(EXPONENT_FIXED_P) - x.ref, g0 = m_at(P0) - x.ref)
-                println(io, join((replace(s.model, ", " => " "), x.β, x.t, x.ref, x.bp, something(x.P, NaN), e.half, e.fixed, something(P0, NaN), e.g0), ","))
-                e
-            end
-            c = [(x.t, x.P) for x in s.table if x.P !== nothing]
-            isempty(c) || plot!(p1, first.(c), last.(c); color = i, marker = :circle, markersize = 4, label = s.model)
-            for (key, linestyle, label) in ((:g0, :solid, s.model), (:half, :dot, ""))
-                e = [(x.t, max(abs(x[key]), 1.0e-5)) for x in errors if isfinite(x[key]) && x.t > 1]
-                isempty(e) || plot!(p2, first.(e), last.(e); color = i, linestyle, marker = :circle, markersize = 3, label)
-            end
-            e = filter(x -> isfinite(x.g0) && x.t > 1, errors)
-            isempty(e) || @printf("%-22s rms error above βc: P = 1/2 %.3f, P = %.2f %.3f, P of g = 0 %.3f (%d β)\n", s.model, sqrt(sum(x.half^2 for x in e) / length(e)), EXPONENT_FIXED_P,
-                                  sqrt(sum(x.fixed^2 for x in e) / length(e)), sqrt(sum(x.g0^2 for x in e) / length(e)), length(e))
-        end
+    isempty(scans) && return nothing
+    single = [single_P([s]) for s in scans]
+    of(projectors) = filter(i -> scans[i].projectors == projectors, eachindex(scans))
+    common = Dict(p => single_P(scans[of(p)]) for p in ("svd", "oblique") if !isempty(of(p)))
+    names = unique(s.name for s in scans)
+    color(s) = palette(:default)[findfirst(==(s.name), names)]
+    P_text(P) = string(round(P; digits = 3))
+    β_range = extrema(x.t for s in scans for x in s.table)
+    p1 = plot(; xlabel = "β/βc", ylabel = "best P", legend = :outerright, legendfontsize = 6, title = "Best P per β (points), one P (lines)", xlims = β_range .+ (-0.01, 0.01))
+    for (i, s) in enumerate(scans)
+        c = [(x.t, x.P) for x in s.table if x.P !== nothing]
+        svd = s.projectors == "svd"
+        hline!(p1, [single[i]]; color = color(s), linestyle = svd ? :solid : :dash, label = "")
+        scatter!(p1, first.(c), last.(c); color = svd ? color(s) : :white, marker = svd ? :circle : :diamond, markersize = 4, markerstrokecolor = color(s), markerstrokewidth = 1.2,
+                 label = "$(s.model): P = $(P_text(single[i]))")
     end
-    fig = panel_figure([p1, p2]; layout = (1, 2), size = (1400, 500), left_margin = 8mm, bottom_margin = 6mm)
+    for (projectors, linestyle) in (("svd", :solid), ("oblique", :dash))
+        length(of(projectors)) > 1 && hline!(p1, [common[projectors]]; color = :black, linestyle, label = "common, $projectors: P = $(P_text(common[projectors]))")
+    end
+    # one panel per kind of projectors: |error| with its own single P, with the common P and with P = 1/2
+    panels = map(filter(p -> haskey(common, p), ["svd", "oblique"])) do projectors
+        p = plot(; xlabel = "β/βc", ylabel = "|error|, order parameter", yscale = :log10, ylims = (1.0e-5, 1.0), legend = :outerright, legendfontsize = 6, title = ":$projectors", xlims = β_range .+ (-0.01, 0.01))
+        for i in of(projectors), (P, linestyle, marker, name) in ((single[i], :solid, :circle, "its best P"), (common[projectors], :dash, :none, "common P"), (0.5, :dot, :none, "P"))
+            # one model: its best P is also the common one
+            name == "common P" && length(of(projectors)) == 1 && continue
+            s = scans[i]
+            e = [(x.t, max(abs(m - x.ref), 1.0e-5)) for x in s.table if isfinite(x.ref) for m in (m_at(x, P),) if m !== nothing]
+            plot!(p, first.(e), last.(e); color = color(s), linestyle, marker, markersize = 3, label = "$(s.name), $name = $(P_text(P)): rms $(round(rms_error(s, P)[1]; sigdigits = 2))")
+        end
+        vline!(p, [1.0]; color = :gray, linestyle = :dot, label = "")
+        p
+    end
+    fig = panel_figure([p1; panels]; layout = (1, 1 + length(panels)), size = (720 * (1 + length(panels)), 480), left_margin = 8mm, bottom_margin = 6mm)
     @info "wrote $(save_figure(fig, joinpath(out, "exponent_best_P.png")))"
+    # the numbers; the P of g = 0 with the same projectors is a prediction for the other models
+    open(joinpath(out, "exponent_best_P.csv"), "w") do io
+        println(io, "model,projectors,n_beta,P,rms_P,common_P,rms_common_P,P_of_g0,rms_P_of_g0,rms_P0.5")
+        for (i, s) in enumerate(scans)
+            k = findfirst(r -> r.exact && r.projectors == s.projectors, scans)
+            P0 = k === nothing ? NaN : single[k]
+            rms(P) = isnan(P) ? NaN : round(rms_error(s, P)[1]; sigdigits = 4)
+            println(io, join((replace(s.model, ", " => " "), s.projectors, rms_error(s, single[i])[2], single[i], rms(single[i]), common[s.projectors], rms(common[s.projectors]), P0, rms(P0), rms(0.5)), ","))
+            println("$(s.model): rms error over $(rms_error(s, single[i])[2]) β with its best P = $(single[i]) $(rms(single[i])), common P = $(common[s.projectors]) $(rms(common[s.projectors])), ",
+                    "P of g = 0 = $P0 $(rms(P0)), P = 1/2 $(rms(0.5))")
+        end
+    end
 end
 
 # check_vbpeps_diff_env: per set f and |m| against β, without (false) and with (true) the extra AD term
