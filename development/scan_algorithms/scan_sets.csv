@@ -4,8 +4,6 @@
 D_CE,kind,case,sets
 2,wide,svd_P05,8_3 12_4 12_5 14_5 15_5 14_6 16_6
 2,wide,obliqueclass,6_2 9_3 10_4 12_4 12_5 14_5 14_6
-2,wide,octantunweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
-2,wide,octantsigmaweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
 2,wide,octantleadweighted,6_2 9_3 11_4 12_4 13_5 15_5 15_6
 2,wide,vbpeps_bp,6_3 12_3 18_3 27_3 11_4 15_4 24_4 36_4
 2,near,vbpeps_bp,8_2 9_3 12_3 18_3 27_3 36_3 16_4 24_4 32_4 48_4 30_5 40_5 50_5

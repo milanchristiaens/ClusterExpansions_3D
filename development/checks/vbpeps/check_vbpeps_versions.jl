@@ -28,8 +28,8 @@ else
 end
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "vbpeps_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "runs", "vbpeps_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a job may pass CE_MODEL, CE_DIMS, CE_BETAS, CE_SEEDS, CE_MAX_SECONDS and CE_CORES)

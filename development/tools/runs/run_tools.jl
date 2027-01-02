@@ -54,7 +54,7 @@ const TASK = get(ENV, "CE_TASK", "comparing_algorithms")          # the task of 
 # ======================================================================================================================
 # The folders and the results files
 # ======================================================================================================================
-const DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "data"))
+const DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data"))
 model_data_dir(task, model) = joinpath(DATA_DIR, split(task, '/')..., model)
 # the folder of one run (settings.txt, the timing of every case): CE_RUN, so that the parallel jobs of one run share it, or the date and time
 run_dir(task, model) = mkpath(joinpath(model_data_dir(task, model), get(ENV, "CE_RUN", Libc.strftime("%Y%m%d_%H%M", time()))))
@@ -160,6 +160,10 @@ function newest_rows(key, rows)
     end
     return collect(values(best))
 end
+
+# The RAM budget (GiB) of the contraction of the observables on this number of cores: two thirds of the memory of a Hortense job (1.86 GiB per core), because the other tensors and Julia need the rest.
+# 4 cores: 5 GiB, 5 cores: 6, 16 cores: 20, 64 cores: 80.
+job_ram_gib(cores) = round(Int, 0.67 * 1.86 * cores)
 
 # ======================================================================================================================
 # Time limit of one observation

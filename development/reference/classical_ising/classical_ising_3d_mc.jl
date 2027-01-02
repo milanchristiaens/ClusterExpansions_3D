@@ -2,7 +2,7 @@
 # MC_JD: the coupling of an extra bond along one diagonal of every x-y plane (1: stacked triangular planes, the model ising_tri); these results have their own file.
 # For every L and β we measure ⟨|m|⟩ (with a binning error), sqrt⟨m²⟩ and the energy per site, and append them to OUT_CSV.
 using Random, Printf, Statistics
-include(joinpath(@__DIR__, "ising_3d_reference.jl"))
+include(joinpath(@__DIR__, "classical_ising_3d_literature.jl"))
 
 const LS     = parse.(Int, split(get(ENV, "MC_LS", "8,16,32"), r"[,_ ]+"; keepempty = false))
 const BETAS  = parse.(Float64, split(get(ENV, "MC_BETAS", "0.15,0.19,0.21,0.22,0.225,0.23,0.25,0.35"), r"[,_ ]+"; keepempty = false))

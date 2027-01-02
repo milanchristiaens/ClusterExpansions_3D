@@ -5,14 +5,14 @@
 ENV["GKSwstype"] = "nul"
 
 using LinearAlgebra, Plots, Printf
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "tools", "extrapolate_dbeta.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
-include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
-include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
-include(joinpath(@__DIR__, "..", "tools", "log_axis.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "pepo_cost.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "beta_figures.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "log_axis.jl"))
 
 # ======================================================================================================================
 # Settings

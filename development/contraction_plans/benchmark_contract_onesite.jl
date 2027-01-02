@@ -8,7 +8,7 @@ using TensorKit
 using ClusterExpansions         # Import this full package we are working on
 const CE = ClusterExpansions
 include(joinpath(@__DIR__, "tools", "bench_results.jl"))
-include(joinpath(@__DIR__, "..", "tools", "contraction_ram.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
 
 # ======================================================================================================================
 # SETTINGS:

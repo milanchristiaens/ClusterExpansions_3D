@@ -8,10 +8,9 @@ const to = CE.to
 
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "pepos.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
-include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
-include(joinpath(@__DIR__, "..", "tools", "contraction_ram.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "timing_io.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "pepo_cost.jl"))
 
 # ======================================================================================================================
 # Settings (a job passes CE_MODEL, CE_DIMS, CE_CASES, CE_BETAS, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR, CE_MAXITER, CE_RAM_GIB, CE_INIT, CE_INIT_SEED, CE_TRACE and CE_VERBOSITY)

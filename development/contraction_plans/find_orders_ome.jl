@@ -35,7 +35,7 @@ const DEFAULT_DIMS = [
 ]
 # only some of the sets: CE_ORDERS_DIMS = "10_5_3,12_4_3" (chienv_chipeps_D, comma separated); otherwise all of DEFAULT_DIMS
 const DIMS = haskey(ENV, "CE_ORDERS_DIMS") ? [Tuple(parse.(Int, split(x, "_"))) for x in split(ENV["CE_ORDERS_DIMS"], ",")] : DEFAULT_DIMS
-# RAM budgets in GiB for which a plan is made (3 = laptop; Hortense: 5, 6, 20 and 80 for 4, 5, 16 and 64 cores, see tools/contraction_ram.jl); CE_ORDERS_RAM = "5" or "3,5": only these
+# RAM budgets in GiB for which a plan is made (3 = laptop; Hortense: 5, 6, 20 and 80 for 4, 5, 16 and 64 cores, see job_ram_gib in tools/runs/run_tools.jl); CE_ORDERS_RAM = "5" or "3,5": only these
 const RAM_GIBS  = parse.(Int, split(get(ENV, "CE_ORDERS_RAM", "3,5,6,20,80"), ","))
 const KMAX      = 5                             # TREE_CURRENT and OPT_TRUE: at most this many cut bonds (brute force over all cut sets, at most 5 is possible; 4 takes ~4 s per tree at 54 bonds)
 const ELTYPE    = Float64                       # element type of the tensors (Float64: 8 bytes, ComplexF64: 16 bytes); the CE Ising PEPOs are Float64

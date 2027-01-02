@@ -1,4 +1,4 @@
-# The vbPEPS of ClusterExpansions (src/bpeps/) on BetterPEPSKit (Lander Burgelman e.a.), the fast variant of the vbPEPS compare (VBPEPS_IMPL = :betterpepskit). It runs in its own environment (development/fast_vbpeps), because BetterPEPSKit needs MPSKit 0.14 and OptimKit 0.5,
+# The vbPEPS of ClusterExpansions (src/bpeps/) on BetterPEPSKit (Lander Burgelman e.a.): the vbPEPS of all our runs. It runs in its own environment (development/fast_vbpeps), because BetterPEPSKit needs MPSKit 0.14 and OptimKit 0.5,
 # and reads O, M and the start states from the PEPO file as plain arrays. It is the algorithm of bpeps_optimize / bpeps_observables with the improvements of Lander's example.jl: block-Krylov decompositions, a gap cut of the spectrum (truncgap), ImplicitGradient with GMRES, a start environment grown from a product state and a preconditioner for the LBFGS.
 module FastBpeps
 

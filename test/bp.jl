@@ -3,7 +3,6 @@
 using TensorKit
 using ClusterExpansions
 using LinearAlgebra
-using Printf
 using Test
 
 # the exact PEPO of the Ising model: e^{β s t} = Σ_k Q[s, k] Q[t, k] on every bond
@@ -21,7 +20,7 @@ end
     sz = TensorMap([1.0 0.0; 0.0 -1.0], ℂ^2 ← ℂ^2)
     for β in (0.15, 0.19, 0.21, 0.23, 0.25, 0.35)
         m, bethe = abs(only(bp_expectation_value(ising_pepo(β), [sz]))), bethe_ising_magnetization(β)
-        @printf("β = %.2f: BP %.10f, Bethe lattice %.10f\n", β, m, bethe)
+        println("β = $β: BP $(round(m; digits = 10)), Bethe lattice $(round(bethe; digits = 10))")
         @test m ≈ bethe atol = 1.0e-7
     end
 end

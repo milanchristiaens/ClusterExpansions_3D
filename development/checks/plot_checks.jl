@@ -3,13 +3,13 @@
 
 using ClusterExpansions, Plots, Printf
 using Plots.PlotMeasures
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
-include(joinpath(@__DIR__, "..", "tools", "log_axis.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "log_axis.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
-include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
-include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "pepo_cost.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "beta_figures.jl"))
 
 # Only these checks (names separated by +), for example check_ctmrg_exponent; empty: all
 const CHECKS = split(get(ENV, "CE_CHECKS", ""), '+'; keepempty = false)

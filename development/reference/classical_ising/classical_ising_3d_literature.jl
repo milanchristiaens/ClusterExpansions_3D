@@ -1,4 +1,4 @@
-# Reference values for the magnetization of the classical 3D Ising model (simple cubic, J = 1, no field), to plot next to CTMRG3D / vbPEPS / BP.
+# The magnetization of the classical 3D Ising model from the literature (simple cubic, J = 1, no field), to plot next to CTMRG3D / vbPEPS / BP, and how we read our own Monte Carlo.
 # talapov_blote_magnetization(β) is the fit of Talapov & Blöte, J. Phys. A 29, 5727 (1996), extrapolated to L = ∞ (stated for β < 0.2995, above that an extrapolation).
 using DelimitedFiles
 
@@ -21,7 +21,7 @@ end
 
 const ISING3D_MC_CSV = joinpath(@__DIR__, "..", "..", "..", "data", "reference", "ising3d_mc.csv")
 
-# Reference lines in a plot of |m| against β: Talapov-Blöte (dashed beyond its fit range), Bethe lattice z = 6 and the MC points of ising_3d_mc.jl (largest L)
+# Reference lines in a plot of |m| against β: Talapov-Blöte (dashed beyond its fit range), Bethe lattice z = 6 and the MC points of classical_ising_3d_mc.jl (largest L)
 function plot_ising_references!(p, βmin, βmax; mc_csv = ISING3D_MC_CSV)
     βs = range(βmin, βmax; length = 400)
     b1 = [β for β in βs if β <= TB_RANGE_BETA_MAX]; b2 = [β for β in βs if β >= TB_RANGE_BETA_MAX]

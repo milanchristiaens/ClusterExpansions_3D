@@ -11,7 +11,7 @@
 TASK=${TASK:-bench}
 REPEAT=${REPEAT:-1}
 CORES=${CORES:-4}
-RAM=${RAM:-5_6_20_80}                          # GiB, for 4, 5, 16 and 64 cores (development/tools/contraction_ram.jl)
+RAM=${RAM:-5_6_20_80}                          # GiB, for 4, 5, 16 and 64 cores (job_ram_gib in development/tools/runs/run_tools.jl)
 DIMS=8_4_3,10_5_3,12_5_3,16_5_3,17_5_3,16_4_5,18_6_2,17_5_4   # the sets that get plans
 # ------------------------------------------
 

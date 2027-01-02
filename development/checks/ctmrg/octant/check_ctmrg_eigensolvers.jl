@@ -15,7 +15,7 @@ const CE = ClusterExpansions
 
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "..", "initial_pepos", "pepos.jl"))
-include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "..", "tools", "runs", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings (a Hortense job may pass CE_CHECK_MODEL, CE_CHECK_DIMS, for example 16_6, CE_CHECK_BETAS, for example 0.21_0.23, CE_CHECK_PARTS and CE_CHECK_MAXITER)

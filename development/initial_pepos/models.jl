@@ -28,6 +28,7 @@
 # 1 + 3 + 3 + 3 for heis_af, 1 + 1 + 2 + 1 + 2 + 1 + 2 for xxz_d2; for the Ising models the fourth and fifth value are nearly equal. The method local_bp can also cut inside a group
 # with one leading direction (D_CE = 3 of xxz_d2), but not inside the 1 + 3 of heis_af. bh_a and xy_h1.5: D_CE = 3, only there the traced O is real
 # dbeta: the Δβ of the checks that compare the methods of the evolution; that of the long runs is in BP_BETA
+# method (optional): that of the PEPO of the runs, otherwise bp_beta. heis_af: bp_beta_D10, because D_beta = 9 cuts inside a group
 # exact = true (tfim_g0): the PEPO is exact at D_CE = 2 (no time steps, so any β); betas_pepo: more β in its PEPO file. With another D_CE (tfim_g0_D3) it is evolved as for the other models
 const MODELS = Dict(
     "tfim_g0"   => (; kind = :ising, class = :ising, exact = true, J = 1.0, g = 0.0, D_CE = 2, D_evolve = 4, method = "local", dbeta = 0.0025, beta_c = 0.2216546,
@@ -45,7 +46,7 @@ const MODELS = Dict(
                     betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75],
                     betas_spread = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45, 0.55, 0.75],
                     betas_near = [0.3807, 0.3815, 0.3822, 0.3826, 0.383, 0.3837, 0.3841, 0.3845, 0.3849, 0.3853, 0.386, 0.3868, 0.3883, 0.3907, 0.3945, 0.3999]),
-    # beta_c: a first estimate from a short Monte Carlo; the reference is ising_3d_mc.jl with MC_JD = 1
+    # beta_c: a first estimate from a short Monte Carlo; the reference is classical_ising_3d_mc.jl with MC_JD = 1
     "ising_tri" => (; kind = :ising, class = :ising, exact = true, J = 1.0, Jd = 1.0, g = 0.0, D_CE = 2, D_evolve = 2, method = "local", dbeta = 0.0025, beta_c = 0.1615,
                     betas = [0.158, 0.163, 0.165, 0.175], betas_high = Float64[], betas_near = Float64[]),
     "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.421,
@@ -54,7 +55,7 @@ const MODELS = Dict(
                     betas = [0.19, 0.195, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.30], betas_high = [0.40, 0.50]),
     "bh_b"      => (; kind = :xy, class = :xy, t = 1.0, δ = 0.002, D_CE = 3, D_evolve = 10, dbeta = 0.005, beta_c = 0.496,
                     betas = [0.42, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.515, 0.525, 0.53], betas_high = [0.70, 0.90]),
-    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, dbeta = 0.01, beta_c = 1.057,
+    "heis_af"   => (; kind = :xxz, class = :heisenberg, Jxy = 1.0, Jz = 1.0, δ = 0.002, D_CE = 4, D_evolve = 10, method = "bp_beta_D10", dbeta = 0.01, beta_c = 1.057,
                     betas = [0.86, 0.90, 0.94, 0.98, 1.01, 1.04, 1.07, 1.10, 1.15, 1.25], betas_high = [1.5, 2.0]),
     "xxz_d2"    => (; kind = :xxz, class = :ising, Jxy = 1.0, Jz = 2.0, δ = 0.0, D_CE = 3, D_evolve = 10, dbeta = 0.005, beta_c = 0.454,
                     betas = [0.40, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.49, 0.52], betas_high = [0.70, 0.90]),
@@ -77,7 +78,7 @@ const BP_BETA = Dict(
     "tfim_layer" => (; D_beta = 6, D_layer = 2, dbeta = 0.005,  octant = false),
     "bh_a"       => (; D_beta = 6, D_layer = 3, dbeta = 0.005,  octant = false),
     "bh_b"       => (; D_beta = 6, D_layer = 3, dbeta = 0.005,  octant = false),
-    "heis_af"    => (; D_beta = 9, D_layer = 4, dbeta = 0.01,   octant = false),
+    "heis_af"    => (; D_beta = 9, D_layer = 4, dbeta = 0.02,   octant = false),
     "xxz_d2"     => (; D_beta = 8, D_layer = 4, dbeta = 0.005,  octant = false),
     "xy_h1.5"    => (; D_beta = 9, D_layer = 4, dbeta = 0.01,   octant = false),
 )

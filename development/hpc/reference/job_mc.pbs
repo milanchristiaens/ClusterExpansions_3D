@@ -1,5 +1,5 @@
 #!/bin/bash
-# Monte Carlo reference of the 3D Ising model (ising_3d_mc.jl, Wolff clusters) on 1 Hortense core.
+# Monte Carlo reference of the 3D Ising model (classical_ising_3d_mc.jl, Wolff clusters) on 1 Hortense core.
 # It appends to data/reference/ising3d_mc.csv, the reference of the plots, or with MC_JD (an extra diagonal bond in every plane) to ising3d_jd<MC_JD>_mc.csv.
 #PBS -A starting_2026_079
 #PBS -N ising_mc
@@ -15,4 +15,4 @@ export MC_THERM=${MC_THERM:-2000}
 export MC_SEED=${MC_SEED:-1}
 export MC_JD=${MC_JD:-0}
 cd "$REPO"
-julia --startup-file=no development/reference/ising/ising_3d_mc.jl
+julia --startup-file=no development/reference/classical_ising/classical_ising_3d_mc.jl

@@ -1,15 +1,14 @@
 # Where does the time go? One figure per model with all algorithms of the comparison: a bar of 100 % per algorithm, divided into the parts of its iterations.
 # It reads the timing files of run_ctmrg.jl and run_vbpeps.jl (data/comparing_algorithms/<model>/timing) at the sets of the comparison figure, and is saved next to the results of the model.
-# For the files of DETAILS we also make the five figures of make_timing_plots, for example for a PEPO file of make_pepos.jl.
 
 ENV["GKSwstype"] = "nul"
 
 using Plots, Printf, TimerOutputs
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
-include(joinpath(@__DIR__, "..", "tools", "timing_plots.jl"))
-include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
+using Plots.PlotMeasures
+include(joinpath(@__DIR__, "..", "tools", "figures", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "timing_io.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "beta_figures.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -32,7 +31,6 @@ const TIMING_PARTS = [
     ("preconditioner", :hotpink, ["preconditioner"]),
     ("fresh environments (check)", :gold3, ["fresh cost"]),
 ]
-const DETAILS = String[]                 # paths of timing files below data
 # ======================================================================================================================
 
 part_of(name) = findfirst(p -> any(s -> occursin(s, name), p[3]), TIMING_PARTS)
@@ -90,13 +88,4 @@ function plot_model(model, D_CE, pepo)
     return nothing
 end
 
-function details(path)
-    dir, file = splitdir(joinpath(DATA_DIR, path))
-    name = replace(file, r"\.csv$" => "")
-    under, under_name = occursin("vbpeps", name) ? ("bPEPS", "bpeps") : occursin("comparing_algorithms", path) ? ("leading_boundary", "ctmrg") : ("", "")
-    make_timing_plots(read_timer_csv(joinpath(dir, file)), name, dir, name; under, under_name)
-    return nothing
-end
-
 foreach(((model, (D_CE, pepo)),) -> plot_model(model, D_CE, pepo), TIMING_PEPOS)
-foreach(details, DETAILS)

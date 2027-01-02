@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # cancel a running job on the same branch when a newer commit is pushed
+  # a running test is always finished, only the newest push waits behind it
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:

@@ -1,7 +1,7 @@
-# The reference of every model that has one, for all plots: the fit of Talapov and Blöte for the classical Ising model (ising/ising_3d_reference.jl) and our quantum Monte Carlo
+# The reference of every model that has one, for all plots: the fit of Talapov and Blöte for the classical Ising model (classical_ising/classical_ising_3d_literature.jl) and our quantum Monte Carlo
 # for the transverse-field Ising models (tfim/tfim_3d_qmc.jl) and for xxz_d2, heis_af, bh_b and xy_h1.5 (xxz/xxz_3d_qmc.jl). model_reference(m) gives nothing for a model without a reference.
 using LinearAlgebra: norm, pinv
-include(joinpath(@__DIR__, "ising", "ising_3d_reference.jl"))
+include(joinpath(@__DIR__, "classical_ising", "classical_ising_3d_literature.jl"))
 
 const REFERENCE_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "reference")
 # We only use the L ≥ qmc_l_min: close to βc (the relative distance below QMC_T_MIN) the smallest L grows as the correlation length, |β - βc|^-ν
@@ -139,7 +139,7 @@ function critical_fit(m, ref)
     return (; value = β -> at(best, β), limits = β -> extrema(at(f, β) for f in kept), beta_c = best.βc, beta_c_error = (last(kept).βc - first(kept).βc) / 2)
 end
 
-# ising_tri: the Monte Carlo of ising_3d_mc.jl with the diagonal bond, ⟨|m|⟩ of the largest L at every β (0 below βc)
+# ising_tri: the Monte Carlo of classical_ising_3d_mc.jl with the diagonal bond, ⟨|m|⟩ of the largest L at every β (0 below βc)
 function triangular_reference(m)
     path = joinpath(REFERENCE_DATA_DIR, "ising3d_jd$(m.Jd)_mc.csv")
     isfile(path) || return nothing

@@ -7,7 +7,6 @@ using MPSKit
 using ClusterExpansions
 using LinearAlgebra
 using Random
-using Printf
 using Test
 const CE = ClusterExpansions
 const RAM_GIB = 5                   # memory of the sliced contractions of the cube
@@ -144,7 +143,7 @@ end
 @testset "class projectors on a real PEPO with cube symmetry: the same fixed point as without (P = 1/2)" begin
     PEPO = ising_pepo(0.25, 0.25, 0.25, 0.0)
     m, mclass = [abs(only(MPSKit.expectation_value(PEPO, [sz], ℂ^3, ℂ^6; class_projectors, maxiter = 300, tol = 1.0e-8, ram_gib = RAM_GIB))) for class_projectors in (false, true)]
-    @printf("β = 0.25, (6,3): without class %.8f, with class %.8f\n", m, mclass)
+    println("β = 0.25, (6,3): without class $(round(m; digits = 8)), with class $(round(mclass; digits = 8))")
     @test m ≈ mclass atol = 1.0e-3
 end
 
@@ -181,7 +180,7 @@ end
                          env0 = CE.expand_to_ctmrg3d(start))
         CE.ctmrgstep(env)
         m, mfull = onesite_value(oct, O, M), onesite_value(env, O, M)
-        @printf("%s: octant %.10f, CTMRG3D %.10f\n", name, m, mfull)
+        println("$name: octant $(round(m; digits = 10)), CTMRG3D $(round(mfull; digits = 10))")
         @test m ≈ mfull rtol = 1.0e-6
         if alg === CTMRG3DOctant
             (; c, e, a) = oct
@@ -196,7 +195,7 @@ end
     O, M = O_and_M(ising_pepo(0.23, 0.23, 0.23, 0.0), sz)
     for (n, mc) in ((2, 0.58916), (3, 0.57510))        # Monte Carlo, error 5e-5
         ms = [abs(onesite_value(octant_steps(alg, O, 8, 3, n), O, M)) for alg in (CTMRG3DOctant, CTMRG3DOctantGeneral)]
-        @printf("%d³ spins, β = 0.23, (8,3): CTMRG3DOctant %.6f, CTMRG3DOctantGeneral %.6f, Monte Carlo %.5f\n", 3 + 2n, ms..., mc)
+        println("$(3 + 2n)³ spins, β = 0.23, (8,3): CTMRG3DOctant $(round(ms[1]; digits = 6)), CTMRG3DOctantGeneral $(round(ms[2]; digits = 6)), Monte Carlo $mc")
         @test all(m -> isapprox(m, mc; atol = 1.0e-3), ms)
     end
 end
@@ -205,7 +204,7 @@ end
     O, M = O_and_M(ising_pepo(0.23, 0.23, 0.23, 0.0), sz)
     for face_projector in (:lead_weighted, :unweighted), n in (2, 3)
         m, mgeneral = [abs(onesite_value(octant_steps(alg, O, 6, 3, n; face_projector), O, M)) for alg in (CTMRG3DOctant, CTMRG3DOctantGeneral)]
-        @printf("%s, %d steps, (6,3): %.10f and %.10f\n", face_projector, n, m, mgeneral)
+        println("$face_projector, $n steps, (6,3): $(round(m; digits = 10)) and $(round(mgeneral; digits = 10))")
         @test m ≈ mgeneral atol = 1.0e-8
     end
 end

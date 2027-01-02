@@ -2,7 +2,7 @@
 # Jobs of the checks that are in the queue still write to the old folders, so then those stay in place and we only copy their rows; a second run adds what is new.
 # When there are no such jobs any more, everything of the old layout goes to data/old_checks.
 
-include(joinpath(@__DIR__, "run_tools.jl"))
+include(joinpath(@__DIR__, "runs", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 
 const CHECKS = joinpath(DATA_DIR, "checks")

@@ -13,7 +13,7 @@ BETAS=${BETAS:-}                               # other β (separated by _); empt
 BUDGET_CORE_H=${BUDGET_CORE_H:-$([ "$KIND" = near ] && echo 600 || echo 64)}   # at most this per job; the small sets need much less, and only the time that is used counts
 STALL_TOL=${STALL_TOL:-1e-9}                   # near: the optimization stops when f goes down by less than this; stricter than elsewhere, because f is very flat around βc
 TOL=${TOL:-1e-6}                               # near: the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
-TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not bp_beta
+TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not that of models.jl
 AFTER=${AFTER:-}                               # job ids (separated by :) that these jobs wait for
 DRY=${DRY:-}                                   # true: only print the jobs
 CORES_CTMRG=4

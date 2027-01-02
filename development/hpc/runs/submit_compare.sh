@@ -12,7 +12,7 @@ BUDGET_CORE_H=${BUDGET_CORE_H:-}               # core hours per case, the evolut
 CORES=${CORES:-4}                              # of the CTMRG3D cases
 CORES_VBPEPS=${CORES_VBPEPS:-}                 # empty: what its memory needs (cores.sh)
 WALLTIME=${WALLTIME:-48:00:00}
-TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not bp_beta
+TRUNCATION=${TRUNCATION:-}                     # the truncation method of the PEPO, if it is not that of models.jl
 DBETAS=${DBETAS:-}                             # the vbPEPS also runs on the PEPOs with these other Δβ, for the extrapolation to Δβ = 0, for example "0.0025 0.01"
 EXTRA=${EXTRA:-}                               # more settings of the run scripts, for example "CE_INIT=random,CE_TRACE=100"
 AFTER=${AFTER:-}                               # job ids (separated by :) that these jobs wait for

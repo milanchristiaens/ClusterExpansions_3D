@@ -9,21 +9,21 @@ ENV["GKSwstype"] = "nul"
 
 using ClusterExpansions: bethe_ising_magnetization
 using LinearAlgebra, Plots, Printf
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "tools", "extrapolate_dbeta.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "reference", "references.jl"))
-include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
-include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "pepo_cost.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "beta_figures.jl"))
 
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
 const PLOT_MODELS = String[]           # empty: every model with results
-# The figures of a model: (D_CE, method of the evolution), default the D_CE of models.jl with bp_beta (tfim_g0: the exact PEPO). Results on other PEPOs (older methods, tests of D_CE and D) get no figure;
+# The figures of a model: (D_CE, method of the evolution), default those of models.jl (tfim_g0: the exact PEPO). Results on other PEPOs (older methods, tests of D_CE and D) get no figure;
 # the figure of the vbPEPS at every Δβ is only for bp_beta itself
-const FIGURE_PEPOS = Dict("heis_af" => [(4, "bp_beta_D10")], "xy_h1.5" => [(3, "bp_beta"), (5, "bp_beta")])
+const FIGURE_PEPOS = Dict("xy_h1.5" => [(3, "bp_beta"), (5, "bp_beta")])
 # the cases in the order of the legend: name, label, colour (cases that are not in the list come last)
 const CASE_STYLES = [
     ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :firebrick), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
@@ -234,7 +234,7 @@ function plot_dbeta(model, D, method, rows)
     return nothing
 end
 
-figure_pepos(model) = get(FIGURE_PEPOS, model, (m = model_settings(model); [(m.D_CE, m.exact ? "exact" : "bp_beta")]))
+figure_pepos(model) = get(FIGURE_PEPOS, model, (m = model_settings(model); [(m.D_CE, pepo_truncation(m))]))
 
 function main()
     models = isempty(PLOT_MODELS) ? union(models_with_results("comparing_algorithms"), intersect(CHECK_MODELS, models_with_results(CHECK_TASK))) : PLOT_MODELS

@@ -6,8 +6,8 @@ using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions
 using JLD2, LinearAlgebra, Random, TimerOutputs
 include(joinpath(@__DIR__, "models.jl"))
 include(joinpath(@__DIR__, "pepos.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "timing_io.jl"))
 
 # the time of every β (build_pepos), next to the PEPO file
 seconds_file(path) = replace(path, r"\.jld2$" => "_seconds.csv")

@@ -4,9 +4,9 @@
 ENV["GKSwstype"] = "nul"     # no plot window: the plots are only saved to a file
 using Plots, Printf
 using Plots.PlotMeasures # for `mm`, used for plot margins
-include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "figures", "save_figure.jl"))
 include(joinpath(@__DIR__, "bench_results.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "contraction_ram.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "runs", "run_tools.jl"))
 
 # ======================================================================================================================
 # Settings

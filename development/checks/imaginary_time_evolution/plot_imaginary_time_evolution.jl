@@ -9,11 +9,11 @@ ENV["GKSwstype"] = "nul"
 
 using Plots
 using Printf
-include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "log_axis.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "beta_figures.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "run_tools.jl"))
-include(joinpath(@__DIR__, "..", "..", "tools", "extrapolate_dbeta.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "figures", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "figures", "log_axis.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "figures", "beta_figures.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "runs", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "figures", "extrapolate_dbeta.jl"))
 include(joinpath(@__DIR__, "..", "..", "initial_pepos", "models.jl"))
 include(joinpath(@__DIR__, "..", "..", "reference", "references.jl"))
 
@@ -29,6 +29,7 @@ const ORDER = ["evolved", "local", "once", "double", "local_bp", "octant", "bp_t
 # the models in the figure of all models: real PEPOs with cube symmetry, then the layered model, then the model whose PEPO is complex at a larger D_CE. bh_a has no QMC.
 const MODEL_ORDER = ["tfim_g2", "tfim_g3.5", "tfim_g4.5", "xxz_d2", "bh_b", "heis_af", "tfim_layer", "xy_h1.5"]
 const MODEL_POINTS = 3                                 # the figures of the precision leave out a method with fewer β
+const BP_DBETA = Dict("heis_af" => 0.01)             # the Δβ of BP(t) and BP(β) in this check, where it is not that of BP_BETA
 const FLOOR = 1.0e-7                                   # smaller differences are drawn at FLOOR
 default(; markerstrokewidth = 0.5)
 # ======================================================================================================================
@@ -36,9 +37,10 @@ default(; markerstrokewidth = 0.5)
 # the method and the Δβ of a row, from its column pepo; local at D_evolve is the evolution without a cut
 row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
-# the Δβ at which we compare a method: that of BP_BETA for bp_t and bp_beta, that of the model for the others, or the closest one with results
+bp_dbeta(m) = get(BP_DBETA, m.name, BP_BETA[m.name].dbeta)
+# the Δβ at which we compare a method: bp_dbeta for bp_t and bp_beta, that of the model for the others, or the closest one with results
 function own_dbeta(m, rows, a)
-    dbeta = base_method(a) in ("bp_t", "bp_beta") ? BP_BETA[m.name].dbeta : m.dbeta
+    dbeta = base_method(a) in ("bp_t", "bp_beta") ? bp_dbeta(m) : m.dbeta
     return argmin(x -> abs(x - dbeta), unique(r.dbeta for r in rows if r.method == a))
 end
 own_rows(m, rows) = filter(r -> r.dbeta == own_dbeta(m, rows, r.method), rows)
@@ -65,8 +67,8 @@ end
 
 function table_rows(model, m, ref; set = PLOT_DIMS)
     rs = filter(r -> isfinite(r.obs1) && isfinite(r.obs2), read_results(CHECK, model))
-    # BP(t) only at the Δβ of BP_BETA: the rows at other Δβ are from a version without the factor of the last cut
-    filter!(r -> row_method(r, m) != "bp_t" || isapprox(row_dbeta(r), BP_BETA[m.name].dbeta), rs)
+    # BP(t) only at the Δβ of bp_dbeta: the rows at other Δβ are from a version without the factor of the last cut
+    filter!(r -> row_method(r, m) != "bp_t" || isapprox(row_dbeta(r), bp_dbeta(m)), rs)
     isempty(rs) && return nothing
     dims = ["$(r.chi_env)_$(r.chi_peps)" for r in rs]
     d = isempty(set) ? argmax(d -> count(==(d), dims), unique(dims)) : set

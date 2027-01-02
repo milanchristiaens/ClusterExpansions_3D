@@ -9,8 +9,8 @@
 ENV["GKSwstype"] = "nul"
 
 using LinearAlgebra, Plots, Printf, Random, Statistics
-include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
-include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
+include(joinpath(@__DIR__, "..", "tools", "figures", "save_figure.jl"))
+include(joinpath(@__DIR__, "..", "tools", "runs", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "initial_pepos", "models.jl"))
 
 # ======================================================================================================================
