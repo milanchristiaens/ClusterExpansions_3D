@@ -46,6 +46,7 @@ include("clusterexpansions/utility/symmetries.jl")
 include("utility/observables.jl")
 include("bpeps/bpeps_main.jl")
 include("bpeps/bpeps_helpers.jl")
+include("bpeps/bpeps_bp_start.jl")
 include("ctmrg3D/ctmrg3D_main.jl")
 include("ctmrg3D/ctmrg3D_helpers.jl")
 include("ctmrg3D/belief_propagation3D.jl")
@@ -60,10 +61,8 @@ include("time_evolution/bp_truncation.jl")
 include("time_evolution/octant_truncation.jl")
 include("time_evolution/final_truncation.jl")
 include("time_evolution/boundary_truncation.jl")
-include("time_evolution/simple_update_cubic.jl")
 
 include("models/models.jl")
-include("models/models_Trotter.jl")
 
 include("time_evolution/time_evolve.jl")
 include("time_evolution/time_evolve_cubic.jl")
@@ -94,8 +93,6 @@ export heisenberg_operators
 export tJ_operators
 export bose_hubbard_operators
 
-export TrotterDecomposition, ising_operators_Trotter
-
 export evolution_operator
 export StaticTimeEvolution, TimeDependentTimeEvolution
 export UniformTimeEvolution
@@ -104,19 +101,12 @@ export time_evolve
 
 export evolution_operator_cubic, time_evolve_cubic
 export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral
+export bpeps_expectation_value
 export bp_fixed_point, bp_expectation_value, bethe_ising_magnetization
 export BPEnvTruncation, truncate_bp
 export OctantEnvTruncation, truncate_octant
 export FinalEnvTruncation, evolve_final, evolve_first
 export truncate_boundary, boundary_density_matrix
-
-export SUWeight3D, InfiniteWeightPEPS3D, InfinitePEPS3D, product_peps3D
-export CubicHamiltonian, SimpleUpdate3D, simpleupdate3D, su_iter3D
-export onesite_rdm, bond_rdm, energy_per_site, canonicalize3D
-
-export DensityMatrixSpace, vectorize, unvectorize
-export ThermalCubicHamiltonian, thermal_gate, infinite_temperature_peps3D
-export cubic_pepo, cubic_pepo_purified
 
 export clusterexpansion
 

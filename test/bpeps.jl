@@ -30,7 +30,7 @@ obs = SpinOperators.σˣ(Float64, Trivial)
 @testset "2D PEPO tensor" begin
     O2 = CE.bpeps_pepo_tensor(O)
     @test numout(O2) == 2 && numin(O2) == 4          # (DOWN, UP) physical pair, (N, E, S, W) in-plane
-    @test scalartype(O2) <: Complex                  # always complex, see bpeps_pepo_tensor
+    @test scalartype(O2) == scalartype(O)            # it keeps the element type of the PEPO
     @test dim(codomain(O2)) == dim(domain(O)[1]) * dim(domain(O)[4])      # the physical legs of the 2D problem are the DOWN and UP legs of the 3D PEPO
     M2 = CE.bpeps_pepo_tensor(O, id(domain(obs)))    # inserting the identity does not change the tensor
     @test M2 ≈ O2

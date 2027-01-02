@@ -94,7 +94,7 @@ function evolution_operator_cubic(ce_alg::ClusterExpansion, β::Number; T_conv =
 end
 
 function time_evolve_cubic(
-    ce_alg::Union{ClusterExpansion,TrotterDecomposition},
+    ce_alg::ClusterExpansion,
     time_alg::StaticTimeEvolution,
     trunc_alg::EnvTruncation,
     observable;

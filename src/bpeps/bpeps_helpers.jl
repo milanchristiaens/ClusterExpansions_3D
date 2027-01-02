@@ -242,7 +242,7 @@ end
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# 5. Start of the optimization: a random PEPS, improved by a few steps of the power method (approximate_state: apply O and truncate)
+# 5. Start of the optimization: a random PEPS, improved by a few steps of the power method (approximate_state: apply O and truncate), or the BP messages
 # ----------------------------------------------------------------------------------------------------------------------
 
 # O: 2D PEPO tensor O[(DOWN, UP); (N, E, S, W)], T = InfinitePEPO(O), Vpeps = virtual space of the boundary PEPS (dimension χpeps)
@@ -263,6 +263,13 @@ function bpeps_initial_state(O, T::InfinitePEPO, Vpeps; maxiter_init::Int = 20)
 
     # Wrap the bare tensor into a 1x1 InfinitePEPS structure
     return InfinitePEPS(ψ)
+end
+
+
+# The start from the BP messages (bpeps_bp_start.jl)
+function bpeps_bp_state(O, Vpeps; init = :random)
+    sectortype(O) == Trivial || throw(ArgumentError("bpeps_bp_state: O must have no symmetry sectors"))
+    return InfinitePEPS(TensorMap(bp_start_array(convert(Array, O), dim(Vpeps); init), codomain(O)[1] ← Vpeps ⊗ Vpeps ⊗ Vpeps' ⊗ Vpeps'))
 end
 
 

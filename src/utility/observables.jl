@@ -139,7 +139,7 @@ function calculate_observables(O::AbstractTensorMap{E,S,2,4}, χ::Int, observabl
     return [env_type == :VUMPS ? expectation_value(obs.func(ρ), obs.obs, vumps_env) : (env_type == :CTMRG ? expectation_value(obs.func(ρ), obs.obs, ctmrg_env) : obs.obs(obs.func(ρ))) for (obs,env_type) = zip(observables, env_algs)]
 end
 
-# Utility functions for Simple Update
+# The same for a PEPS
 
 function calculate_observables(ψ::InfinitePEPS, χ::Int, observables)
     envspace = _envspace(codomain(ψ[1,1])[1])(χ)

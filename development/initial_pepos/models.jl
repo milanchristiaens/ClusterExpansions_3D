@@ -17,7 +17,8 @@
 # kind :xxz: H = Jxy Σ (SˣSˣ + SʸSʸ) + Jz Σ SᶻSᶻ, antiferromagnetic, with a rotation by π around y on one sublattice: H = -Jxy Σ SˣSˣ + Jxy Σ SʸSʸ - Jz Σ SᶻSᶻ + 2δ Σ Sᶻ.
 # Every bond term is then positive in real numbers (SʸSʸ = -(iSʸ)(iSʸ)), so O is real and cube symmetric, and ⟨Sᶻ⟩, ⟨Sˣ⟩ are the staggered magnetizations. heis_af: D_CE = 4, 1 and the three spin operators.
 # kind :xy_field: H = -J Σ (SˣSˣ + SʸSʸ) - h Σ Sᶻ + 2δ Σ Sˣ, hard-core bosons away from half filling: complex O as :bose_hubbard. Observables Sᶻ (magnetization along the field) and Sˣ (the order).
-# beta_c: our estimate of the true βc (the dotted line of the figures, and the start of the fit of the extrapolation): for the Ising models the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24, 32 and 48,
+# beta_c: our estimate of the true βc (the dotted line of the figures, and the start of the fit of the extrapolation): for tfim_g2, g3.5 and g4.5 the fit of our QMC with the critical exponents
+# (critical_fit of references.jl), for tfim_layer the crossing of the Binder cumulant of tfim_3d_qmc.jl at L = 16, 24, 32 and 48,
 # for bh_b the QMC value Tc = 2.0169 t (Carrasquilla and Rigol, PRA 86, 043629 (2012)), for bh_a that value for the effective hard-core bosons between
 # n = 1 and n = 2 (hopping 2t at μ = U, corrections of order t/U), for heis_af Tc = 0.946 J (Sandvik, PRL 80, 5196 (1998)), for xxz_d2 and xy_h1.5 the crossings of
 # xxz_3d_qmc.jl at L = 6, 10 and 14; betas: the β of the observations, from just below the BP βc to above beta_c;
@@ -36,13 +37,13 @@ const MODELS = Dict(
                     betas_near = [0.2205, 0.2208, 0.221, 0.2212, 0.2214, 0.2215, 0.2216, 0.2217, 0.2218, 0.222, 0.2223, 0.2225, 0.223, 0.224, 0.225, 0.2275, 0.23],
                     betas_spread = [0.195, 0.20, 0.205, 0.21, 0.215, 0.22, 0.225, 0.23, 0.24, 0.25, 0.30, 0.35],
                     betas_pepo = [0.15, 0.19, 0.195, 0.20, 0.205, 0.215, 0.2175, 0.2205, 0.2208, 0.24]),
-    "tfim_g2"   => (; kind = :ising, class = :ising, J = 1.0, g = 2.0, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2364,
+    "tfim_g2"   => (; kind = :ising, class = :ising, J = 1.0, g = 2.0, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2362,
                     betas = [0.205, 0.215, 0.225, 0.23, 0.235, 0.24, 0.245, 0.25, 0.26, 0.27], betas_high = [0.35, 0.45],
                     betas_near = [0.235, 0.2354, 0.2357, 0.2359, 0.2361, 0.2371, 0.2375, 0.238, 0.2383, 0.2385, 0.2387, 0.239, 0.2395, 0.2399, 0.2409, 0.2423, 0.2447, 0.248]),
-    "tfim_g3.5" => (; kind = :ising, class = :ising, J = 1.0, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2815,
+    "tfim_g3.5" => (; kind = :ising, class = :ising, J = 1.0, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.2814,
                     betas = [0.24, 0.25, 0.26, 0.27, 0.275, 0.28, 0.285, 0.29, 0.30, 0.33], betas_high = [0.42, 0.55],
                     betas_near = [0.2798, 0.2802, 0.2805, 0.2809, 0.2812, 0.2815, 0.282, 0.2823, 0.2826, 0.2829, 0.2832, 0.2837, 0.2843, 0.2854, 0.2871, 0.2899, 0.2939]),
-    "tfim_g4.5" => (; kind = :ising, class = :ising, J = 1.0, g = 4.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.3832,
+    "tfim_g4.5" => (; kind = :ising, class = :ising, J = 1.0, g = 4.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.3831,
                     betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75],
                     betas_spread = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45, 0.55, 0.75],
                     betas_near = [0.3807, 0.3815, 0.3822, 0.3826, 0.383, 0.3837, 0.3841, 0.3845, 0.3849, 0.3853, 0.386, 0.3868, 0.3883, 0.3907, 0.3945, 0.3999]),

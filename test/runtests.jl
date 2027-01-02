@@ -21,21 +21,6 @@ end
     include("utility_functions.jl")
 end
 
-# Check bookkeeping, gate and benchmarking of Simple update in 3D cubic lattice.
-@time @safetestset "Simple update - cubic lattice" begin
-    include("simple_update_cubic.jl")
-end
-
-# Check density-matrix (vectorize), thermal gate for SU at finite T 
-@time @safetestset "Finite-temperature simple update - cubic lattice" begin
-    include("thermal_simple_update_cubic.jl")
-end
-
-# Performs the exact SU algorithm on classical ising, checks with theoretical result
-@time @safetestset "Classical Ising: exact D = 2 simple update - cubic lattice" begin
-    include("classical_ising_simple_update_cubic.jl")
-end
-
 # Test the different symmetries
 @time @safetestset "Symmetries" begin
     # C4v symmetry of 2D CE pepo

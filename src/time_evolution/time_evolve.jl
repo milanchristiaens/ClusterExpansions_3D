@@ -67,22 +67,8 @@ function evolution_operator(ce_alg::ClusterExpansion, β::Number; T_conv = Compl
     return O # Don't normalize, otherwise Atsushi will be mad.
 end
 
-function evolution_operator(td_alg::GenericTrotterDecomposition, β::Number; T_conv = ComplexF64)
-    β == 0.0 && return infinite_temperature_PEPO(T_conv, domain(td_alg.onesite_op)[1], td_alg.spaces(0))
-    U_onesite = get_Trotter_onesite(td_alg.onesite_op, td_alg.g, β)
-    U_twosite = get_Trotter_twosite(td_alg.twosite_op, td_alg.spaces(1), β)
-    @tensor O_Trotter[-1 -2; -3 -4 -5 -6] := U_onesite[-1; 1] * U_twosite[1 2; -3 -4 -5 -6] * U_onesite[2; -2]
-    return O_Trotter
-end
-
-function evolution_operator(td_alg::TwositeTrotterDecomposition, β::Number; T_conv = ComplexF64)
-    β == 0.0 && return infinite_temperature_PEPO(T_conv, domain(td_alg.onesite_op)[1], td_alg.spaces(0))
-    O_Trotter = get_Trotter_twosite(td_alg.twosite_op, td_alg.spaces(1), β)
-    return O_Trotter
-end
-
 function MPSKit.time_evolve(
-    ce_alg::Union{ClusterExpansion,TrotterDecomposition},
+    ce_alg::ClusterExpansion,
     time_alg::StaticTimeEvolution,
     trunc_alg::EnvTruncation,
     observable;

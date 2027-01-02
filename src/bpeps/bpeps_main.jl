@@ -13,7 +13,8 @@ struct BpepsTimeLimit <: Exception end
 #     normgradhistory = nothing
 #   bpepsspace, envspace: virtual space of the boundary PEPS (χpeps) and of the CTMRG environment (χenv)
 #   boundary_alg_type: SimultaneousCTMRG (default, no symmetry needed) or C4vCTMRG (with symmetrization = RotateReflect(); needs a C4v symmetric PEPO)
-#   state0: (psi, env2, env3) of an earlier call (warm start, e.g. the neighbouring β), instead of the power-method start
+#   init: the start, :power (maxiter_init steps of the power method from a random PEPS) or :bp (from the BP messages, only without symmetry sectors); bp_init: the start of BP, :random or :first
+#   state0: (psi, env2, env3) of an earlier call (warm start, e.g. the neighbouring β), instead of init
 #   differentiate_environment: false = gradient with fixed environments (default, see section 4 of bpeps_helpers.jl), true = gradient through the CTMRG (hook_pullback; uses gradient_tol, gradient_maxiter, gradient_krylovdim, gradient_eager)
 function bpeps_optimize(
         PEPO::AbstractTensorMap{A,S,2,6}, bpepsspace, envspace;
@@ -21,7 +22,7 @@ function bpeps_optimize(
         boundary_tol = 1.0e-8, boundary_maxiter = 400, boundary_verbosity = 0,
         gradient_tol = 1.0e-6, gradient_maxiter = 5, gradient_krylovdim = 20, gradient_eager = true,
         optimizer_memory = 64, optimizer_tol = 1.0e-5, optimizer_maxiter = 75, optimizer_verbosity = 0,
-        maxiter_init = 20, state0 = nothing, differentiate_environment = false, max_seconds = Inf,
+        init = :power, bp_init = :random, maxiter_init = 20, state0 = nothing, differentiate_environment = false, max_seconds = Inf,
     ) where {A,S}
 
     # Start time, for max_seconds
@@ -35,13 +36,17 @@ function bpeps_optimize(
     gradient_alg = FixedPointGradient(;
         solver_alg = KrylovKit.Arnoldi(; tol = gradient_tol, maxiter = gradient_maxiter, krylovdim = gradient_krylovdim, eager = gradient_eager),
     )
-    optimizer_alg = LBFGS(optimizer_memory; gradtol = optimizer_tol, maxiter = optimizer_maxiter, verbosity = optimizer_verbosity)
+    optimizer_alg = LBFGS(optimizer_memory; gradtol = optimizer_tol, maxiter = optimizer_maxiter, verbosity = optimizer_verbosity, ls_verbosity = optimizer_verbosity)
 
     # Construct the Start boundary state
     # If no hot start was given:
     if state0 === nothing
-        # Construct the initial boundary state (given O) with the power method 
-        psi0 = @timeit to "bPEPS: initial state (power method, approximate_state)" bpeps_initial_state(O, T, bpepsspace; maxiter_init)
+        # Construct the initial boundary state (given O) from the BP messages or with the power method
+        if init === :bp
+            psi0 = @timeit to "bPEPS: initial state (BP)" bpeps_bp_state(O, bpepsspace; init = bp_init)
+        else
+            psi0 = @timeit to "bPEPS: initial state (power method, approximate_state)" bpeps_initial_state(O, T, bpepsspace; maxiter_init)
+        end
         psi0 = @timeit to "bPEPS: symmetrize and normalize initial state" PEPSKit.peps_normalize(symmetrize!(psi0, symmetrization))
         # Also construct initial CTMRG environments (with symmetry if needed): env2_0 for ⟨ψ|ψ⟩. env3_0 for ⟨ψ|O|ψ⟩
         env2_0, env3_0 = @timeit to "bPEPS: initial CTMRG environments" begin
