@@ -441,24 +441,24 @@ function octant_versions_table(name, rows, d, newest, order, ref)
 end
 
 # check_ctmrg_real_complex: one figure per PEPO. Left the time per step against the set, for every algorithm (colour) and version of the PEPO (line style); right the rms over β of the order parameter minus that
-# of the complex version with the same algorithm and set. BP has no set and stands on the left.
+# of the complex version with the same algorithm and set.
 const PEPO_VERSIONS = [("complex", "complex", :solid, :circle), ("real", "real part", :dash, :diamond), ("nosym", "real, no cube symmetry", :dot, :utriangle)]
-const REAL_COMPLEX_CASES = [("bp", "BP", :gray45), ("svdclass_P05", "svd, class (P = 0.5)", :darkorange), ("octantleadweighted", "octant", :seagreen), ("octantgeneral", "octant (general)", :royalblue)]
+const REAL_COMPLEX_CASES = [("svdclass_P05", "svd, class (P = 0.5)", :darkorange), ("octantleadweighted", "octant", :seagreen), ("octantgeneral", "octant (general)", :royalblue)]
 function plot_real_complex(check, model)
     m = model_settings(model)
-    all_rows = newest_rows(r -> (r.case, r.pepo, r.D_CE, r.chi_env, r.chi_peps, r.beta), filter(r -> isfinite(r.obs1), read_results(check_task(check), model)))
+    all_rows = newest_rows(r -> (r.case, r.pepo, r.D_CE, r.chi_env, r.chi_peps, r.beta), filter(r -> isfinite(r.obs1) && r.chi_env > 0, read_results(check_task(check), model)))
     for (pepo, D_CE) in sort(unique((r.pepo, r.D_CE) for r in all_rows))
         rows = filter(r -> (r.pepo, r.D_CE) == (pepo, D_CE), all_rows)
-        sets = sort(filter(s -> s[1] > 0, unique((r.chi_env, r.chi_peps) for r in rows)); by = s -> (s[1] * s[2]^2, s))
-        x_of(s) = s[1] == 0 ? 0 : findfirst(==(s), sets)
-        curve(case, version) = Dict(s => Dict(r.beta => r for r in rows if r.case == "$(case)_$version" && (r.chi_env, r.chi_peps) == s) for s in [(0, 0); sets])
+        sets = sort(unique((r.chi_env, r.chi_peps) for r in rows); by = s -> (s[1] * s[2]^2, s))
+        x_of(s) = findfirst(==(s), sets)
+        curve(case, version) = Dict(s => Dict(r.beta => r for r in rows if r.case == "$(case)_$version" && (r.chi_env, r.chi_peps) == s) for s in sets)
         floor_y = 1.0e-13
         times, diffs = [], []
         for (case, _, color) in REAL_COMPLEX_CASES
             reference = curve(case, "complex")
             for (version, _, linestyle, marker) in PEPO_VERSIONS
                 c = curve(case, version)
-                here = filter(s -> !isempty(c[s]), [(0, 0); sets])
+                here = filter(s -> !isempty(c[s]), sets)
                 isempty(here) && continue
                 style = (; color, linestyle, marker, markersize = 4, markerstrokewidth = 0)
                 push!(times, (; x = x_of.(here), y = [sum(r.time_ctmrg_s for r in values(c[s])) / sum(r.iterations for r in values(c[s])) for s in here], style))
@@ -471,8 +471,8 @@ function plot_real_complex(check, model)
                 push!(diffs, (; x = x_of.(here), y = rms, style))
             end
         end
-        common = (; xlabel = "(χenv, χpeps)", xticks = (0:length(sets), ["BP"; ["($(s[1]),$(s[2]))" for s in sets]]), xlims = (-0.3, length(sets) + 0.3), yscale = :log10)
-        panels = map((("time per step (s)", times), ("rms of the difference in the order parameter with the complex version", diffs))) do (title, curves)
+        common = (; xlabel = "(χenv, χpeps)", xticks = (1:length(sets), ["($(s[1]),$(s[2]))" for s in sets]), xlims = (0.7, length(sets) + 0.3), yscale = :log10)
+        panels = map((("time per step (s)", times), ("rms of Δ(order parameter) with the complex version", diffs))) do (title, curves)
             ylims, yticks = log_axis(reduce(vcat, [c.y for c in curves]; init = Float64[]); low = 2, high = 2)
             p = plot(; title, titlefontsize = 11, ylims, yticks, common...)
             foreach(c -> plot!(p, c.x, c.y; c.style..., label = ""), curves)

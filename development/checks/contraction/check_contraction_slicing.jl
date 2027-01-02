@@ -6,7 +6,7 @@ using Printf, LinearAlgebra
 using TensorKit
 using ClusterExpansions
 const CE = ClusterExpansions
-include(joinpath(@__DIR__, "tools", "bench_results.jl"))
+include(joinpath(@__DIR__, "..", "..", "contraction_plans", "tools", "bench_results.jl"))
 
 # ======================================================================================================================
 # SETTINGS (a Hortense job may pass CE_SLICING_DIMS, CE_SLICING_GC, CE_SLICING_HOURS, CE_SLICING_SUMMARY, CE_SLICING_TREE, CE_SLICING_RAM)
@@ -33,7 +33,7 @@ const MARGIN = 0.8                    # as in onesite_choose_cuts
 # ======================================================================================================================
 
 # the files of this tree and RAM budget, for example results_current_3GiB.tsv
-data_file(kind, ext) = bench_path("slicing_cost", "$(kind)_$(slicing_label(TREE, RAM_GIB)).$ext")
+data_file(kind, ext) = bench_path("check_contraction_slicing", "$(kind)_$(slicing_label(TREE, RAM_GIB)).$ext")
 const SEP = '\t'
 const HEADER = join(("chi_env", "chi_peps", "D", "k", "k_min", "cuts", "gc_every", "slices", "flops", "peak_gib", "time_s", "times_s", "gc_s",
                      "alloc_gib", "rss0_gib", "rss_gib", "tracked_gib", "pool_gib", "sys_s", "minflt", "value", "note"), SEP)

@@ -1,5 +1,5 @@
-# The real environment of the contraction benchmark (benchmark_contract_onesite.jl, ENV_LOADER) for any bond dimensions (chi_env, chi_peps, D): a CTMRG3D environment of the PEPO of the classical Ising model at β = BETA, after ENV_ITERS iterations from a random start.
-# It is not converged on purpose, because the time of the contraction depends on the shapes of the tensors and not on their values; it is built once per set and saved in data/contraction_plans/envs/.
+# The real environment of check_contraction_environment.jl for any bond dimensions (chi_env, chi_peps, D): a CTMRG3D environment of the PEPO of the classical Ising model at β = BETA, after ENV_ITERS iterations from a random start.
+# It is not converged on purpose, because the time of the contraction depends on the shapes of the tensors and not on their values; it is built once per set and saved in data/checks/contraction/check_contraction_environment/envs.
 
 using TensorKit, TensorOperations, MPSKit, JLD2
 using MatrixAlgebraKit: truncrank
@@ -12,10 +12,10 @@ include(joinpath(@__DIR__, "..", "..", "initial_pepos", "pepos.jl"))
 const ENV_BETA = 0.21            # β of the PEPO (tfim_g0_D<D>; D = 2 is the exact PEPO, the others need their PEPO file)
 const ENV_ITERS = 2              # CTMRG3D iterations from the random start
 const ENV_SEED = 1               # seed of the random start
-const ENV_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "contraction_plans", "envs"))
+const ENV_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "checks", "contraction", "check_contraction_environment", "envs"))
 # ------------------------------------------
 
-# e.g. data/contraction_plans/envs/env_χenv_χpeps_D_beta0.21_iters2.jld2
+# e.g. env_χenv_χpeps_D_beta0.21_iters2.jld2
 env_cache_file(dims) = joinpath(ENV_DIR, "env_$(dims[1])_$(dims[2])_$(dims[3])_beta$(ENV_BETA)_iters$(ENV_ITERS).jld2")
 
 function onesite_load_env(dims)

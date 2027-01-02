@@ -12,6 +12,11 @@ crossed(r) = any(t -> occursin(t, r.check), ("check failed", "unphysical", "stop
              (!open_marker(r) && r.algorithm != "BP" && r.converged !== true && !(r.eps_last <= (r.algorithm == "vbPEPS" ? CROSS_GRAD_VBPEPS : CROSS_EPS_CTMRG)))
 
 dims(r) = (r.chi_env, r.chi_peps)
+const CASE_DIMS = Dict("octantleadweighted" => (17, 5))       # (χenv, χpeps) of a case instead of the dims of its newest run, when it has rows there
+function case_dims(case, rows)
+    d = get(CASE_DIMS, case, nothing)
+    return d in dims.(rows) ? d : dims(rows[argmax([r.run for r in rows])])
+end
 
 # Compressed x axis: the β from lo to b (the largest of betas) as they are, those above squeezed into XBREAK_SHARE of the width. Returns the map, the ticks and the position of the break (nothing: no break)
 function x_axis(m, βs; lo = min(minimum(βs), minimum(m.betas)), b = maximum(vcat(m.betas, near_betas(m))))

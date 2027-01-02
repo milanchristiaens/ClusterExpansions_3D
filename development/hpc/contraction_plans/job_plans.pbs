@@ -1,6 +1,6 @@
 #!/bin/bash
-# One part of the benchmark of the contraction plans (submitted by submit_plans.sh): TASK = find makes the plans, bench times all of them once (repeat REPEAT),
-# cores times the current tree with different numbers of threads.
+# One part of the benchmark of the contraction plans (submitted by submit_plans.sh): TASK = find makes the plans, bench times all of them once (repeat REPEAT). The checks of the allocators and of
+# the real environment are in the same job, because their figures compare with the times of this repeat.
 #PBS -A starting_2026_079
 #PBS -N plans
 #PBS -l nodes=1:ppn=4
@@ -16,18 +16,14 @@ DIMS=8_4_3,10_5_3,12_5_3,16_5_3,17_5_3,16_4_5,18_6_2,17_5_4   # the sets that ge
 
 source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
 cd "$REPO"
-SCRIPT=development/contraction_plans/benchmark_contract_onesite.jl
-# the child processes of the benchmark take their BLAS threads from OPENBLAS_NUM_THREADS
 case $TASK in
     find)
         CE_ORDERS_DIMS=$DIMS CE_ORDERS_RAM=$RAM julia -t 4 --project=. development/contraction_plans/find_orders_ome.jl ;;
     bench)
-        export OPENBLAS_NUM_THREADS=4 CE_BENCH_REPEAT=$REPEAT
-        CE_BENCH_PROFILE=hpc CE_BENCH_ENV=mock julia -t 4 --project=. $SCRIPT
-        CE_BENCH_PROFILE=validate CE_BENCH_ENV=real julia -t 4 --project=. $SCRIPT ;;
-    cores)
-        for c in 16 8 4 2 1; do
-            OPENBLAS_NUM_THREADS=$c CE_BENCH_PROFILE=cores CE_BENCH_ENV=mock julia -t $c --project=. $SCRIPT
+        # the child processes of the benchmark take their BLAS threads from OPENBLAS_NUM_THREADS
+        export OPENBLAS_NUM_THREADS=4 CE_BENCH_MACHINE=hortense CE_BENCH_REPEAT=$REPEAT
+        for script in contraction_plans/benchmark_contract_onesite checks/contraction/check_contraction_allocators checks/contraction/check_contraction_environment; do
+            julia -t 4 --project=. development/$script.jl
         done ;;
     *) echo "unknown TASK $TASK"; exit 1 ;;
 esac

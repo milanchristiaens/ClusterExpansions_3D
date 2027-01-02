@@ -1,6 +1,6 @@
 #!/bin/bash
 # The whole benchmark of the contraction plans: the plans are made first, then the repeats (one job each, so that they run on different nodes), the times against the number of cores and the cost of slicing.
-# bash development/hpc/contraction_plans/submit_plans.sh; results in data/contraction_plans, figures with plot_contraction_plans.jl
+# bash development/hpc/contraction_plans/submit_plans.sh; results in data/contraction_plans and data/checks/contraction, figures with plot_contraction_plans.jl and plot_contraction_checks.jl
 set -euo pipefail
 
 # ---------------- settings ----------------
@@ -20,5 +20,6 @@ fi
 for r in $REPEATS; do
     qsub $wait -N "plans_$r" -v "TASK=bench,REPEAT=$r" $DIR/job_plans.pbs
 done
-[ "$CORES" != true ] || qsub $wait -N plans_cores -l nodes=1:ppn=16 -v TASK=cores $DIR/job_plans.pbs
-[ "$SLICING" != true ] || qsub $DIR/job_slicing_cost.pbs
+CHECKS=development/hpc/checks/job_check_contraction.pbs
+[ "$CORES" != true ] || qsub $wait -N check_contraction_cores -v CHECK=cores $CHECKS
+[ "$SLICING" != true ] || qsub -N check_contraction_slicing -l nodes=1:ppn=4 -v CHECK=slicing $CHECKS

@@ -1,17 +1,16 @@
-# The results of the contraction plan scripts. Every script has one folder in data/contraction_plans, without a folder per run: the benchmark has one results file per machine,
-# slicing_cost.jl one per tree and RAM budget. A new run adds its rows to the same file, and plans that are already in it are not timed again.
+# The results of the benchmark of the contraction plans (data/contraction_plans) and of its checks (data/checks/contraction). Every script has one folder, without a folder per run, with one results file
+# per machine (check_contraction_slicing.jl: one per tree and RAM budget). A new run adds its rows to the same file, and plans that are already in it are not timed again.
 
 using FileWatching
 # Jobs that run at the same time write to the same files, so every write goes through a lock file next to it
 with_file_lock(f, path) = FileWatching.Pidfile.mkpidlock(f, path * ".lock"; stale_age = 60, poll_interval = 0.2)
 
-const CORES_SEED = 0     # seed of the mock environment of the runs with different numbers of threads (profile :cores)
-const BENCH_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "contraction_plans"))
+const BENCH_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data"))
 
-# data/contraction_plans/<script>/<kind>_<label>.<extension>, for example benchmark_contract_onesite/results_hortense.csv
-bench_path(script, file) = joinpath(mkpath(joinpath(BENCH_DATA_DIR, script)), file)
+# data/contraction_plans/benchmark_contract_onesite/<file> or data/checks/contraction/<check>/<file>, for example .../results_hortense.csv
+bench_path(script, file) = joinpath(mkpath(joinpath(BENCH_DATA_DIR, startswith(script, "check_") ? "checks/contraction" : "contraction_plans", script)), file)
 
-# the label of a tree and a RAM budget in the file names of slicing_cost.jl, for example current_3GiB
+# the label of a tree and a RAM budget in the file names of check_contraction_slicing.jl, for example current_3GiB
 fmt_gib(x) = isinteger(x) ? string(Int(x)) : string(x)
 slicing_label(tree, ram) = "$(tree)_$(fmt_gib(ram))GiB"
 

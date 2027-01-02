@@ -1,14 +1,15 @@
 # Where does the time go? One figure per model with all algorithms of the comparison: a bar of 100 % per algorithm, divided into the parts of its iterations.
-# It reads the timing files of run_ctmrg.jl and run_vbpeps.jl (data/comparing_algorithms/<model>/timing) and is saved next to the results of the model.
+# It reads the timing files of run_ctmrg.jl and run_vbpeps.jl (data/comparing_algorithms/<model>/timing) at the sets of the comparison figure, and is saved next to the results of the model.
 # For the files of DETAILS we also make the five figures of make_timing_plots, for example for a PEPO file of make_pepos.jl.
 
 ENV["GKSwstype"] = "nul"
 
-using Plots, TimerOutputs
+using Plots, Printf, TimerOutputs
 include(joinpath(@__DIR__, "..", "tools", "save_figure.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
 include(joinpath(@__DIR__, "..", "tools", "timing_plots.jl"))
+include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 
 # ======================================================================================================================
 # Settings
@@ -49,22 +50,22 @@ function part_times(rows)
     return times
 end
 
-# the newest timing files of a case (several files when the β were divided over jobs), with the largest set
-function case_files(dir, D_CE, pepo, case)
-    prefix = "D$(D_CE)_$(pepo)_$(case)_"
-    files = filter(startswith(prefix), isdir(dir) ? readdir(dir) : String[])
-    found = [(m, joinpath(dir, f)) for f in files for m in (match(r"^(\d+)_(\d+)(_part.*)?\.csv$", chopprefix(f, prefix)),) if m !== nothing]
-    isempty(found) && return nothing
-    dims(m) = (parse(Int, m[1]), parse(Int, m[2]))
-    set = dims(argmax(x -> mtime(x[2]), found)[1])
-    return set, [f for (m, f) in found if dims(m) == set]
+# the set of a case in the comparison figure, and its timing files (several when the β were divided over jobs)
+function case_files(dir, model, D_CE, pepo, case)
+    rows = filter(r -> (r.D_CE, r.pepo, r.case) == (D_CE, pepo, case) && isfinite(r.obs1), read_results("comparing_algorithms", model))
+    isempty(rows) && return nothing
+    set = case_dims(case, rows)
+    name = "D$(D_CE)_$(pepo)_$(case)_$(set[1])_$(set[2])"
+    files = filter(f -> f == "$name.csv" || startswith(f, name * "_part"), isdir(dir) ? readdir(dir) : String[])
+    isempty(files) && println("$model: no timing file of $case at $set yet")
+    return isempty(files) ? nothing : (set, joinpath.(dir, files))
 end
 
 function plot_model(model, D_CE, pepo)
     dir = model_data_dir("comparing_algorithms", model)
     bars = NamedTuple[]
     for (case, label) in TIMING_CASES
-        x = case_files(joinpath(dir, "timing"), D_CE, pepo, case)
+        x = case_files(joinpath(dir, "timing"), model, D_CE, pepo, case)
         x === nothing && continue
         set, files = x
         push!(bars, (; label = "$label\n($(set[1]),$(set[2]))", times = sum(f -> part_times(read_timer_csv(f)), files)))

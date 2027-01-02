@@ -35,7 +35,6 @@ const CHECK_TASK = "checks/imaginary_time_evolution"
 const CHECK_MODELS = ["tfim_layer", "xxz_d2", "xy_h1.5", "bh_b", "heis_af"]
 const EXTRA_COLORS = [:gold3, :steelblue, :black, :saddlebrown]
 const HIDE_CASES = ["octant", "svd_P0", "svdclass_P0", "octantsigmaweighted", "octantunweighted", "bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]
-const CASE_DIMS = Dict("octantleadweighted" => (17, 5))       # (χenv, χpeps) of a case instead of the dims of its newest run, when it has rows there
 # Figures for a talk, in the subfolder steps: the reference alone, then BP, then one more of these cases per figure
 const STEPS = Dict("tfim_g0" => ["svd_P05", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_bp"])
 const LEGEND_FONTSIZE = 7
@@ -44,8 +43,7 @@ default(; markerstrokewidth = 0.3)
 # ======================================================================================================================
 
 function case_curve(case, rows, model)
-    d = get(CASE_DIMS, case, nothing)
-    d in dims.(rows) || (d = dims(rows[argmax([r.run for r in rows])]))
+    d = case_dims(case, rows)
     rows = sort(newest_rows(r -> round(r.beta; digits = 8), filter(r -> dims(r) == d, rows)); by = r -> r.beta)
     k = findfirst(s -> s[1] == case, CASE_STYLES)
     label = (k === nothing ? case : CASE_STYLES[k][2]) * (case == "bp" ? "" : ": ($(d[1]), $(d[2]))") * ", " * cost_label(pepo_core_hours(model, rows[1].D_CE, rows[1].pepo, [r.beta for r in rows]), core_hours(rows))
