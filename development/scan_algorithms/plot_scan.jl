@@ -20,6 +20,7 @@ const INCLUDE_COMPARE = true                      # also the sets of data/compar
 const EXCLUDE_SETS = Dict{Tuple{String, String}, Vector{Tuple{Int, Int}}}()   # (model, case) => (χenv, χpeps) that we leave out
 const EXCLUDE_CASES = ["oblique"]                # cases without a figure: the oblique projectors without class are replaced by obliqueclass
 const PEPOS = r"^(exact|bp_beta)"                 # only the PEPOs of these truncation methods
+const VBPEPS_FROM_RUN = "20261231"              # the vbPEPS only from this run on: the present version with the present settings
 const NEAR_RANGE = (0.99, 1.018)                  # β/βc of the figures near_*
 const MIN_POINTS = 5                              # a set needs this many β in the range (near_*: NEAR_MIN_POINTS)
 const MIN_SETS = 3                                # a figure scan_* needs this many sets (near_*: 2)
@@ -31,10 +32,8 @@ const PAD = 0.1                                   # free space around the points
 
 not_converged(r) = r.converged !== true || r.timed_out === true || !startswith(r.check, "ok") || occursin("check failed", r.check) || occursin("unphysical", r.check)
 
-# the runs around βc: those with a correlation length, and the scans vbpepsbpc
-near_run(r) = isfinite(r.xi_psipsi) || occursin("vbpepsbpc", r.run)
-# the figures near_* only have the runs of KIND=near, so that all their sets have the same settings
-near_settings(r) = isfinite(r.xi_psipsi) && !occursin("vbpepsbpc", r.run)
+# the runs around βc (KIND=near): those with a correlation length
+near_run(r) = isfinite(r.xi_psipsi)
 
 # (χenv, χpeps) => the newest row per β
 function sets_of(rows, lo, hi, minimum_points)
@@ -113,7 +112,7 @@ function main()
     for model in (isempty(PLOT_MODELS) ? models_with_results("scan_algorithms") : PLOT_MODELS)
         rows = read_results("scan_algorithms", model)
         INCLUDE_COMPARE && append!(rows, read_results("comparing_algorithms", model))
-        filter!(r -> isfinite(r.obs1) && !(r.case in EXCLUDE_CASES) && occursin(PEPOS, r.pepo), rows)
+        filter!(r -> isfinite(r.obs1) && !(r.case in EXCLUDE_CASES) && occursin(PEPOS, r.pepo) && (r.algorithm != "vbPEPS" || r.run >= VBPEPS_FROM_RUN), rows)
         for (D, pepo, case) in sort(unique((r.D_CE, r.pepo, r.case) for r in rows if r.algorithm != "BP"))
             group = filter(r -> r.D_CE == D && r.pepo == pepo && r.case == case && !(dims_of(r) in get(EXCLUDE_SETS, (model, case), Tuple{Int, Int}[])), rows)
             bp = filter(r -> r.algorithm == "BP" && r.case == "bp" && r.D_CE == D && r.pepo == pepo, rows)
@@ -121,7 +120,7 @@ function main()
             general = spread_betas(m)
             wide = filter(r -> !near_run(r) && any(β -> isapprox(β, r.beta; atol = 1.0e-9), general), group)
             plot_sets(model, D, pepo, case, wide, bp, extrema(setdiff(general, m.betas_high)) .* (0.99, 1.01), MIN_POINTS, MIN_SETS, "scan")
-            plot_sets(model, D, pepo, case, filter(near_settings, group), bp, NEAR_RANGE .* m.beta_c, NEAR_MIN_POINTS, 2, "near")
+            plot_sets(model, D, pepo, case, filter(near_run, group), bp, NEAR_RANGE .* m.beta_c, NEAR_MIN_POINTS, 2, "near")
         end
     end
     return nothing

@@ -7,14 +7,14 @@ D_CE,kind,case,sets
 2,wide,octantunweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
 2,wide,octantsigmaweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
 2,wide,octantleadweighted,6_2 9_3 11_4 12_4 13_5 15_5 15_6
-2,wide,vbpeps_bp,6_3 12_3 11_4 13_4 15_4 20_4 19_5
+2,wide,vbpeps_bp,6_3 12_3 18_3 27_3 11_4 15_4 24_4 36_4
 2,near,vbpeps_bp,8_2 9_3 12_3 18_3 27_3 36_3 16_4 24_4 32_4 48_4 30_5 40_5 50_5
 3,wide,svd_P05,6_2 8_3 10_4 12_4 14_5
 3,wide,obliqueclass,6_2 8_3 10_4 12_4 14_5
 3,wide,octantleadweighted,6_2 8_3 10_4 12_4 14_5
 3,wide,octantgeneral,6_2 6_3 8_3
-3,wide,vbpeps_bp,6_3 12_3 11_4 15_4
-3,near,vbpeps_bp,12_2 27_3 48_4 75_5
+3,wide,vbpeps_bp,6_3 12_3 18_3 27_3 11_4 15_4 24_4 36_4
+3,near,vbpeps_bp,12_3 18_3 27_3 36_4 48_4
 4,wide,svd_P05,6_2 8_3 10_4 12_4
 4,wide,octantleadweighted,6_2 8_3 10_4 12_4
 4,wide,octantgeneral,6_2 6_3 8_3

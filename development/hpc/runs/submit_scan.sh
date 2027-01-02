@@ -9,7 +9,7 @@ MODELS=${MODELS:-}                             # with their D_CE: tfim_g0 (exact
 KIND=${KIND:-wide}                             # wide or near
 CASES=${CASES:-$([ "$KIND" = near ] && echo vbpeps_bp || true)}
 SETS=${SETS:-}                                 # only these sets, for example "12_3 15_3"; empty: all sets of scan_sets.csv
-BETAS=${BETAS:-}                               # other β (separated by _); empty: compare (wide) or near (near)
+BETAS=${BETAS:-}                               # other β (separated by _); empty: spread (wide) or near (near)
 BUDGET_CORE_H=${BUDGET_CORE_H:-$([ "$KIND" = near ] && echo 600 || echo 64)}   # at most this per job; the small sets need much less, and only the time that is used counts
 STALL_TOL=${STALL_TOL:-1e-9}                   # near: the optimization stops when f goes down by less than this; stricter than elsewhere, because f is very flat around βc
 TOL=${TOL:-1e-6}                               # near: the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
@@ -40,13 +40,13 @@ for m in $MODELS; do
             if [ "$c" = vbpeps_bp ]; then
                 cores=${CORES_VBPEPS:-$(vbpeps_cores "$d" "$D")}
                 budget_s=$(( BUDGET_CORE_H * 3600 / cores )); [ $budget_s -le $(( MAX_H_VBPEPS * 3600 )) ] || budget_s=$(( MAX_H_VBPEPS * 3600 ))
-                extra="CE_BETAS=${BETAS:-compare}"
+                extra="CE_BETAS=${BETAS:-spread}"
                 [ "$KIND" = near ] && extra="CE_BETAS=${BETAS:-near},CE_XI=true,CE_STALL_TOL=$STALL_TOL,CE_BOUNDARY_TOL=1e-7,CE_MAXITER=2000,CE_BOUNDARY_MAXITER=200,CE_OPTIMIZER_TOL=$TOL,CE_GRADIENT_TOL=$(awk -v t="$TOL" 'BEGIN { printf "%g", t / 10 }')"
                 submit ${AFTER:+-W depend=afterok:$AFTER} -N "scan_${m}_$d" -l nodes=1:ppn=$cores -l walltime=$WALLTIME_VBPEPS \
                     -v "$common,$extra,CE_CORES=$cores,CE_BUDGET_S=$budget_s" development/hpc/runs/job_vbpeps.pbs
             else
                 submit ${AFTER:+-W depend=afterok:$AFTER} -N "scan_${m}_${c}_$d" -l nodes=1:ppn=$CORES_CTMRG -l walltime=$WALLTIME_CTMRG \
-                    -v "$common,CE_BETAS=${BETAS:-compare},CE_CORES=$CORES_CTMRG,CE_BUDGET_S=$(( BUDGET_CORE_H * 3600 / CORES_CTMRG ))" development/hpc/runs/job_ctmrg.pbs
+                    -v "$common,CE_BETAS=${BETAS:-spread},CE_CORES=$CORES_CTMRG,CE_BUDGET_S=$(( BUDGET_CORE_H * 3600 / CORES_CTMRG ))" development/hpc/runs/job_ctmrg.pbs
             fi
             n=$((n + 1))
         done
