@@ -2,12 +2,12 @@
 # give O(0) and a, and with a third Δβ we also know the size of the next term: the difference with the fit that has it is the error bar.
 
 # (O(0), error bar, ratio) from the values ys at the time steps dbs. ratio: the change of O between the two largest of three Δβ divided by that between the two smallest, over what Δβ² gives (1 is perfect).
-# NaN for what we do not know: fewer than two Δβ, or an order parameter that is zero at one Δβ and not at another (between their transitions).
-function extrapolate_dbeta(dbs, ys; zero_below = 1.0e-3)
+# NaN for what we do not know: fewer than two Δβ, or an order parameter that is zero (below zero_below) at one Δβ and clearly not (above ordered_from) at another: between their transitions.
+function extrapolate_dbeta(dbs, ys; zero_below = 1.0e-3, ordered_from = 0.02)
     keep = sortperm(dbs)
     x, y = dbs[keep] .^ 2, ys[keep]
     unknown = (; value = NaN, error = NaN, ratio = NaN)
-    (length(x) < 2 || any(!isfinite, y) || length(unique(abs.(y) .< zero_below)) > 1) && return unknown
+    (length(x) < 2 || any(!isfinite, y) || (minimum(abs, y) < zero_below && maximum(abs, y) > ordered_from)) && return unknown
     line(i, j) = (y[i] * x[j] - y[j] * x[i]) / (x[j] - x[i])
     length(x) == 2 && return (; unknown..., value = line(1, 2))
     with_next_term = (line(1, 2) * x[3] - line(2, 3) * x[1]) / (x[3] - x[1])

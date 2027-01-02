@@ -6,5 +6,5 @@ vbpeps_cores() {
 }
 # pepo_cores D [betas]: of the evolution at D, with 4 β at the same time, or fewer
 pepo_cores() {
-    if [ "$1" -ge 16 ]; then echo 20; elif [ "${2:-4}" -le 2 ]; then echo 4; elif [ "$1" -ge 10 ] && [ "${2:-4}" -ge 4 ]; then echo 8; else echo 6; fi
+    if [ "$1" -ge 16 ] && [ "${2:-4}" -le 2 ]; then echo 12; elif [ "$1" -ge 16 ]; then echo 20; elif [ "${2:-4}" -le 2 ]; then echo 4; elif [ "$1" -ge 10 ] && [ "${2:-4}" -ge 4 ]; then echo 8; else echo 6; fi
 }

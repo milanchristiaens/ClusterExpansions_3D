@@ -1,5 +1,5 @@
 #!/bin/bash
-# The vbPEPS from cheap to precise: per model the levels of development/scan_vbpeps/levels.csv, each with its own time evolution (three Δβ) and its own (χenv, χpeps), at the β of the comparison.
+# The vbPEPS from cheap to precise: per model the levels of development/scan_vbpeps/levels.csv, each with its own time evolution (two or three Δβ) and its own (χenv, χpeps), at the β of the comparison.
 # MODELS=tfim_g4.5_D3 LEVELS="1 2 3" bash development/hpc/runs/submit_scan_vbpeps.sh; the results go to data/scan_vbpeps/<model>/results.csv. First DRY=true to see the jobs.
 # The β of a level are divided over its number of parts (levels.csv, or PARTS for all levels): every part has its own PEPO job and its own vbPEPS job, which starts as soon as its PEPOs are there.
 # β that are already in the PEPO file are not made again.
@@ -10,7 +10,7 @@ MODELS=${MODELS:-}                             # with their D_CE: tfim_g0 (exact
 LEVELS=${LEVELS:-}                             # empty: all levels of the model
 BETAS=${BETAS:-compare}                        # other β (separated by _)
 TOL=${TOL:-1e-6}                               # the gradient norm where the optimization stops (the tolerance of the gradient itself is a tenth of it)
-DBETAS=${DBETAS:-}                             # empty: the three Δβ of the level, otherwise only these (separated by _), for example to repeat a job that failed
+DBETAS=${DBETAS:-}                             # empty: the Δβ of the level, otherwise only these (separated by _), for example to repeat a job that failed
 ONLY_PARTS=${ONLY_PARTS:-}                     # empty: all parts, otherwise only these, for example "2"
 PARTS=${PARTS:-}                               # empty: those of levels.csv
 AFTER=${AFTER:-}                               # job ids (separated by :) that the PEPO jobs wait for
@@ -42,11 +42,12 @@ for m in $MODELS; do
             if [ "$pepo" != exact ] && [ -z "${pepo_parts[$key]:-}" ]; then
                 D=${pepo##*_D}; [ "$D" = "$pepo" ] && D=9
                 c=$(pepo_cores "$D" "$per_part"); all=""
+                pepo_hours=24; [ "$D" -ge 16 ] && pepo_hours=72
                 # one thread per β, for at most 4 β at the same time; the other cores are for the memory
                 threads=$(( per_part < 4 ? per_part : 4 ))
                 for p in ${ONLY_PARTS:-$(seq "$parts")}; do
                     k=$((k + 1))
-                    id=$(submit ${AFTER:+-W depend=afterok:$AFTER} -N "sv_pepo_${m}_${pepo}_${db}_p$p" -l nodes=1:ppn=$c -l walltime=24:00:00 \
+                    id=$(submit ${AFTER:+-W depend=afterok:$AFTER} -N "sv_pepo_${m}_${pepo}_${db}_p$p" -l nodes=1:ppn=$c -l walltime=$pepo_hours:00:00 \
                         -v "MODELS=$m,TRUNCATION=$pepo,DBETAS=$db,BETAS=$BETAS,BETAS_PART=${p}_$parts,ONLY_BETAS=true,CORES=$c,THREADS=$threads" development/hpc/runs/job_pepos.pbs)
                     pepo_job[$key $p]=${id%%.*}; all=${all:+$all:}${id%%.*}
                 done
