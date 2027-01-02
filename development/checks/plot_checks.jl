@@ -410,15 +410,19 @@ function plot_octant_versions(check, model)
         end
         for p in (p1, p2)
             vline!(p, [X.f(m.beta_c)]; color = :gray, linestyle = :dot, label = p === p1 ? "βc" : "")
-            plot!(p; xticks = X.ticks, xlims = X.lims)
-            X.xbreak === nothing && continue
-            vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
-            annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
+            mark_break!(p, X)
         end
         @info "wrote $(save_figure(panel_figure([p1, p2]; layout = (1, 2), size = (1400, 540), margin = 5mm, left_margin = 12mm, top_margin = 7mm), joinpath(check_dir(check, model), "octant_versions_D$(D)_$(pepo)_$(d[1])_$(d[2]).png")))"
         octant_versions_table("$model, D_CE $D, $pepo, $d", here, d, newest, order, ref)
     end
     return nothing
+end
+# the β axis with its break (//) in a finished panel
+function mark_break!(p, X)
+    plot!(p; xticks = X.ticks, xlims = X.lims)
+    X.xbreak === nothing && return p
+    vline!(p, [X.xbreak]; color = :gray, linewidth = 0.5, label = "")
+    return annotate!(p, X.xbreak, ylims(p)[1], text("//", 12, :black))
 end
 # the order parameter of lead, and of the other versions minus lead
 function octant_versions_table(name, rows, d, newest, order, ref)
@@ -523,6 +527,7 @@ function plot_vbpeps_variants(check, model, names, tag, title; timing = false)
     for set in sets
         here = filter(r -> r.set == set, rows)
         βs = sort(unique(r.beta for r in here))
+        X = x_axis_last(m, βs)
         ref = Dict(β => version_reference(m, filter(r -> r.beta == β, here)) for β in βs)
         correct(r) = abs(r.f - ref[r.beta]) <= VERSION_TOL
         judged = filter(r -> isfinite(ref[r.beta]), here)
@@ -536,12 +541,13 @@ function plot_vbpeps_variants(check, model, names, tag, title; timing = false)
 
         # the order parameter of every run, the variants next to each other at every β
         p_m = plot(; title = "every run (cross: wrong f)", xlabel = "β", ylabel = order_label(m), ylims = (-0.03, 1.03) .* order_max(m))
-        ref_line === nothing || plot!(p_m, reference_line(m, ref_line, minimum(βs), maximum(βs))...; color = :black, label = ref_line.label)
+        ref_line === nothing || plot!(p_m, broken_line(X, reference_line(m, ref_line, minimum(βs), maximum(βs))...)...; color = :black, label = ref_line.label)
         for (k, (v, label, color)) in enumerate(versions), (ok, marker) in ((true, (; markershape = :circle, markersize = 3, markerstrokewidth = 0)), (false, (; markershape = :xcross, markersize = 2.5, markerstrokewidth = 1)))
             rr = filter(r -> r.version == v && isfinite(r.m) && correct(r) == ok, here)
-            shift = (k - (length(versions) + 1) / 2) * 0.006 * (maximum(βs) - minimum(βs))
-            scatter!(p_m, [r.beta + shift for r in rr], [min(abs(r.m), 1.0) for r in rr]; color, marker..., label = ok ? label : "")
+            shift = (k - (length(versions) + 1) / 2) * 0.006 * (X.lims[2] - X.lims[1])
+            scatter!(p_m, [X.f(r.beta) + shift for r in rr], [min(abs(r.m), 1.0) for r in rr]; color, marker..., label = ok ? label : "")
         end
+        mark_break!(p_m, X)
 
         # the number of correct runs as a table: a row per variant, a column per β
         runs(v, β) = filter(r -> r.version == v && r.beta == β, judged)
@@ -622,23 +628,25 @@ function plot_vbpeps_diff_env(check, model)
         pairs = [(runs[(without, β, seed)], r) for ((v, β, seed), r) in runs if v == with && haskey(runs, (without, β, seed))]
         isempty(pairs) && continue
         βs = sort(unique(r.beta for (r, _) in pairs))
+        X = x_axis_last(m, βs)
         p1 = plot(; title = "($(set[1]),$(set[2])): order parameter", xlabel = "β", ylabel = order_label(m))
-        ref_line === nothing || plot!(p1, reference_line(m, ref_line, minimum(βs), maximum(βs))...; color = :black, label = ref_line.label)
+        ref_line === nothing || plot!(p1, broken_line(X, reference_line(m, ref_line, minimum(βs), maximum(βs))...)...; color = :black, label = ref_line.label)
         # with: an open circle, and in it without: a small dot
         for (k, marker) in ((2, (; markersize = 5, markercolor = :white, markerstrokewidth = 1.5)), (1, (; markersize = 2.5, markerstrokewidth = 0)))
             _, label, color = TERM_NAMES[k]
-            scatter!(p1, [x[k].beta for x in pairs], [min(abs(x[k].m), 1.0) for x in pairs]; color, marker..., markerstrokecolor = color, label)
+            scatter!(p1, [X.f(x[k].beta) for x in pairs], [min(abs(x[k].m), 1.0) for x in pairs]; color, marker..., markerstrokecolor = color, label)
         end
         ylims, yticks = log_axis([max(d(a, b), floor_d) for (_, _, d) in differences for (a, b) in pairs]; low = 3, high = 3)
         p2 = plot(; title = "difference between with and without", xlabel = "β", yscale = :log10, ylims, yticks)
         for (label, color, d) in differences, ok in (true, false)
             pp = filter(x -> (x[1].converged == 1 && x[2].converged == 1) == ok, pairs)
-            scatter!(p2, [a.beta for (a, _) in pp], [max(d(a, b), floor_d) for (a, b) in pp]; color = ok ? color : :white, markersize = 3, markerstrokecolor = color, markerstrokewidth = ok ? 0 : 1, label = ok ? label : "")
+            scatter!(p2, [X.f(a.beta) for (a, _) in pp], [max(d(a, b), floor_d) for (a, b) in pp]; color = ok ? color : :white, markersize = 3, markerstrokecolor = color, markerstrokewidth = ok ? 0 : 1, label = ok ? label : "")
         end
         med(k, β) = median_of([x[k].time_s for x in pairs if x[k].beta == β])
         ylims, yticks = log_axis([med(k, β) for k in 1:2 for β in βs])
         p3 = plot(; title = "median time of a run (s)", xlabel = "β", yscale = :log10, ylims, yticks)
-        foreach(k -> plot!(p3, βs, med.(k, βs); color = TERM_NAMES[k][3], marker = :circle, markersize = 3, markercolor = TERM_NAMES[k][3], markerstrokewidth = 0, label = TERM_NAMES[k][2]), 1:2)
+        foreach(k -> plot!(p3, broken_line(X, βs, med.(k, βs))...; color = TERM_NAMES[k][3], marker = :circle, markersize = 3, markercolor = TERM_NAMES[k][3], markerstrokewidth = 0, label = TERM_NAMES[k][2]), 1:2)
+        foreach(p -> mark_break!(p, X), (p1, p2, p3))
         push!(panels, p1, p2, p3)
         slower = [b.time_s / a.time_s for (a, b) in pairs]
         println("extra term, $model $set: $(length(pairs)) pairs, largest |Δf| $(@sprintf("%.1e", maximum(abs(a.f - b.f) for (a, b) in pairs))), ",

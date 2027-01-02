@@ -25,7 +25,7 @@ model_sets() {
     case $1,$PART in
         ising_tri,versions) echo 16_3 ;;
         ising_tri,term)     echo 8_3 12_3 16_3 24_3 32_3 ;;
-        *,versions)         echo 12_2 12_4 27_3 ;;
+        *,versions)         echo 12_2 12_4 27_3 16_5 ;;
         *,term)             echo 12_2 12_4 ;;
         *,starts)           echo 12_4 ;;
     esac
@@ -50,7 +50,8 @@ model_betas() {
     esac
 }
 # time limit of one run (s)
-max_seconds() { case $1 in 27_3|24_3|32_3) echo 3600 ;; 8_2) echo 600 ;; *) echo 1200 ;; esac; }
+max_seconds() { case $1 in 20_5|24_5) echo 14400 ;; 16_5) echo 7200 ;; 27_3|24_3|32_3) echo 3600 ;; 8_2) echo 600 ;; *) echo 1200 ;; esac; }
+MAX_RUN_H=60                                    # the β of a variant are divided over several jobs when its runs can take longer than this together (a job has at most 72 hours)
 # ------------------------------------------
 
 RUN=${RUN:-$(date +%Y%m%d_%H%M)}
@@ -71,23 +72,29 @@ for model in $MODELS; do
     n_betas=$(echo "$betas" | tr '_' '\n' | wc -l)
     for set in $sets; do
         seconds=$(max_seconds "$set")
-        common="CHECK=versions,CE_PART=$PART,CE_RUN=$RUN,CE_MODEL=$model,CE_DIMS=$set,CE_BETAS=$betas,CE_SEEDS=$seeds,CE_MAX_SECONDS=$seconds,CE_CORES=$CORES"
+        common="CHECK=versions,CE_PART=$PART,CE_RUN=$RUN,CE_MODEL=$model,CE_DIMS=$set,CE_SEEDS=$seeds,CE_MAX_SECONDS=$seconds,CE_CORES=$CORES"
         starts=""
         if [ "$PART" != term ]; then
             starts=$(qsub -N "versions_starts_${model}_$set" -l nodes=1:ppn=$CORES -l walltime=2:00:00 \
-                -v "$common,IMPL=pepskit,CE_VERSION=starts,CE_POWER_STEPS=$([ "$PART" = starts ] && echo 0_1_20 || echo 20)" $JOB)
+                -v "$common,CE_BETAS=$betas,IMPL=pepskit,CE_VERSION=starts,CE_POWER_STEPS=$([ "$PART" = starts ] && echo 0_1_20 || echo 20)" $JOB)
             starts=${starts%%.*}
         fi
+        # the limit, and a quarter more for runs that end after it
+        run_s=$(( seeds * seconds * 5 / 4 ))
+        parts=$(( (n_betas * run_s + MAX_RUN_H * 3600 - 1) / (MAX_RUN_H * 3600) ))
         for v in $(variants "$model"); do
             after=$first impl=betterpepskit warmup=$WARMUP_H
             case $v in sander*|lander|lander_term|start_k*) after=${first:+$first:}$starts ;; esac
             case $v in sander*) impl=pepskit ;; esac
             [ "$v" = sander_term ] && warmup=$WARMUP_SANDER_TERM_H
-            # the limit, and a quarter more for runs that end after it
-            hours=$(( n_betas * seeds * seconds * 5 / 4 / 3600 + 1 + warmup ))
-            qsub ${after:+-W depend=afterok:$after} -N "versions_${v}_${model}_$set" -l nodes=1:ppn=$CORES -l walltime=$hours:00:00 \
-                -v "$common,IMPL=$impl,CE_VERSION=$v" $JOB
-            n=$((n + 1)) total=$((total + n_betas * seeds * seconds * CORES))
+            for part in $(seq 1 $parts); do
+                # every part takes each parts-th β
+                some=$(echo "$betas" | tr '_' '\n' | awk -v i=$part -v n=$parts 'NR % n == i % n' | paste -sd_)
+                n_some=$(echo "$some" | tr '_' '\n' | wc -l)
+                qsub ${after:+-W depend=afterok:$after} -N "versions_${v}_${model}_$set$([ $parts -eq 1 ] || echo "_$part")" -l nodes=1:ppn=$CORES \
+                    -l walltime=$(( n_some * run_s / 3600 + 1 + warmup )):00:00 -v "$common,CE_BETAS=$some,IMPL=$impl,CE_VERSION=$v" $JOB
+                n=$((n + 1)) total=$((total + n_some * seeds * seconds * CORES))
+            done
         done
     done
 done

@@ -13,9 +13,8 @@ crossed(r) = any(t -> occursin(t, r.check), ("check failed", "unphysical", "stop
 
 dims(r) = (r.chi_env, r.chi_peps)
 
-# Compressed x axis: the β up to the largest of betas as they are, those above squeezed into XBREAK_SHARE of the width. Returns the map, the ticks and the position of the break (nothing: no break)
-function x_axis(m, βs)
-    lo, b = min(minimum(βs), minimum(m.betas)), maximum(vcat(m.betas, near_betas(m)))
+# Compressed x axis: the β from lo to b (the largest of betas) as they are, those above squeezed into XBREAK_SHARE of the width. Returns the map, the ticks and the position of the break (nothing: no break)
+function x_axis(m, βs; lo = min(minimum(βs), minimum(m.betas)), b = maximum(vcat(m.betas, near_betas(m))))
     high = sort(unique(filter(>(b), βs)))
     if isempty(high)
         pad = 0.03 * (maximum(βs) - lo)
@@ -30,6 +29,12 @@ function x_axis(m, βs)
     ticks = (vcat(lows, f.(marks)), vcat([@sprintf("%g", round(x; digits = 3)) for x in lows], [@sprintf("%g", x) for x in marks]))
     pad = 0.03 * (f(maximum(high)) - lo)
     return (; f, ticks, xbreak = (b + f(minimum(high))) / 2, lims = (lo - pad, f(maximum(high)) + pad))
+end
+# The same with the break before the last β, when it lies far from the others
+function x_axis_last(m, βs)
+    βs = sort(unique(βs))
+    far = length(βs) > 2 && βs[end] - βs[end-1] > (βs[end-1] - βs[1]) / 3
+    return x_axis(m, βs; lo = βs[1], b = far ? βs[end-1] : βs[end])
 end
 # a line does not cross the break: NaN between the last point before and the first point after it
 function broken_line(X, βs, ys)
