@@ -1,6 +1,6 @@
 #!/bin/bash
-# One CTMRG3D check of development/checks/ctmrg (CHECK = exponent in svd, eigensolvers, octant or octant_versions in octant, west_updates, init, real_complex, class or bp in general) on CORES Hortense cores (4, as run_ctmrg.jl).
-# bp needs the PEPO file of tfim_g0_D3, exponent, init, real_complex and octant_versions that of their model (submit_pepos.sh; not for tfim_g0, whose PEPO is exact). The checks read their CE_CHECK_* settings from qsub -v.
+# One CTMRG3D check of development/checks/ctmrg (CHECK = exponent in svd, eigensolvers or octant_versions in octant, west_updates, init or real_complex in general) on CORES Hortense cores (4, as run_ctmrg.jl).
+# exponent, init, real_complex and octant_versions need the PEPO file of their model (submit_pepos.sh; not for tfim_g0, whose PEPO is exact). The checks read their CE_CHECK_* settings from qsub -v.
 #PBS -A starting_2026_079
 #PBS -N check_ctmrg
 #PBS -l nodes=1:ppn=4

@@ -74,7 +74,7 @@ function main()
         GC.gc()
         flush(stdout); flush(stderr)
     end
-    write_timer_csv(joinpath(outdir, "timing_$(CASE)_$(chienv)_$(chipeps)_D$(M.D_CE)$(haskey(ENV, "CE_BETAS_PART") ? "_part" * ENV["CE_BETAS_PART"] : "").csv"), timer_rows(FastBpeps.timer_dict()))
+    write_timer_csv(timing_file(model_data_dir(TASK, M.name), M.D_CE, pepo_name(M), CASE, chienv, chipeps; part = get(ENV, "CE_BETAS_PART", "")), timer_rows(FastBpeps.timer_dict()))
     return nothing
 end
 

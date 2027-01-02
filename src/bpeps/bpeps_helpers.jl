@@ -121,8 +121,8 @@ end
 # ----------------------------------------------------------------------------------------------------------------------
 # 4. The cost function for OptimKit.optimize: x = (peps, env2, env3)  ->  (cost, gradient w.r.t. peps); cost = -log|λ3/λ2| with λ = network_value(network, env).
 #    Two ways to take the gradient (keyword differentiate_environment), with dE/dψ = ∂E/∂ψ + (∂E/∂env)·(∂env/∂ψ):
-#    * false (default): the environments are converged outside of the automatic differentiation and kept fixed, so the term (∂E/∂env)·(∂env/∂ψ) is omitted: an approximate gradient
-#      (development/checks/vbpeps/check_bpeps_gradient.jl prints these numbers).
+#    * false (default): the environments are converged outside of the automatic differentiation and kept fixed, so the term (∂E/∂env)·(∂env/∂ψ) is omitted. Without a symmetry this
+#      gradient is approximate at a finite χenv. When the 2D transfer matrices are Hermitian, as with C4v symmetry, the environment is stationary and the term is zero for converged environments.
 #    * true: the network values are evaluated with the output of hook_pullback, so the gradient also contains the fixed-point term through the CTMRG. Much more expensive, and the first call
 #      compiles the pullback of a CTMRG iteration (Zygote: minutes). Not tested yet!
 # ----------------------------------------------------------------------------------------------------------------------

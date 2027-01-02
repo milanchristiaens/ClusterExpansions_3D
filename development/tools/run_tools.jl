@@ -118,8 +118,9 @@ end
 
 # The cube-symmetric octants: we only read the runs from this name on, the ones before it have a wrong sign where two edges meet
 const OCTANT_FROM_RUN = "20270102_1030"
-const CUBE_OCTANTS = ("octant", "octantleadweighted", "octantsigmaweighted", "octantunweighted", "octantfullcorner")
-outdated(r) = r.case in CUBE_OCTANTS && r.run < OCTANT_FROM_RUN
+const CUBE_OCTANTS = ("octant", "octantleadweighted", "octantsigmaweighted", "octantunweighted")
+# (a check may add the version of the PEPO to the case: octantleadweighted_complex)
+outdated(r) = any(c -> r.case == c || startswith(r.case, c * "_"), CUBE_OCTANTS) && r.run < OCTANT_FROM_RUN
 
 # All rows of (task, model), from results.csv and results_laptop.csv: numbers as Float64 (empty: NaN), D_CE, chi_peps, chi_env, iterations and cores as Int
 function read_results(task, model)

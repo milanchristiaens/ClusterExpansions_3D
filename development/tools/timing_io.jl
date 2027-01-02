@@ -62,26 +62,8 @@ function timer_rows(top::AbstractDict)
     return rows
 end
 
-# Compact overview of the first levels of the tree (print_timer itself has no depth limit)
-function print_overview(rows; maxdepth = 2)
-    # Print a header
-    println(rpad("section", 70), lpad("calls", 8), lpad("total [s]", 11), lpad("self [s]", 10), lpad("% parent", 9), lpad("alloc [MiB]", 13))
-    println("-"^121)
-
-    # Loop over all rows that are not deeper than maxdepth
-    for r in rows
-        r.depth > maxdepth && continue
-
-        # Print one row, indented via ("  "^r.depth)
-        println(
-            rpad("  "^r.depth * r.name, 70), lpad(r.ncalls, 8), lpad(round(r.total; digits = 3), 11),
-            lpad(round(r.self; digits = 3), 10), lpad(round(r.pct_parent; digits = 1), 9),
-            lpad(round(r.alloc_MiB; digits = 1), 13)
-        )
-    end
-    return nothing
-end
-
+# The timing file of a case in the results folder of a model. part: when the β are divided over several jobs
+timing_file(dir, D_CE, pepo, case, chi_env, chi_peps; part = "") = joinpath(mkpath(joinpath(dir, "timing")), "D$(D_CE)_$(pepo)_$(case)_$(chi_env)_$(chi_peps)" * (isempty(part) ? "" : "_part$part") * ".csv")
 
 function write_timer_csv(path, rows)
     # Open file for writing at path

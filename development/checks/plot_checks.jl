@@ -440,6 +440,51 @@ function octant_versions_table(name, rows, d, newest, order, ref)
     return nothing
 end
 
+# check_ctmrg_real_complex: one figure per PEPO. Left the time per step against the set, for every algorithm (colour) and version of the PEPO (line style); right the rms over β of the order parameter minus that
+# of the complex version with the same algorithm and set. BP has no set and stands on the left.
+const PEPO_VERSIONS = [("complex", "complex", :solid, :circle), ("real", "real part", :dash, :diamond), ("nosym", "real, no cube symmetry", :dot, :utriangle)]
+const REAL_COMPLEX_CASES = [("bp", "BP", :gray45), ("svdclass_P05", "svd, class (P = 0.5)", :darkorange), ("octantleadweighted", "octant", :seagreen), ("octantgeneral", "octant (general)", :royalblue)]
+function plot_real_complex(check, model)
+    m = model_settings(model)
+    all_rows = newest_rows(r -> (r.case, r.pepo, r.D_CE, r.chi_env, r.chi_peps, r.beta), filter(r -> isfinite(r.obs1), read_results(check_task(check), model)))
+    for (pepo, D_CE) in sort(unique((r.pepo, r.D_CE) for r in all_rows))
+        rows = filter(r -> (r.pepo, r.D_CE) == (pepo, D_CE), all_rows)
+        sets = sort(filter(s -> s[1] > 0, unique((r.chi_env, r.chi_peps) for r in rows)); by = s -> (s[1] * s[2]^2, s))
+        x_of(s) = s[1] == 0 ? 0 : findfirst(==(s), sets)
+        curve(case, version) = Dict(s => Dict(r.beta => r for r in rows if r.case == "$(case)_$version" && (r.chi_env, r.chi_peps) == s) for s in [(0, 0); sets])
+        floor_y = 1.0e-13
+        times, diffs = [], []
+        for (case, _, color) in REAL_COMPLEX_CASES
+            reference = curve(case, "complex")
+            for (version, _, linestyle, marker) in PEPO_VERSIONS
+                c = curve(case, version)
+                here = filter(s -> !isempty(c[s]), [(0, 0); sets])
+                isempty(here) && continue
+                style = (; color, linestyle, marker, markersize = 4, markerstrokewidth = 0)
+                push!(times, (; x = x_of.(here), y = [sum(r.time_ctmrg_s for r in values(c[s])) / sum(r.iterations for r in values(c[s])) for s in here], style))
+                version == "complex" && continue
+                rms = map(here) do s
+                    βs = intersect(keys(c[s]), keys(reference[s]))
+                    Δ = [order_parameter(m, c[s][β].obs1, c[s][β].obs2) - order_parameter(m, reference[s][β].obs1, reference[s][β].obs2) for β in βs]
+                    isempty(Δ) ? NaN : max(sqrt(sum(abs2, Δ) / length(Δ)), floor_y)
+                end
+                push!(diffs, (; x = x_of.(here), y = rms, style))
+            end
+        end
+        common = (; xlabel = "(χenv, χpeps)", xticks = (0:length(sets), ["BP"; ["($(s[1]),$(s[2]))" for s in sets]]), xlims = (-0.3, length(sets) + 0.3), yscale = :log10)
+        panels = map((("time per step (s)", times), ("rms of the difference in the order parameter with the complex version", diffs))) do (title, curves)
+            ylims, yticks = log_axis(reduce(vcat, [c.y for c in curves]; init = Float64[]); low = 2, high = 2)
+            p = plot(; title, titlefontsize = 11, ylims, yticks, common...)
+            foreach(c -> plot!(p, c.x, c.y; c.style..., label = ""), curves)
+            p
+        end
+        entries = [[(label, (; color, linewidth = 4)) for (case, label, color) in REAL_COMPLEX_CASES if any(r -> startswith(r.case, case * "_"), rows)];
+                   [(label, (; color = :black, linestyle)) for (version, label, linestyle, _) in PEPO_VERSIONS if any(r -> endswith(r.case, "_" * version), rows)]]
+        fig = legend_figure(collect(panels), entries, 1, 2; title = "versions of the PEPO, $model, D_CE = $D_CE", size = (1150, 480))
+        @info "wrote $(save_figure(fig, joinpath(check_dir(check, model), "real_complex_D$(D_CE)_$pepo.png")))"
+    end
+end
+
 # check_ctmrg_west_updates: one row of three panels per (set, projectors): |m|, the CTMRG3D time and the number of West updates (partial_ctmrgstep calls)
 # against β, one line per west_updates; one figure per kind of projectors (xcross = not converged: stopped by the iteration cap, the stagnation stop or the time limit)
 function plot_west_updates(rows, dir)
@@ -738,6 +783,9 @@ for (check, f) in (("check_vbpeps_versions", (c, model) -> plot_vbpeps_variants(
 end
 for model in models_of("check_vbpeps_diff_env")
     selected("check_vbpeps_diff_env") && try_plot(() -> plot_diff_env_chienv("check_vbpeps_diff_env", model), "check_vbpeps_diff_env against chienv, $model")
+end
+for model in models_of("check_ctmrg_real_complex")
+    selected("check_ctmrg_real_complex") && try_plot(() -> plot_real_complex("check_ctmrg_real_complex", model), "check_ctmrg_real_complex, $model")
 end
 for model in models_of("check_ctmrg_octant_versions")
     selected("check_ctmrg_octant_versions") && try_plot(() -> plot_octant_versions("check_ctmrg_octant_versions", model), "check_ctmrg_octant_versions, $model")

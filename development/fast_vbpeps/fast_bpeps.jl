@@ -438,7 +438,5 @@ copy_state!(key::String, from::String) = (STATES[key] = STATES[from]; nothing)
 # The timer as a plain Dict (TimerOutputs.todict); and a reset (at the start of every case)
 timer_dict() = TimerOutputs.todict(to)
 reset_timer() = (reset_timer!(to); empty!(STATES); nothing)
-set_blas_threads(n::Int) = (BLAS.set_num_threads(n); BLAS.get_num_threads())
-peak_memory_gib() = Sys.maxrss() / 2^30
 
 end # module FastBpeps

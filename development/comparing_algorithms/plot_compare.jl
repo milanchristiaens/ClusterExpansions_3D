@@ -23,7 +23,7 @@ include(joinpath(@__DIR__, "..", "tools", "beta_figures.jl"))
 const PLOT_MODELS = String[]           # empty: every model with results
 # The figures of a model: (D_CE, method of the evolution), default the D_CE of models.jl with bp_beta (tfim_g0: the exact PEPO). Results on other PEPOs (older methods, tests of D_CE and D) get no figure;
 # the figure of the vbPEPS at every Δβ is only for bp_beta itself
-const FIGURE_PEPOS = Dict("heis_af" => [(4, "bp_beta"), (4, "bp_beta_D10")], "xy_h1.5" => [(3, "bp_beta"), (5, "bp_beta")])
+const FIGURE_PEPOS = Dict("heis_af" => [(4, "bp_beta_D10")], "xy_h1.5" => [(3, "bp_beta"), (5, "bp_beta")])
 # the cases in the order of the legend: name, label, colour (cases that are not in the list come last)
 const CASE_STYLES = [
     ("bp", "BP", :gray), ("svd_P05", "SVD (P = 0.5)", :royalblue), ("svdclass_P05", "SVD (P = 0.5, class)", :firebrick), ("svd_P0", "SVD (P = 0)", :lightskyblue), ("svdclass_P0", "SVD (P = 0, class)", :goldenrod),
@@ -34,7 +34,7 @@ const CASE_STYLES = [
 const CHECK_TASK = "checks/imaginary_time_evolution"
 const CHECK_MODELS = ["tfim_layer", "xxz_d2", "xy_h1.5", "bh_b", "heis_af"]
 const EXTRA_COLORS = [:gold3, :steelblue, :black, :saddlebrown]
-const HIDE_CASES = ["octant", "svd_P0", "svd_P0long", "svdclass_P0", "octantsigmaweighted", "octantunweighted", "bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]
+const HIDE_CASES = ["octant", "svd_P0", "svdclass_P0", "octantsigmaweighted", "octantunweighted", "bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]
 const CASE_DIMS = Dict("octantleadweighted" => (17, 5))       # (χenv, χpeps) of a case instead of the dims of its newest run, when it has rows there
 # Figures for a talk, in the subfolder steps: the reference alone, then BP, then one more of these cases per figure
 const STEPS = Dict("tfim_g0" => ["svd_P05", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_bp"])
@@ -243,10 +243,11 @@ function main()
     isempty(models) && println("no results in $(joinpath(DATA_DIR, "comparing_algorithms"))")
     for model in models
         in_figure(r) = (r.D_CE, pepo_method(r)) in figure_pepos(model)
-        rows = filter(r -> isfinite(r.obs1) && in_figure(r), read_results("comparing_algorithms", model))
-        check_rows = model in CHECK_MODELS ? filter(r -> isfinite(r.obs1) && in_figure(r), read_results(CHECK_TASK, model)) : []
-        vbpeps_rows = vcat(filter(r -> r.case == "vbpeps_bp", rows), check_rows)
-        filter!(r -> pepo_method(r) == "bp_beta", vbpeps_rows)
+        all_rows = filter(r -> isfinite(r.obs1), read_results("comparing_algorithms", model))
+        rows = filter(in_figure, all_rows)
+        check_rows = model in CHECK_MODELS ? filter(r -> isfinite(r.obs1), read_results(CHECK_TASK, model)) : []
+        vbpeps_rows = vcat(filter(r -> r.case == "vbpeps_bp", all_rows), check_rows)
+        filter!(r -> r.D_CE in first.(figure_pepos(model)) && pepo_method(r) == "bp_beta", vbpeps_rows)
         for (D, method) in sort(unique((r.D_CE, pepo_method(r)) for r in vbpeps_rows))
             try
                 plot_dbeta(model, D, method, filter(r -> r.D_CE == D && pepo_method(r) == method, vbpeps_rows))

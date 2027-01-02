@@ -1,6 +1,6 @@
 # The PEPO of bh_a and xy_h1.5 exists in three versions: complex with cube symmetry, its real part (real, cube symmetry; the traced O is real up to the truncation) and real without cube symmetry.
-# All of them describe the same ρ(β), so every algorithm has to give the same observables. We check this and measure which version is the fastest. For D_CE > 3 the traced O is complex, so then there is no real part.
-# CTMRG3DOctant needs the cube symmetry, so it cannot use the last version. :svd runs without and with class projectors: on the complex PEPO only the class projectors fit onto each other.
+# All of them describe the same ρ(β), so every algorithm has to give the same observables (test/ctmrg3d.jl tests this on a small PEPO). Here we measure which version is the fastest and how large the differences
+# are on the PEPOs of the runs (figure: plot_checks.jl). For D_CE > 3 the traced O is complex, so then there is no real part. CTMRG3DOctant needs the cube symmetry, so it cannot use the last version.
 
 using TensorKit
 using TensorKitTensors
@@ -23,7 +23,7 @@ include(joinpath(@__DIR__, "..", "..", "..", "tools", "run_tools.jl"))
 const MODEL = get(ENV, "CE_CHECK_MODEL", "xy_h1.5_D3")
 const M = model_settings(MODEL)
 has_complex_pepo(M) || error("$MODEL has a real PEPO: this check is for bh_a and xy_h1.5")
-const DIMS = [Tuple(parse.(Int, split(d, '_'))) for d in split(get(ENV, "CE_CHECK_DIMS", "6_3+8_4"), '+')]
+const DIMS = [Tuple(parse.(Int, split(d, '_'))) for d in split(get(ENV, "CE_CHECK_DIMS", "4_2+6_3+8_4+12_4"), '+')]
 const DEFAULT_BETAS = Dict("bh_a" => [0.25, 0.26, 0.40], "xy_h1.5" => [1.12, 1.25, 1.7])
 const BETAS = env_override("CE_CHECK_BETAS", parse_betas, DEFAULT_BETAS[M.name])
 const CORES = env_override("CE_CHECK_CORES", s -> parse(Int, s), Threads.nthreads())
@@ -33,7 +33,6 @@ const OUT_CSV = joinpath(model_data_dir("checks/ctmrg/check_ctmrg_real_complex",
 const VERSIONS = M.D_CE > 3 ? [:complex, :nosym] : [:complex, :real, :nosym]
 const ALGORITHMS = [
     "bp" => (VERSIONS, nothing),
-    "svd_P05" => (VERSIONS, (; projectors = :svd)),
     "svdclass_P05" => (VERSIONS, (; projectors = :svd, class_projectors = true)),
     "octantleadweighted" => (filter(!=(:nosym), VERSIONS), (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted)),
     "octantgeneral" => (VERSIONS, (; ctm_alg = CTMRG3DOctantGeneral)),

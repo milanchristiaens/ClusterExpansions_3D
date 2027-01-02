@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time setup on a Hortense login node: Julia, the clone of milan-work, the BetterPEPSKit clone and the packages of both environments (download only).
+# One-time setup on a Hortense login node: Julia, the clone of main, the BetterPEPSKit clone and the packages of both environments (download only).
 set -euo pipefail
 
 PROJECT_DIR="$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079"
@@ -12,9 +12,9 @@ if [ ! -x "$PROJECT_DIR/julia-1.12.7/bin/julia" ]; then
     rm julia-1.12.7-linux-x86_64.tar.gz
 fi
 
-# 2. The clone (branch milan-work)
+# 2. The clone (branch main)
 if [ ! -d "$PROJECT_DIR/ClusterExpansions" ]; then
-    git clone -b milan-work https://github.com/milanchristiaens/ClusterExpansions_3D.git ClusterExpansions
+    git clone -b main https://github.com/milanchristiaens/ClusterExpansions_3D.git ClusterExpansions
 fi
 
 # 3. BetterPEPSKit (private repository of Lander Burgelman), next to the clone; git asks for a user name and a token

@@ -159,7 +159,6 @@ pepo_file(name) = (m = model_settings(name); joinpath(PEPO_DIR, m.name, "D$(m.D_
 # ----------------------------------------------------------------------------------------------------------------------
 is_layered(m) = m.kind === :ising && haskey(m, :Jz)
 is_triangular(m) = haskey(m, :Jd)
-is_tfim_cube(m) = m.kind === :ising && !is_layered(m) && !is_triangular(m)
 model_rot_invariance(m) = is_layered(m) ? :layer : true
 model_has_octant(m) = !is_layered(m) && !is_triangular(m) && !(m.kind in (:bose_hubbard, :xy_field))
 # every cube-symmetric model uses the symmetry "Oh" in the cluster expansion (all six legs equal); a layered model has one expansion per plane, without it

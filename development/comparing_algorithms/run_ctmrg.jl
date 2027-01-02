@@ -1,5 +1,5 @@
 # BP and CTMRG3D (the projectors :svd and :oblique, and the variants of the octant) for one model of models.jl at one (χenv, χpeps), on the PEPOs of the PEPO file, with a cold start at every β.
-# Every observation is one row in data/<task>/<model>/results.csv; the timings of every case go to the run folder next to it (plot_timing.jl).
+# Every observation is one row in data/<task>/<model>/results.csv; the timings of every case go to the folder timing next to it (plot_timing.jl).
 
 using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions
 using LinearAlgebra, Random, JLD2, TimerOutputs
@@ -41,8 +41,6 @@ const CASES_ALL = [
     "svd_P0" => (; projectors = :svd, projector_exponent = 0.0, STAGNATION...),
     "svdclass_P05" => (; projectors = :svd, class_projectors = true),
     "svdclass_P0" => (; projectors = :svd, projector_exponent = 0.0, class_projectors = true, STAGNATION...),
-    # P = 0 from the random start, without the stagnation stop (m settles, ϵ does not)
-    "svd_P0long" => (; projectors = :svd, projector_exponent = 0.0, init = :random),
     # the fixed point of :oblique depends on west_updates (check_ctmrg_west_updates.jl), so we keep :auto; the others use one West update per side
     "oblique" => (; projectors = :oblique, west_updates = :auto, STAGNATION...),
     # P = 0: the corner spectrum settles after about 10 iterations, long before the observables, so ϵ alone would stop it too early
@@ -50,9 +48,8 @@ const CASES_ALL = [
     "octantunweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :unweighted),
     "octantsigmaweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :sigma_weighted),
     "octantleadweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted),
-    # the projectors from the whole cube of eight octants (ctmrg3D_full.jl): both, or only P_c
+    # the projectors from the whole cube of eight octants (ctmrg3D_full.jl)
     "octantfull" => (; ctm_alg = CTMRG3DOctant, corner_projector = :full, face_projector = :full),
-    "octantfullcorner" => (; ctm_alg = CTMRG3DOctant, corner_projector = :full, face_projector = :lead_weighted),
     # the octant without cube symmetry, on the real PEPO without cube symmetry of bh_a and xy_h1.5 (for the other models on their normal PEPO)
     "octantgeneral" => (; ctm_alg = CTMRG3DOctantGeneral),
 ]
@@ -134,7 +131,7 @@ function run_case(case, kw, Os, obss, outdir)
         GC.gc()
         flush(stdout); flush(stderr)
     end
-    write_timer_csv(joinpath(outdir, "timing_$(case)_$(chienv)_$(chipeps)_D$(M.D_CE).csv"), timer_rows(to))
+    write_timer_csv(timing_file(model_data_dir(TASK, M.name), M.D_CE, pepo_name(M), case, chienv, chipeps), timer_rows(to))
     return nothing
 end
 

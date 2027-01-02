@@ -202,14 +202,6 @@ function _octant_QtV(V, B, e, a, o)
     return reshape(W, F * F, b)
 end
 
-# Q·W: W is F² × b, the result is F × b (used by the checks)
-function _octant_QW(W, B, e, a, o)
-    χ, p, D, b = size(e, 1), size(e, 3), size(o, 1), size(W, 2)
-    W9 = reshape(W, χ, p, p, D, χ, p, p, D, b)
-    @tensor Y1[β, FyU, FyO, FzN, FzO, cx, uy, nz, oE] := W9[oy, FyE, FyU, FyO, oz, FzN, FzE, FzO, β] * B[cx, oy, uy, oz, nz, oE, FyE, FzE]
-    return _octant_xbwd(Y1, e, a, o)
-end
-
 # The gap cut, the rule of truncgap in BetterPEPSKit (the truncation of the vbPEPS compare), for values without symmetry sectors:
 #   vals: the values, descending (≥ 0: eigenvalues of ρ_F or of the face matrix); target: the number we want to keep (χenv or χpeps).
 #   Two neighbours v ≥ v′ form one group if v - v′ <= rtol·v. If the cut at target splits a group, we look for the cut within target ± window

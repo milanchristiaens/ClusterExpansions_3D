@@ -75,3 +75,14 @@ end
 @time @safetestset "Variational boundary PEPS (bPEPS)" begin
     include("bpeps.jl")
 end
+
+# Belief propagation on the exact Ising network gives the magnetization of the Bethe lattice
+@time @safetestset "Belief propagation" begin
+    include("bp.jl")
+end
+
+# CTMRG3D and its octants: exactly solvable PEPOs, class projectors, one to three steps against CTMRG3D
+# and Monte Carlo, and the complex and real versions of one PEPO
+@time @safetestset "CTMRG3D and the octants" begin
+    include("ctmrg3d.jl")
+end
