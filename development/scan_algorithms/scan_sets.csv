@@ -3,7 +3,6 @@
 # CTMRG3D: 2 <= chienv/chipeps <= 3; vbPEPS: chienv >= 0.64 chipeps^2, for the extrapolation about D_CE chipeps^2, so that only chipeps limits the result.
 D_CE,kind,case,sets
 2,wide,svd_P05,8_3 12_4 12_5 14_5 15_5 14_6 16_6
-2,wide,oblique,6_2 9_3 10_4 12_4 12_5 14_5 14_6
 2,wide,obliqueclass,6_2 9_3 10_4 12_4 12_5 14_5 14_6
 2,wide,octantunweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6
 2,wide,octantsigmaweighted,6_2 8_3 10_4 12_4 12_5 14_5 14_6

@@ -18,6 +18,8 @@ include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
 const PLOT_MODELS = String[]                      # empty: every model with scans
 const INCLUDE_COMPARE = true                      # also the sets of data/comparing_algorithms
 const EXCLUDE_SETS = Dict{Tuple{String, String}, Vector{Tuple{Int, Int}}}()   # (model, case) => (χenv, χpeps) that we leave out
+const EXCLUDE_CASES = ["oblique"]                # cases without a figure: the oblique projectors without class are replaced by obliqueclass
+const PEPOS = r"^(exact|bp_beta)"                 # only the PEPOs of these truncation methods
 const RANGE = (0.86, 1.15)                        # β/βc of the figures scan_*
 const NEAR_RANGE = (0.99, 1.018)                  # β/βc of the figures near_*
 const MIN_POINTS = 3                              # a set needs this many β in the range (near_*: NEAR_MIN_POINTS)
@@ -92,7 +94,7 @@ function main()
     for model in (isempty(PLOT_MODELS) ? models_with_results("scan_algorithms") : PLOT_MODELS)
         rows = read_results("scan_algorithms", model)
         INCLUDE_COMPARE && append!(rows, read_results("comparing_algorithms", model))
-        filter!(r -> isfinite(r.obs1), rows)
+        filter!(r -> isfinite(r.obs1) && !(r.case in EXCLUDE_CASES) && occursin(PEPOS, r.pepo), rows)
         for (D, pepo, case) in sort(unique((r.D_CE, r.pepo, r.case) for r in rows if r.algorithm != "BP"))
             group = filter(r -> r.D_CE == D && r.pepo == pepo && r.case == case && !(dims_of(r) in get(EXCLUDE_SETS, (model, case), Tuple{Int, Int}[])), rows)
             bp = filter(r -> r.algorithm == "BP" && r.case == "bp" && r.D_CE == D && r.pepo == pepo, rows)
