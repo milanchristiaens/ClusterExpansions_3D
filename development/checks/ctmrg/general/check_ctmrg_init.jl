@@ -25,9 +25,11 @@ const DIMS = LAYERED ? [(8, 3, 3), (8, 4, 3)] : [(8, 3, 2), (8, 4, 2)]      # (�
 # tfim_g0: four β below the transition of BP (0.2027), where m = 0; tfim_layer: three β below the transition of the general octant (about 0.40). The warm start goes through BETAS from low to high: it uses the last environment of the warm run at the previous β, the first β has the BP start.
 const BETAS = LAYERED ? [0.35, 0.37, 0.39, 0.41, 0.42, 0.43, 0.45, 0.60] : [0.17, 0.18, 0.19, 0.20, 0.21, 0.215, 0.22, 0.225, 0.23, 0.24, 0.25, 0.30]
 # the settings of run_ctmrg.jl: the original projectors, :oblique with class projectors (P = 0), and the octant
-const PROJECTORS = LAYERED ? ["octantgeneral" => (; ctm_alg = CTMRG3DOctantGeneral)] :
+# CE_CHECK_PROJECTORS: only these, for example octantleadweighted
+const ALL_PROJECTORS = LAYERED ? ["octantgeneral" => (; ctm_alg = CTMRG3DOctantGeneral)] :
                    ["svd" => (; projectors = :svd, west_updates = 1), "obliqueclass" => (; projectors = :oblique, class_projectors = true, west_updates = :auto),
                     "octantleadweighted" => (; ctm_alg = CTMRG3DOctant, face_projector = :lead_weighted)]
+const PROJECTORS = (only_these = split(get(ENV, "CE_CHECK_PROJECTORS", ""), '+'; keepempty = false); filter(p -> isempty(only_these) || first(p) in only_these, ALL_PROJECTORS))
 const SEEDS = [1, 2, 3]                  # init_seed of the random starts
 const STARTS = [(:bp, 0); (:warm, 0); (:ones, 0); [(:random, s) for s in SEEDS]; [(:nishino_okunishi, s) for s in SEEDS]]
 const BLAS_THREADS = 4                   # CTMRG3D gets its parallelism from BLAS (as run_ctmrg.jl)

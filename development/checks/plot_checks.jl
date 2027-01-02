@@ -474,12 +474,13 @@ end
 # A run is correct if its f is within VERSION_TOL of the reference: the lowest f that at least two runs reach and that new environments confirm.
 # versions and starts, one figure per (χenv, χpeps): the order parameter of every run, the number of correct runs, the core hours per correct run (all runs of a variant, divided by the number of correct ones)
 # and |f - reference| during the optimization at VERSION_TRACE_BETA; the versions also the time per cost-function call and the time of the compilation.
-const VERSION_NAMES = [("sander", "Sander (PEPSKit)", :gray45), ("lander", "Lander (BetterPEPSKit)", :darkorange), ("lander_bp", "Lander, BP start", :royalblue), ("ours", "ours", :seagreen)]
+const VERSION_NAMES = [("sander", "Sander (PEPSKit)", :gray45), ("lander", "Lander (BetterPEPSKit)", :darkorange), ("lander_bp", "Lander, BP start", :royalblue), ("ours", "ours", :seagreen),
+                       ("sander_term", "Sander, extra term", :gray45), ("lander_term", "Lander, extra term", :darkorange), ("ours_term", "ours, extra term", :royalblue)]
 const START_NAMES = [("ours", "BP", :seagreen), ("start_nishino", "Nishino-Okunishi", :royalblue), ("start_ones", "ones", :purple), ("start_k0", "random", :darkorange),
                      ("start_k1", "random, 1 step", :firebrick), ("start_k20", "random, 20 steps", :gray45)]
 const TERM_NAMES = [("ours", "without the extra term", :seagreen), ("ours_term", "with the extra term", :darkorange)]
 const VERSION_TOL = 1.0e-5
-const VERSION_TRACE_BETA = Dict("tfim_g0" => 0.2225, "bh_b" => 0.515)
+const VERSION_TRACE_BETA = Dict("tfim_g0" => 0.2225, "bh_b" => 0.515, "ising_tri" => 0.165)
 
 # the rows of a file of these checks as named tuples, with those of ours. A set with a single β was only a test, so we leave it out
 function version_rows(check, model, file = "results.csv")
@@ -498,7 +499,7 @@ several_betas(rows) = filter(s -> length(unique(r.beta for r in rows if r.set ==
 
 # the lowest verified f that at least two runs share (classical Ising model: only within the bounds of check_f); NaN if there is none
 function version_reference(m, rows)
-    possible(r) = !(m.kind === :ising && m.g == 0) || isempty(check_f(r.beta, r.f))
+    possible(r) = !(m.kind === :ising && m.g == 0) || is_triangular(m) || isempty(check_f(r.beta, r.f))
     fs = sort([r.f for r in rows if isfinite(r.f) && abs(r.f_fresh - r.f) <= VERSION_TOL && possible(r)])
     i = findfirst(i -> fs[i + 1] - fs[i] <= VERSION_TOL, 1:(length(fs) - 1))
     return i === nothing ? NaN : fs[i]
@@ -652,6 +653,62 @@ function plot_vbpeps_diff_env(check, model)
     @info "wrote $(save_figure(fig, joinpath(check_dir(check, model), "diff_env.png")))"
 end
 
+# The extra term against χenv, for a model with at least three χenv at the same χpeps (ising_tri): the differences of f and of the order parameter between the runs with and without the term, one line per β
+# (median over the seeds, and every seed as a point), the order parameter of both, and the time per cost-function call. f is that of the final state at the same large χenv for all runs (results_f_large.csv).
+function plot_diff_env_chienv(check, model)
+    m, rows, large = model_settings(model), version_rows(check, model), version_rows(check, model, "results_f_large.csv")
+    (without, with) = first.(TERM_NAMES)
+    f_large = Dict((r.version, r.set, r.beta, r.seed) => r.f_large for r in large)
+    runs = Dict((r.version, r.set, r.beta, r.seed) => r for r in rows if r.version in (without, with) && isfinite(r.f))
+    pairs = [(; set, β, seed, a = runs[(without, set, β, seed)], b = r) for ((v, set, β, seed), r) in runs if v == with && haskey(runs, (without, set, β, seed))]
+    ref = model_reference(m)
+    for χpeps in sort(unique(x.set[2] for x in pairs))
+        here = filter(x -> x.set[2] == χpeps, pairs)
+        χs, βs = sort(unique(x.set[1] for x in here)), sort(unique(x.β for x in here))
+        length(χs) >= 3 || continue
+        color(β) = cgrad(:viridis)[length(βs) == 1 ? 0.5 : 0.9 * (findfirst(==(β), βs) - 1) / (length(βs) - 1)]
+        common = (; xlabel = "χenv", xticks = (χs, string.(χs)))
+        # a panel with y(x) of the pairs on a log axis
+        function against_chienv(title, y)
+            floor_y = 1.0e-9
+            points = [(; x.set, x.β, y = max(y(x), floor_y)) for x in here if isfinite(y(x))]
+            isempty(points) && return plot(; title, common...)
+            ylims, yticks = log_axis([q.y for q in points]; low = 3, high = 3)
+            p = plot(; title, yscale = :log10, ylims, yticks, common...)
+            for β in βs
+                of(χ) = [q.y for q in points if q.set[1] == χ && q.β == β]
+                c = filter(χ -> !isempty(of(χ)), χs)
+                plot!(p, c, [median_of(of(χ)) for χ in c]; color = color(β), linewidth = 1.5, label = "")
+                scatter!(p, [χ for χ in c for _ in of(χ)], reduce(vcat, of.(c); init = Float64[]); color = color(β), markersize = 3, markerstrokewidth = 0, label = "")
+            end
+            return p
+        end
+        Δf(x) = (k = (x.set, x.β, x.seed); abs(get(f_large, (without, k...), NaN) - get(f_large, (with, k...), NaN)))
+        p_f = against_chienv("difference of f without and with the term", Δf)
+        p_m = against_chienv("difference of $(order_label(m)) without and with the term", x -> abs(abs(x.a.m) - abs(x.b.m)))
+        # open circle: with the term; dot: without
+        p_o = plot(; title = "$(order_label(m)) (open: with the term)" * (ref === nothing ? "" : ", dashed: $(ref.label)"), common...)
+        for β in βs, (k, marker) in ((:b, (; markersize = 5, markercolor = :white, markerstrokewidth = 1.5)), (:a, (; markersize = 2.5, markerstrokewidth = 0)))
+            c = filter(x -> x.β == β, here)
+            scatter!(p_o, [x.set[1] for x in c], [min(abs(getproperty(x, k).m), 1.0) for x in c]; color = color(β), marker..., markerstrokecolor = color(β), label = "")
+        end
+        for β in βs
+            v = ref === nothing ? nothing : ref.value(β)
+            v === nothing || hline!(p_o, [v]; color = color(β), linestyle = :dash, label = "")
+        end
+        percall(v, χ) = [r.time_s / r.calls for ((w, set, _, _), r) in runs if w == v && set == (χ, χpeps) && r.calls > 1]
+        ylims, yticks = log_axis([median_of(percall(v, χ)) for v in (without, with) for χ in χs if !isempty(percall(v, χ))])
+        p_t = plot(; title = "time per call (s), median", yscale = :log10, ylims, yticks, common...)
+        for (v, _, col) in TERM_NAMES
+            c = filter(χ -> !isempty(percall(v, χ)), χs)
+            plot!(p_t, c, [median_of(percall(v, χ)) for χ in c]; color = col, marker = :circle, markersize = 3, markercolor = col, markerstrokewidth = 0, label = "")
+        end
+        entries = [[("β = $β", (; color = color(β), linewidth = 4)) for β in βs]; [(label, (; color = col, linewidth = 4)) for (_, label, col) in TERM_NAMES]]
+        fig = legend_figure([p_f, p_m, p_o, p_t], entries, 2, 2; title = "the extra term of the gradient against χenv, $model, χpeps = $χpeps", size = (1100, 840))
+        @info "wrote $(save_figure(fig, joinpath(check_dir(check, model), "diff_env_chienv_chipeps$χpeps.png")))"
+    end
+end
+
 # ----------------------------------------------------------------------------------------------------------------------
 selected(check) = isempty(CHECKS) || check in CHECKS
 # a check whose figure fails does not stop the others
@@ -671,6 +728,9 @@ end
 for (check, f) in (("check_vbpeps_versions", (c, model) -> plot_vbpeps_variants(c, model, VERSION_NAMES, "versions", "versions of the vbPEPS"; timing = true)),
                    ("check_vbpeps_starts", (c, model) -> plot_vbpeps_variants(c, model, START_NAMES, "starts", "starts of the vbPEPS")), ("check_vbpeps_diff_env", plot_vbpeps_diff_env)), model in models_of(check)
     selected(check) && try_plot(() -> f(check, model), "$check, $model")
+end
+for model in models_of("check_vbpeps_diff_env")
+    selected("check_vbpeps_diff_env") && try_plot(() -> plot_diff_env_chienv("check_vbpeps_diff_env", model), "check_vbpeps_diff_env against chienv, $model")
 end
 for model in models_of("check_ctmrg_octant_versions")
     selected("check_ctmrg_octant_versions") && try_plot(() -> plot_octant_versions("check_ctmrg_octant_versions", model), "check_ctmrg_octant_versions, $model")

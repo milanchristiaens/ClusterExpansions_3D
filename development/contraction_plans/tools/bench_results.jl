@@ -1,6 +1,11 @@
 # The results of the contraction plan scripts. Every script has one folder in data/contraction_plans, without a folder per run: the benchmark has one results file per machine,
 # slicing_cost.jl one per tree and RAM budget. A new run adds its rows to the same file, and plans that are already in it are not timed again.
 
+using FileWatching
+# Jobs that run at the same time write to the same files, so every write goes through a lock file next to it
+with_file_lock(f, path) = FileWatching.Pidfile.mkpidlock(f, path * ".lock"; stale_age = 60, poll_interval = 0.2)
+
+const CORES_SEED = 0     # seed of the mock environment of the runs with different numbers of threads (profile :cores)
 const BENCH_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data", "contraction_plans"))
 
 # data/contraction_plans/<script>/<kind>_<label>.<extension>, for example benchmark_contract_onesite/results_hortense.csv
@@ -24,9 +29,7 @@ function append_bench_row(path, r)
     note = replace(String(r.note), ',' => ';', '\n' => ' ', '\r' => ' ')
     fields = (r.chi_env, r.chi_peps, r.D, r.name, r.source, r.ram_gib, r.cuts, r.slices, r.flops, r.peak, join(r.times, " "), r.tracked, r.rss, r.pool,
               r.alloc, r.env, r.blas, r.fp, r.re, r.im, r.check, note)
-    open(path, "a") do io
-        println(io, join(fields, ","))
-    end
+    with_file_lock(() -> open(io -> println(io, join(fields, ",")), path, "a"), path)
     return nothing
 end
 

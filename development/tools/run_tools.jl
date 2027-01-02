@@ -116,6 +116,11 @@ function put_rows(path, header, lines; key)
     return nothing
 end
 
+# The cube-symmetric octants: we only read the runs from this name on, the ones before it have a wrong sign where two edges meet
+const OCTANT_FROM_RUN = "20270102_1030"
+const CUBE_OCTANTS = ("octant", "octantleadweighted", "octantsigmaweighted", "octantunweighted", "octantfullcorner")
+outdated(r) = r.case in CUBE_OCTANTS && r.run < OCTANT_FROM_RUN
+
 # All rows of (task, model), from results.csv and results_laptop.csv: numbers as Float64 (empty: NaN), D_CE, chi_peps, chi_env, iterations and cores as Int
 function read_results(task, model)
     num(s) = something(tryparse(Float64, s), NaN)
@@ -132,7 +137,8 @@ function read_results(task, model)
             i == 1 && error("$path has another header than RESULTS_HEADER")
             p = split(line, ','; limit = length(RESULTS_COLUMNS))
             length(p) == length(RESULTS_COLUMNS) || continue
-            push!(rows, NamedTuple{RESULTS_COLUMNS}(Tuple(c in texts ? String(s) : c in ints ? int(s) : c in bools ? bool(s) : num(s) for (c, s) in zip(RESULTS_COLUMNS, p))))
+            r = NamedTuple{RESULTS_COLUMNS}(Tuple(c in texts ? String(s) : c in ints ? int(s) : c in bools ? bool(s) : num(s) for (c, s) in zip(RESULTS_COLUMNS, p)))
+            outdated(r) || push!(rows, r)
         end
     end
     return rows

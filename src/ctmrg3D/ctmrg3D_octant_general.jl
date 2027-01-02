@@ -82,7 +82,7 @@ end
 # carry b† and b separately, and a random start can end in an unphysical solution with ⟨b⟩ ≠ ⟨b†⟩
 function CTMRG3DOctantGeneral(O::AbstractTensorMap{T,S,0,6}; Vv = oneunit(space(O)[1]), Vbp = oneunit(space(O)[1]), miniter::Int = 5, maxiter::Int = 150, tol::Float64 = 1e-8,
                               verbosity::Int = 0, env0 = nothing, init::Symbol = :bp, init_seed::Int = 1, max_seconds::Real = Inf, face_projector::Symbol = :lead_weighted,
-                              stagnation_window::Int = 0, stagnation_factor::Real = 0.5, eigensolver::Symbol = :auto, subspace_tol::Real = max(1e-12, 1e-4 * tol), kwargs...) where {T,S}
+                              stagnation_window::Int = 0, stagnation_factor::Real = 0.5, eigensolver::Symbol = :auto, subspace_tol::Real = max(1e-12, 1e-2 * tol), kwargs...) where {T,S}
     sectortype(O) == Trivial || throw(ArgumentError("CTMRG3DOctantGeneral: O must have no symmetry sectors"))
     eigensolver === :auto && (eigensolver = :block_lanczos)
     eigensolver in (:block_lanczos, :block_power, :dense_eigen) || throw(ArgumentError("eigensolver must be :auto, :block_lanczos, :block_power or :dense_eigen, got :$eigensolver"))

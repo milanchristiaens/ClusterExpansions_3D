@@ -28,7 +28,7 @@ CORES_PEPO=${CORES_PEPO:-6}                       # of the PEPO jobs; with anoth
 AFTER=${AFTER:-}                                  # job ids (separated by :) that the PEPO jobs wait for
 # ------------------------------------------
 
-# D_CE, Δβ of the other methods, Δβ of bp_beta and chienv_chipeps of a model for PART=models: the Δβ of models.jl, and the sets where the error of the vbPEPS is small
+# D_CE, Δβ of the other methods, Δβ of bp_t and bp_beta and chienv_chipeps of a model for PART=models: the Δβ of models.jl, and the sets where the error of the vbPEPS is small
 model_settings() {
     case $1 in
         tfim_g2|tfim_g3.5|tfim_g4.5) echo 3 0.005 0.0025 18_3 ;;
@@ -90,9 +90,7 @@ case $PART in
             settings=$(model_settings "$MODEL"); read -r D_CE db_other db_bp DIMS <<< "$settings"
             CORES=$(vbpeps_cores "$DIMS" "$D_CE")
             for a in $METHODS; do
-                # BP(t) is only there for the tfim models with cube symmetry
-                [[ $a == bp_t && $MODEL != tfim_g* ]] && continue
-                db=$db_other; [[ $a == bp_beta* ]] && db=$db_bp
+                db=$db_other; [[ $a == bp_t || $a == bp_beta* ]] && db=$db_bp
                 p=$(pepos "$a" "$D_CE" "$db" compare "$AFTER")
                 vbpeps "$a" "$D_CE" "$db" compare "$DIMS" "$p"
             done

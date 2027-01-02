@@ -64,6 +64,7 @@ end
 # (; label, value, second, points, error, second_error, hours, n_β): value(β) = the order parameter (nothing where we have no reference), points = the QMC points (nothing for a fit), second = [(β, second observable)],
 # hours = the core hours of the QMC (every (L, β) runs on one core) and n_β its number of β
 function model_reference(m)
+    is_triangular(m) && return triangular_reference(m)
     if m.kind === :ising && m.g == 0
         return (; label = "Talapov-Blöte", value = talapov_blote_magnetization, second = Tuple{Float64, Float64}[], points = nothing, error = β -> NaN, second_error = β -> NaN)
     end
@@ -111,6 +112,18 @@ function model_reference(m)
     at(list, β) = (i = findfirst(p -> isapprox(p[1], β; atol = 1.0e-9), list); i === nothing ? NaN : list[i][2])
     return (; label = "QMC", value, second, points, error = β -> at(errors, β), second_error = β -> at(second_errors, β), field = haskey(s, :field),
             hours = sum(r[:time_s] for r in values(qmc)) / 3600, n_β = length(unique(last.(keys(qmc)))))
+end
+
+# ising_tri: the Monte Carlo of ising_3d_mc.jl with the diagonal bond, ⟨|m|⟩ of the largest L at every β (0 below βc)
+function triangular_reference(m)
+    path = joinpath(REFERENCE_DATA_DIR, "ising3d_jd$(m.Jd)_mc.csv")
+    isfile(path) || return nothing
+    mc = read_mc_csv(path)
+    largest = [argmax(i -> (mc.L[i], i), findall(==(β), mc.beta)) for β in sort(unique(mc.beta)) if β > m.beta_c]
+    points = [(mc.beta[i], mc.abs_m[i]) for i in largest]
+    at(list, β) = (i = findfirst(j -> isapprox(mc.beta[j], β; atol = 1.0e-9), largest); i === nothing ? nothing : list[largest[i]])
+    return (; label = "Monte Carlo", value = β -> β < m.beta_c ? 0.0 : at(mc.abs_m, β), second = Tuple{Float64, Float64}[], points,
+            error = β -> something(at(mc.abs_m_err, β), NaN), second_error = β -> NaN, field = false)
 end
 
 # The line of the reference in a plot between two β: a fine grid for the fit (denser just above βc), otherwise 0 below βc (without a field) and the QMC points

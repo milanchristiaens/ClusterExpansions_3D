@@ -52,6 +52,8 @@ end
 # Start environment (Lander's tools.jl): grown from a product state by steps of the CTMRG algorithm itself (dense or block-Krylov), with the cut moved
 # to a gap of the spectrum (window: how far from χenv the cut may move). The block-Krylov projectors need such a start.
 # ----------------------------------------------------------------------------------------------------------------------
+# Without the C4v symmetry (SimultaneousCTMRG) we start from a random environment, as bpeps_initial_environment of src/bpeps.
+bpeps_initial_environment(::SimultaneousCTMRG, network, χ::Int; window::Int = 4) = CTMRGEnv(network, ComplexSpace(χ))
 function bpeps_initial_environment(alg, network, χ::Int; window::Int = 4)
     env₀, = PEPSKit.SparseProjectors.product_env(network, χ; alg, maxgrowth = 40)
     env, = PEPSKit.SparseProjectors.gap_grown_env(network, env₀, χ; alg, window)
@@ -136,7 +138,7 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------
 # bpeps_optimize / bpeps_observables: as in bpeps_main.jl, with O the 2D PEPO tensor (bpeps_pepo_tensor of ClusterExpansions) and the start state psi0 (an InfinitePEPS) given, because its power method is a function of ClusterExpansions.
-# Keywords as bpeps_optimize, and: boundary_c4v (C4vCTMRG, or SimultaneousCTMRG), symmetric (RotateReflect() or none), sparse (block-Krylov or dense decompositions),
+# Keywords as bpeps_optimize, and: boundary_c4v (C4vCTMRG, or SimultaneousCTMRG, which always has dense decompositions), symmetric (RotateReflect() or none), sparse (block-Krylov or dense decompositions),
 # truncation_window and truncation_rtol (the gap cut of truncgap), gradient_tol, gradient_maxiter and gradient_krylovdim (the GMRES solver of ImplicitGradient),
 # precondition, regularization and regularization_min (LocalPreconditioner), stall_iterations, stall_calls and stall_tol (stop when f no longer decreases; stall_tol = 0: never),
 # boundary_tol and boundary_tol_fresh (the CTMRG of the optimization, and of the guard and the result)
@@ -145,13 +147,14 @@ struct BpepsTimeLimit <: Exception end
 struct BpepsGuardStop <: Exception end
 
 # the CTMRG with the gap cut and (sparse = true) block-Krylov decompositions; with block-Krylov the last Ritz value of every sector is not trusted
-# for the cut (margin = 1)
+# for the cut (margin = 1). Without the C4v symmetry the projectors contain 1/√S of the singular values S, so there we keep the χenv largest ones above SIMULTANEOUS_RTOL times the largest
+const SIMULTANEOUS_RTOL = 1.0e-8
 function bpeps_boundary_alg(χenv::Int; boundary_c4v::Bool = true, sparse::Bool = true, truncation_window::Int = 4, truncation_rtol = 1.0e-3,
                             boundary_tol = 1.0e-8, boundary_maxiter = 400, boundary_verbosity = 0)
+    boundary_c4v || return SimultaneousCTMRG(; tol = boundary_tol, maxiter = boundary_maxiter, verbosity = boundary_verbosity, trunc = truncrank(χenv) & trunctol(; rtol = SIMULTANEOUS_RTOL))
     trunc = truncgap(χenv; window = truncation_window, margin = sparse ? 1 : 0, rtol = truncation_rtol)
     decomposition = sparse ? (; decomposition_alg = (; alg = :BlockKrylov)) : (;)
-    boundary_alg_type = boundary_c4v ? C4vCTMRG : SimultaneousCTMRG
-    return boundary_alg_type(; tol = boundary_tol, maxiter = boundary_maxiter, verbosity = boundary_verbosity, trunc, decomposition...)
+    return C4vCTMRG(; tol = boundary_tol, maxiter = boundary_maxiter, verbosity = boundary_verbosity, trunc, decomposition...)
 end
 
 function bpeps_optimize(

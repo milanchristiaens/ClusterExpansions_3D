@@ -1,6 +1,7 @@
 # ctmrg3D_octant.jl -- cube-symmetric CTMRG3D with octant projectors (CTMRG3DOctant): one step grows all six sides at once, so we store one corner c, one edge e and one face a, compressed with two projectors P_c and P_f (a step is exact without truncation).
 # Use: expectation_value(PEPO, obss, bpepsspace, envspace; ctm_alg = CTMRG3DOctant, ...); it needs an O with the cube symmetry (rot_invariance = true) and no symmetry sectors. O may be complex (see _complex_top_eigvecs).
 # Plain arrays: O[u, n, e, d, s, w], c[x, y, z] (the corner at (+,+,+), legs to -x, -y, -z), e[c-, c+, fU, fN] (the x-edge at (0,+,+)), a[o, +x, +y, -x, -y] (the up face at (0,0,+)).
+# The tensors at the other positions are the mirror images of these, not rotated copies: P_c has two face legs, and a rotation exchanges them, which gives the directions of P_c that are odd under this exchange a minus sign.
 
 using LinearAlgebra: I, Diagonal, Hermitian, Symmetric, diagm, eigen, mul!, opnorm, qr, svd, svdvals, tr
 
@@ -233,10 +234,12 @@ function _gap_cut(vals, target; window = 4, rtol = 1e-3, margin = 0)
     return cands[argmin([(abs(k - target), vals[k + 1] / vals[k]) for k in cands])]
 end
 
-# ρ_F as a dense F × F matrix: the products ρ_F·V with V the columns of the identity, `chunk` columns at a time
-function _octant_rho_dense(M, e, a, o; chunk = 128)
-    F = size(e, 1) * size(e, 3)^2 * size(o, 1)
-    T = eltype(e)
+# ρ_F as a dense F × F matrix: the products ρ_F·V with V the columns of the identity, `chunk` columns at a time: at most 128,
+# and fewer when the intermediate tensors of _octant_xfwd (χenv χpeps⁴ D³ numbers per column) would be larger than 0.25 GiB
+function _octant_rho_dense(M, e, a, o)
+    χ, p, D, T = size(e, 1), size(e, 3), size(o, 1), eltype(e)
+    F = χ * p^2 * D
+    chunk = clamp(fld(2^28, sizeof(T) * χ * p^4 * D^3), 8, 128)
     ρ = Matrix{T}(undef, F, F)
     for j0 in 1:chunk:F
         cols = j0:min(j0 + chunk - 1, F)
@@ -416,7 +419,7 @@ function _octant_edge(e, a, o, Pc)
     χn = size(Pc, 2)
     P5 = reshape(Pc, χ, p, p, D, χn)
     @tensor T1[xp, u, xm, ym, oN, Oe, Od, Ow, Os] := a[oU, xp, u, xm, ym] * o[oU, oN, Oe, Od, Os, Ow]
-    @tensor EP[op, u, n, xm2, xm, Ow, i] := e[om, op, u, n] * P5[om, xm2, xm, Ow, i]
+    @tensor EP[op, u, n, xm2, xm, Ow, i] := e[om, op, u, n] * P5[om, xm, xm2, Ow, i]
     # the edge before the second face: a·a·o would have χpeps⁸·D⁴ elements (2 GB at χpeps = D = 5)
     @tensor T2[xp, ym, Os, Oe, Od, oN, op, n, xm2, i] := T1[xp, u, xm, ym, oN, Oe, Od, Ow, Os] * EP[op, u, n, xm2, xm, Ow, i]
     @tensor T3[xp, ym, Os, Oe, xp2, zm, Od, op, i] := T2[xp, ym, Os, Oe, Od, oN, op, n, xm2, i] * a[oN, n, xp2, zm, xm2]
@@ -493,7 +496,7 @@ function _octant_renormalize(env::CTMRG3DOctant, Pc, Pf, WP)
     @tensor ANf[oN, n, xp2, xm2, Od, l] := a[oN, n, xp2, zm, xm2] * Pf3[zm, Od, l]
     @tensor T1[xp, u, xm, k, oN, Oe, Od, Ow] := AUf[oU, xp, u, xm, Os, k] * o[oU, oN, Oe, Od, Os, Ow]
     @tensor T2[xp, u, xm, k, Oe, Ow, n, xp2, xm2, l] := T1[xp, u, xm, k, oN, Oe, Od, Ow] * ANf[oN, n, xp2, xm2, Od, l]
-    @tensor EP[op, u, n, xm2, xm, Ow, i] := e[om, op, u, n] * P5[om, xm2, xm, Ow, i]
+    @tensor EP[op, u, n, xm2, xm, Ow, i] := e[om, op, u, n] * P5[om, xm, xm2, Ow, i]
     @tensor T3[xp, k, Oe, xp2, l, op, i] := T2[xp, u, xm, k, Oe, Ow, n, xp2, xm2, l] * EP[op, u, n, xm2, xm, Ow, i]
     @tensor e′[i, j, k, l] := T3[xp, k, Oe, xp2, l, op, i] * P5[op, xp, xp2, Oe, j]
     @tensor AO[p1, p2, p3, p4, n, ee, d, s, w] := a[oA, p1, p2, p3, p4] * o[oA, n, ee, d, s, w]
@@ -525,14 +528,10 @@ end
 # Observables: copy into the 27 tensors of a CTMRG3D and use its contraction
 # ---------------------------------------------------------------------------------------------
 function expand_to_ctmrg3d(env::CTMRG3DOctant)
-    χ, p = size(env.e, 1), size(env.e, 3)
-    env27 = CTMRG3D(env.O; Vv = ℂ^χ, Vbp = ℂ^p, init = :ones)
-    Ct = TensorMap(permutedims(env.c, (2, 3, 1)), space(env27.C[1]))
-    Et = TensorMap(permutedims(env.e, (1, 3, 2, 4)), space(env27.E[1]))
-    At = TensorMap(permutedims(env.a, (1, 3, 4, 5, 2)), space(env27.A[1]))
-    env27.C[:] = fill(Ct, 8)
-    env27.E[:] = fill(Et, 12)
-    env27.A[:] = fill(At, 6)
+    # the 8 corners, 12 edges and 6 faces of CTMRG3DOctantGeneral, all equal: its tensors are stored as mirror images too
+    A, E, C = ctmrg3d_tensors(env.O, fill(env.c, 2, 2, 2), fill(env.e, 3, 2, 2), fill(env.a, 3, 2))
+    env27 = CTMRG3D(env.O; Vv = ℂ^size(env.e, 1), Vbp = ℂ^size(env.e, 3), init = :ones)
+    env27.A[:], env27.E[:], env27.C[:] = A, E, C
     return env27
 end
 

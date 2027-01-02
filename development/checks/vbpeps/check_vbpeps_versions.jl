@@ -1,19 +1,23 @@
 # Variants of the vbPEPS: which of them find the right state, how much do their runs differ, and how long do they take?
 #   the versions that we used: sander, lander, lander_bp and ours
 #   ours_term: ours, with the gradient that also contains the derivative of the environments
+#   sander_term, lander_term: the same for the versions of Sander and Lander, for the model ising_tri
 #   start_*: ours, from other start states (random after 0, 1 or 20 power steps, Nishino-Okunishi, ones)
+# ising_tri has no C4v symmetry, so all its runs use the general CTMRG of the boundary. There the gradient with fixed environments is not exact at a finite χenv, so it is the model for the extra term:
+# ours and ours_term at several χenv, and the versions with the term at one χenv.
 # Every variant runs for every β and several seeds with the same time limit. It gets its own job (CE_VERSION), because sander needs the ClusterExpansions environment and the others development/fast_vbpeps.
 # CE_VERSION = starts makes the random start states, and has to run first.
 # The versions go to data/checks/vbpeps/check_vbpeps_versions/<model>/, ours_term to check_vbpeps_diff_env and the starts to check_vbpeps_starts (CE_PART = versions, term or starts):
-# results.csv (one row per run, compile_s is the time of the compilation) and results_traces.csv (f against the time).
+# results.csv (one row per run, compile_s is the time of the compilation), results_traces.csv (f against the time) and for ising_tri results_f_large.csv (f of the same state at a larger χenv).
 
 const WHICH = get(ENV, "CE_VERSION", "ours")
-const RANDOM_STARTS = Dict("sander" => 20, "lander" => 20, "start_k0" => 0, "start_k1" => 1, "start_k20" => 20)     # the power steps of their random start states
-const FAST_VERSIONS = ("lander", "lander_bp", "ours", "ours_term", "start_k0", "start_k1", "start_k20", "start_nishino", "start_ones")
-const VERSIONS = ("sander", FAST_VERSIONS...)
+const TERM = endswith(WHICH, "_term")
+const RANDOM_STARTS = Dict("sander" => 20, "lander" => 20, "sander_term" => 20, "lander_term" => 20, "start_k0" => 0, "start_k1" => 1, "start_k20" => 20)     # the power steps of their random start states
+const FAST_VERSIONS = ("lander", "lander_bp", "lander_term", "ours", "ours_term", "start_k0", "start_k1", "start_k20", "start_nishino", "start_ones")
+const VERSIONS = ("sander", "sander_term", FAST_VERSIONS...)
 WHICH in ("starts", VERSIONS...) || error("CE_VERSION = $WHICH: choose starts, $(join(VERSIONS, ", "))")
 const IN_FAST_ENV = basename(dirname(Base.active_project())) == "fast_vbpeps"
-IN_FAST_ENV == (WHICH in FAST_VERSIONS) || error("$WHICH needs the other environment: --project=. for starts and sander, --project=development/fast_vbpeps for the others")
+IN_FAST_ENV == (WHICH in FAST_VERSIONS) || error("$WHICH needs the other environment: --project=. for starts and the versions of Sander, --project=development/fast_vbpeps for the others")
 
 using TensorKit, TimerOutputs, Random, LinearAlgebra, JLD2
 if IN_FAST_ENV
@@ -39,14 +43,19 @@ const MAX_SECONDS = env_override("CE_MAX_SECONDS", s -> parse(Float64, s), 1200.
 const CORES = env_override("CE_CORES", s -> parse(Int, s), Threads.nthreads())
 const POWER_STEPS = parse.(Int, split(get(ENV, "CE_POWER_STEPS", "20"), '_'))     # the random start states that CE_VERSION = starts makes
 
-# All variants: real tensors, C4v symmetry, and (except ours_term) a gradient with fixed environments (differentiate_environment = false).
+# The layer of ising_tri has no C4v symmetry: there every variant uses SimultaneousCTMRG with dense decompositions, and ψ is not symmetrized
+const C4V = !is_triangular(M)
+const LATTICE_KWARGS = C4V ? (;) : (; boundary_c4v = false, symmetric = false, sparse = false)
+const LARGE_CHIENV = 32                     # ising_tri: f of the final state is also computed at this χenv, so that runs at different χenv can be compared
+
+# All variants: real tensors, C4v symmetry (except ising_tri), and (except those with _term) a gradient with fixed environments (differentiate_environment = false).
 # The same for the first three versions: the LBFGS stops at the gradient or the time limit
 const OLD_KWARGS = (; boundary_tol = 1.0e-8, boundary_maxiter = 400, boundary_verbosity = 0, optimizer_memory = 64, optimizer_tol = 1.0e-5, optimizer_maxiter = 1000, optimizer_verbosity = 1,
-                    differentiate_environment = false)
+                    differentiate_environment = TERM)
 # lander: block-Krylov decompositions, a cut in a gap of the spectrum, and start environments grown from a product state. No preconditioner, guard or extra stops
-const LANDER_KWARGS = (; VBPEPS_KWARGS..., OLD_KWARGS..., precondition = false, stall_tol = 0.0, jump_min = Inf, guard_every = 0)
+const LANDER_KWARGS = (; VBPEPS_KWARGS..., OLD_KWARGS..., LATTICE_KWARGS..., precondition = false, stall_tol = 0.0, jump_min = Inf, guard_every = 0)
 # ours: the settings of run_vbpeps.jl
-const OUR_KWARGS = (; VBPEPS_KWARGS..., boundary_verbosity = 0, optimizer_verbosity = 1, guard_every = GUARD_EVERY, differentiate_environment = WHICH == "ours_term")
+const OUR_KWARGS = (; VBPEPS_KWARGS..., LATTICE_KWARGS..., boundary_verbosity = 0, optimizer_verbosity = 1, guard_every = GUARD_EVERY, differentiate_environment = TERM)
 
 # ======================================================================================================================
 # The files
@@ -95,7 +104,7 @@ end
 # sander: dense decompositions and random start environments. PEPO: the 3D PEPO; m: the order parameter. Returns (; f, m, f_fresh, calls, timed_out, normgrad, history)
 function run_sander(PEPO, start, seed, max_seconds; kwargs...)
     Random.seed!(seed)
-    kw = (; boundary_alg_type = C4vCTMRG, symmetrization = RotateReflect(), OLD_KWARGS..., kwargs...)
+    kw = (; boundary_alg_type = C4V ? C4vCTMRG : SimultaneousCTMRG, symmetrization = C4V ? RotateReflect() : nothing, OLD_KWARGS..., kwargs...)
     psi = PEPSKit.peps_normalize(PEPSKit.symmetrize!(InfinitePEPS(unpack_tensor(start)), kw.symmetrization))
     T = InfinitePEPO(ClusterExpansions.bpeps_pepo_tensor(PEPO))
     alg = kw.boundary_alg_type(; tol = kw.boundary_tol, maxiter = kw.boundary_maxiter, verbosity = 0)
@@ -109,9 +118,11 @@ end
 # input: a row of load_bpeps_tensors
 function run_fast(input, start, seed, max_seconds; kwargs...)
     psi0 = start === nothing ? other_start(input, seed) : start
-    kw = (; (WHICH in ("lander", "lander_bp") ? LANDER_KWARGS : OUR_KWARGS)..., kwargs...)
+    kw = (; (startswith(WHICH, "lander") ? LANDER_KWARGS : OUR_KWARGS)..., kwargs...)
     r = FastBpeps.run_observation("versions", input.O, input.M, psi0, chipeps, chienv; warm = false, seed, fresh_check = true, max_seconds, kw...)
-    return (; f = r.cost, m = order_parameter(M, real.(r.m)...), r.f_fresh, calls = r.numfg, r.timed_out, r.normgrad, r.history)
+    # the psi of this run, with a larger boundary
+    f_large = C4V ? NaN : FastBpeps.bpeps_fresh_cost(FastBpeps.unpack_tensor(input.O), FastBpeps.STATES["versions"][1], LARGE_CHIENV; kw...)
+    return (; f = r.cost, m = order_parameter(M, real.(r.m)...), r.f_fresh, calls = r.numfg, r.timed_out, r.normgrad, r.history, f_large)
 end
 
 # ======================================================================================================================
@@ -138,11 +149,12 @@ function main()
             (; f = NaN, m = NaN, f_fresh = NaN, calls = 0, timed_out = false, normgrad = NaN, history = [], check = "ERROR: " * first(sprint(showerror, err), 120))
         end
         time_s = time() - t0
-        converged = !r.timed_out && r.normgrad <= (WHICH in ("sander", "lander", "lander_bp") ? OLD_KWARGS.optimizer_tol : STALL_GRADIENT)
+        converged = !r.timed_out && r.normgrad <= (startswith(WHICH, r"sander|lander") ? OLD_KWARGS.optimizer_tol : STALL_GRADIENT)
         println("RUN $WHICH ($chienv, $chipeps) β = $β seed $seed: m = $(r.m), f = $(r.f), fresh f = $(r.f_fresh), $(r.calls) calls, $(round(time_s; digits = 1)) s, timed out = $(r.timed_out), $(r.check)")
         store("results.csv", "run,version,chi_env,chi_peps,beta,seed,m,f,f_fresh,calls,converged,normgrad,timed_out,time_s,compile_s,cores,check",
               [(key..., β, seed, r.m, r.f, r.f_fresh, r.calls, converged, r.normgrad, r.timed_out, time_s, first_s - second_s, CORES, r.check)])
         store("results_traces.csv", "run,version,chi_env,chi_peps,beta,seed,time_s,f", [(key..., β, seed, t, f) for (t, f) in r.history])
+        haskey(r, :f_large) && isfinite(r.f_large) && store("results_f_large.csv", "run,version,chi_env,chi_peps,beta,seed,chi_env_large,f_large", [(key..., β, seed, LARGE_CHIENV, r.f_large)])
         GC.gc()
         flush(stdout)
     end

@@ -21,6 +21,11 @@ const DEFAULT_DIMS = [
     (16, 5, 3),
     (16, 6, 3),
     (18, 6, 3),
+    # Hortense: the largest sets of the comparison of the algorithms
+    (17, 5, 3),
+    (16, 4, 5),
+    (18, 6, 2),
+    (17, 5, 4),
     # D = 4: combinations that are doable
 #    (6, 4, 4),      # 0.3%
 #    (10, 5, 4),     # 18.8%
@@ -30,7 +35,8 @@ const DEFAULT_DIMS = [
 ]
 # only some of the sets: CE_ORDERS_DIMS = "10_5_3,12_4_3" (chienv_chipeps_D, comma separated); otherwise all of DEFAULT_DIMS
 const DIMS = haskey(ENV, "CE_ORDERS_DIMS") ? [Tuple(parse.(Int, split(x, "_"))) for x in split(ENV["CE_ORDERS_DIMS"], ",")] : DEFAULT_DIMS
-const RAM_GIBS  = [3, 7, 29]                    # RAM budgets in GiB for which a plan is made (3 = laptop and Hortense on 4 cores (the CTMRG3D compare); Hortense: 7 = 6 cores, 29 = 16 cores)
+# RAM budgets in GiB for which a plan is made (3 = laptop, 5 = the CTMRG3D runs on Hortense on 4 cores; Hortense: 7 = 6 cores, 29 = 16 cores); CE_ORDERS_RAM = "5" or "3,5": only these
+const RAM_GIBS  = parse.(Int, split(get(ENV, "CE_ORDERS_RAM", "3,5,7,29"), ","))
 const KMAX      = 5                             # TREE_CURRENT and OPT_TRUE: at most this many cut bonds (brute force over all cut sets, at most 5 is possible; 4 takes ~4 s per tree at 54 bonds)
 const ELTYPE    = Float64                       # element type of the tensors (Float64: 8 bytes, ComplexF64: 16 bytes); the CE Ising PEPOs are Float64
 const ALLOCATOR = :reuse                        # the allocator the memory rule is applied for (:reuse or :manual)
@@ -74,7 +80,7 @@ function main()
 
     println("\n$nplans plans found for $(length(DIMS)) combinations, $nnew of them were new and appended to $PLAN_FILE")
     println("Next: time all plans that have no time yet (the times are written back into the plan file):")
-    println("  julia +1.12 -O1 -t 8 --project=. development/contraction_plans/benchmark_contract_onesite.jl")
+    println("  julia +1.12 -t 8 --project=. development/contraction_plans/benchmark_contract_onesite.jl")
     println("  (if you changed PLAN_FILE here, change it in benchmark_contract_onesite.jl too)")
 end
 

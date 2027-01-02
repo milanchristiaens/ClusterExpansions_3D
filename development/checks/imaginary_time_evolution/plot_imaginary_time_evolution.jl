@@ -36,9 +36,9 @@ default(; markerstrokewidth = 0.5)
 # the method and the Δβ of a row, from its column pepo; local at D_evolve is the evolution without a cut
 row_method(r, m) = r.D_CE == m.D_evolve && startswith(r.pepo, "local_dbeta") ? "evolved" : String(first(split(r.pepo, "_dbeta")))
 row_dbeta(r) = parse(Float64, last(split(r.pepo, "_dbeta")))
-# the Δβ at which we compare a method: that of BP_BETA for bp_beta, that of the model for the others, or the closest one with results
+# the Δβ at which we compare a method: that of BP_BETA for bp_t and bp_beta, that of the model for the others, or the closest one with results
 function own_dbeta(m, rows, a)
-    dbeta = base_method(a) == "bp_beta" ? BP_BETA[m.name].dbeta : m.dbeta
+    dbeta = base_method(a) in ("bp_t", "bp_beta") ? BP_BETA[m.name].dbeta : m.dbeta
     return argmin(x -> abs(x - dbeta), unique(r.dbeta for r in rows if r.method == a))
 end
 own_rows(m, rows) = filter(r -> r.dbeta == own_dbeta(m, rows, r.method), rows)
@@ -65,6 +65,8 @@ end
 
 function table_rows(model, m, ref; set = PLOT_DIMS)
     rs = filter(r -> isfinite(r.obs1) && isfinite(r.obs2), read_results(CHECK, model))
+    # BP(t) only at the Δβ of BP_BETA: the rows at other Δβ are from a version without the factor of the last cut
+    filter!(r -> row_method(r, m) != "bp_t" || isapprox(row_dbeta(r), BP_BETA[m.name].dbeta), rs)
     isempty(rs) && return nothing
     dims = ["$(r.chi_env)_$(r.chi_peps)" for r in rs]
     d = isempty(set) ? argmax(d -> count(==(d), dims), unique(dims)) : set

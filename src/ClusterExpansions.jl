@@ -107,7 +107,7 @@ export CTMRG3D, CTMRG3DOctant, CTMRG3DOctantGeneral
 export bp_fixed_point, bp_expectation_value, bethe_ising_magnetization
 export BPEnvTruncation, truncate_bp
 export OctantEnvTruncation, truncate_octant
-export FinalEnvTruncation, evolve_final
+export FinalEnvTruncation, evolve_final, evolve_first
 export truncate_boundary, boundary_density_matrix
 
 export SUWeight3D, InfiniteWeightPEPS3D, InfinitePEPS3D, product_peps3D

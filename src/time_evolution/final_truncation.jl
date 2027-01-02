@@ -578,26 +578,31 @@ _field(ops, c) = length(ops) > 1 ? c[2] * ops[2] : zero(ops[1])
 # ----------------------------------------------------------------------------------------------------------------------
 _identity_pepo(d, L::RealPEPO) = RealPEPO(reshape(Matrix(1.0I, d, d), d, d, 1, 1, 1, 1, 1, 1), [_no_symmetry() for _ in L.legs], L.classes)
 
-# The first evolution: ρ(k·Δβ) and the projectors of step k for k = 1, …, n, from the PEPO L of one time step
-function _first_evolution(L::RealPEPO, n, alg)
-    A, v = L, nothing
-    As, Ps, seconds, t0 = RealPEPO[], Vector{Matrix{Float64}}[], Float64[], time()
-    for k in 1:n
-        X = k == 1 ? L : _layer_product(A, L)
-        if all(length.(X.legs) .<= alg.D_first)
-            A, _ = _normalized(k == 1 ? L : _stack(A, L))
-            v = nothing
-            P = [Matrix(1.0I, length(s), length(s)) for s in X.legs]
-        else
-            start = v === nothing ? nothing : [normalize(kron(v[c], [1.0; fill(1.0e-3, length(L.legs[c]) - 1)]) .+ 1.0e-6) for c in eachindex(v)]
-            Gs, u = _uniform_grams(X, alg.weight; start)
-            P = [_final_projector(Gs[c], alg.D_first, X.legs[c]; response = true) for c in eachindex(Gs)]
-            A, _ = _normalized(_cut(X, P))
-            v = [normalize(P[c]' * (X.legs[c].metric .* u[c]) .* A.legs[c].metric) for c in eachindex(P)]
-        end
-        push!(As, A), push!(Ps, P), push!(seconds, time() - t0)
+# One time step of the first evolution: A (nothing: the identity) times the layer L, cut to D_first with BP of the trace of this product. v: the messages of the previous step (nothing: a new start).
+# Returns the new PEPO of norm 1, the logarithm of the norm, the projectors and the messages
+function _first_step(A, L::RealPEPO, v, alg)
+    X = A === nothing ? L : _layer_product(A, L)
+    if all(length.(X.legs) .<= alg.D_first)
+        B, scale = _normalized(A === nothing ? L : _stack(A, L))
+        return B, scale, [Matrix(1.0I, length(s), length(s)) for s in X.legs], nothing
     end
-    return (; As, Ps, seconds)
+    start = v === nothing ? nothing : [normalize(kron(v[c], [1.0; fill(1.0e-3, length(L.legs[c]) - 1)]) .+ 1.0e-6) for c in eachindex(v)]
+    Gs, u = _uniform_grams(X, alg.weight; start)
+    P = [_final_projector(Gs[c], alg.D_first, X.legs[c]; response = true) for c in eachindex(Gs)]
+    B, scale = _normalized(_cut(X, P))
+    return B, scale, P, [normalize(P[c]' * (X.legs[c].metric .* u[c]) .* B.legs[c].metric) for c in eachindex(P)]
+end
+
+# The first evolution: ρ(k·Δβ), the logarithm of its norm and the projectors of step k for k = 1, …, n, from the PEPO L of one time step
+function _first_evolution(L::RealPEPO, n, alg)
+    A, v, log_scale = nothing, nothing, 0.0
+    As, Ps, log_scales, messages, seconds, t0 = RealPEPO[], Vector{Matrix{Float64}}[], Float64[], Any[], Float64[], time()
+    for _ in 1:n
+        A, scale, P, v = _first_step(A, L, v, alg)
+        log_scale += scale
+        push!(As, A), push!(Ps, P), push!(log_scales, log_scale), push!(messages, v), push!(seconds, time() - t0)
+    end
+    return (; As, Ps, log_scales, messages, seconds)
 end
 
 # The second evolution to one β = (rest) + n·Δβ: A0 is the PEPO of the rest (nothing: β is a multiple of Δβ). After every cut a factor (and a field) keeps the observables ops of BP.
@@ -674,6 +679,34 @@ function evolve_final(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = 
     append!(first_seconds, shared)
     append!(seconds, times .+ shared)
     pepos = map(evolved) do (A, log_scale)
+        t0 = time()
+        B, scale = _last_cut(A, D_CE, ops, shapes, octant ? _octant_bond_matrices(_to_tensormap(A, O), A, D_CE, alg) : _trace_bond_matrices(A, alg), alg)
+        push!(cut_seconds, time() - t0)
+        exp(log_scale + scale) * _to_tensormap(B, O)
+    end
+    BLAS.set_num_threads(blas_threads)
+    return pepos
+end
+
+# BP(t), the PEPOs at all betas from the first evolution alone: every cut of ρ(t) uses BP of Tr(ρ(t)) and not of the final β, so one evolution gives all β. D_first of alg is its bond dimension.
+# The last cut to D_CE, with its factor, is the one of evolve_final. A β that is not a multiple of dbeta ends with the smaller step. The other arguments are as in evolve_final.
+function evolve_first(layer, betas, dbeta, D_CE, alg::FinalEnvTruncation; rot = true, ops, octant = false, seconds = Float64[], cut_seconds = Float64[])
+    steps = [(n = floor(Int, β / dbeta + 1.0e-6); (n, β - n * dbeta)) for β in betas]
+    # one BLAS thread, as in evolve_final
+    blas_threads = BLAS.get_num_threads()
+    BLAS.set_num_threads(1)
+    O = layer(dbeta)
+    L = _real_pepo(O, alg, rot)
+    shapes = _loop_shapes(alg.last_loops, L.classes)
+    run = _first_evolution(L, maximum(first, steps), alg)
+    pepos = map(steps) do (n, rest)
+        t0 = time()
+        A, log_scale = n == 0 ? (nothing, 0.0) : (run.As[n], run.log_scales[n])
+        if rest > 1.0e-9
+            A, scale, _, _ = _first_step(A, _real_pepo(layer(rest), alg, rot), n == 0 ? nothing : run.messages[n], alg)
+            log_scale += scale
+        end
+        push!(seconds, (n == 0 ? 0.0 : run.seconds[n]) + time() - t0)
         t0 = time()
         B, scale = _last_cut(A, D_CE, ops, shapes, octant ? _octant_bond_matrices(_to_tensormap(A, O), A, D_CE, alg) : _trace_bond_matrices(A, alg), alg)
         push!(cut_seconds, time() - t0)

@@ -5,6 +5,8 @@
 # kind :ising: H = -J Σ σᶻσᶻ - g J Σ σˣ (ising_operators); observables σᶻ and σˣ.
 # With Jz the bonds along z have the coupling Jz instead of J (layers coupled along z): no cube symmetry, so every plane has its own 2D cluster expansion and the PEPO keeps the symmetry of a
 # square layer (rot_invariance = :layer). CTMRG3D, CTMRG3DOctantGeneral, BP and vbPEPS (layer by layer along z) can use it, CTMRG3DOctant cannot.
+# With Jd there is an extra bond with this coupling along one diagonal of every layer: for Jd = J stacked triangular planes. Only UP <-> DOWN is then still a symmetry of O, so of our methods we only use the
+# vbPEPS, with a boundary CTMRG without symmetry (ising_tri, the model of the check of the extra term of the gradient).
 # kind :bose_hubbard: H = -t Σ (b†b + h.c.) + U/2 Σ n(n-1) - μ Σ n + δ Σ (b† + b) with at most `cutoff` bosons per site (bose_hubbard_operators); observables n and
 # (b + b†)/2 (ρ = ⟨n⟩, ρs = ⟨(b + b†)/2⟩², the field δ makes ⟨b⟩ real). The hopping b†b + bb† = (xx + pp)/2 with x = b + b† and p = i(b - b†), so in a cube-symmetric PEPO the x legs are real and
 # the p legs imaginary (symmetry "Oh" with complex numbers). After the trace over the physical legs O is real again (terms with an odd number of p legs cancel), so at D_CE = 3 the
@@ -43,6 +45,9 @@ const MODELS = Dict(
                     betas = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45], betas_high = [0.55, 0.75],
                     betas_spread = [0.30, 0.31, 0.32, 0.34, 0.36, 0.37, 0.38, 0.39, 0.41, 0.45, 0.55, 0.75],
                     betas_near = [0.3807, 0.3822, 0.383, 0.3837, 0.3841, 0.3845, 0.3849, 0.3853, 0.386, 0.3868, 0.3883, 0.3907, 0.3945, 0.3999]),
+    # beta_c: a first estimate from a short Monte Carlo; the reference is ising_3d_mc.jl with MC_JD = 1
+    "ising_tri" => (; kind = :ising, class = :ising, exact = true, J = 1.0, Jd = 1.0, g = 0.0, D_CE = 2, D_evolve = 2, method = "local", dbeta = 0.0025, beta_c = 0.1615,
+                    betas = [0.158, 0.163, 0.165, 0.175], betas_high = Float64[], betas_near = Float64[]),
     "tfim_layer" => (; kind = :ising, class = :ising, J = 1.0, Jz = 0.5, g = 3.5, D_CE = 3, D_evolve = 6, dbeta = 0.005, beta_c = 0.421,
                     betas = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41, 0.42, 0.43, 0.45], betas_high = [0.60, 0.80]),
     "bh_a"      => (; kind = :bose_hubbard, class = :xy, t = 1.0, U = 40.0, V = 0.0, μ = 40.0, δ = 0.002, cutoff = 2, D_CE = 3, D_evolve = 5, dbeta = 0.005, beta_c = 0.248,
@@ -65,6 +70,7 @@ const MODELS = Dict(
 #   octant:  the last cut takes its directions from the octant instead of BP (only for a real PEPO with cube symmetry)
 const BP_BETA = Dict(
     "tfim_g0"    => (; D_beta = 4, D_layer = 2, dbeta = 0.0025, octant = false),
+    "ising_tri"  => (; D_beta = 2, D_layer = 2, dbeta = 0.0025, octant = false),
     "tfim_g2"    => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
     "tfim_g3.5"  => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
     "tfim_g4.5"  => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
@@ -124,7 +130,7 @@ end
 #   trace:      as once, but the cut uses the BP environment of Tr(O) (truncate_bp), the network of the observables
 #   local_bp:   as trace, but with the response to the same operator on all sites and both signs of the order parameter: also for the complex PEPOs of bh_a and xy_h1.5
 #   octant:     as local_bp, but the cut uses the environment of a small octant CTMRG instead of BP (truncate_octant); only for the real cube-symmetric PEPOs, so not for tfim_layer, bh_a and xy_h1.5
-#   bp_t:       the BP cut of local_bp at every time step (to D_evolve), so with the environment at the current temperature t, and one octant cut to D_CE at the end; only for the tfim models with cube symmetry
+#   bp_t:       a BP cut at every time step (to D_beta), with the environment at the current temperature t, so one evolution gives all β (evolve_first); the last cut to D_CE is that of bp_beta; for all models
 #   bp_beta:    as bp_t, but every cut uses the environment at the final β (evolve_final), so there is one evolution per β, and after every cut a factor keeps the observables; for all models
 #   vbpeps:     as octant, but the cut uses the boundary PEPS of a vbPEPS run on the PEPO evolved at D_evolve (truncate_boundary); only for submit_check_imaginary_time_evolution.sh
 #   steptrace:  the cut of trace at every time step (local truncation to D_evolve first)
@@ -152,9 +158,10 @@ pepo_file(name) = (m = model_settings(name); joinpath(PEPO_DIR, m.name, "D$(m.D_
 # The Hamiltonian and the observables
 # ----------------------------------------------------------------------------------------------------------------------
 is_layered(m) = m.kind === :ising && haskey(m, :Jz)
-is_tfim_cube(m) = m.kind === :ising && !is_layered(m)
+is_triangular(m) = haskey(m, :Jd)
+is_tfim_cube(m) = m.kind === :ising && !is_layered(m) && !is_triangular(m)
 model_rot_invariance(m) = is_layered(m) ? :layer : true
-model_has_octant(m) = !is_layered(m) && !(m.kind in (:bose_hubbard, :xy_field))
+model_has_octant(m) = !is_layered(m) && !is_triangular(m) && !(m.kind in (:bose_hubbard, :xy_field))
 # every cube-symmetric model uses the symmetry "Oh" in the cluster expansion (all six legs equal); a layered model has one expansion per plane, without it
 
 function model_ce(m)

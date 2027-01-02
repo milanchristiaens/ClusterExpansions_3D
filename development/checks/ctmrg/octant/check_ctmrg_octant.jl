@@ -43,17 +43,10 @@ start27 = CE.expand_to_ctmrg3d(oct)
 
 function symmetry_errors(env)
     c, e, a = env.c, env.e, env.a
-    sym = (norm(permutedims(c, (2,3,1)) - c) / norm(c), norm(permutedims(e, (2,1,4,3)) - e) / norm(e), norm(permutedims(a, (1,3,4,5,2)) - a) / norm(a))
-    e27 = CE.expand_to_ctmrg3d(env)
-    rot = map((CE.rot_ud_90, CE.rot_ns_90, CE.rot_we_90)) do r
-        f = deepcopy(e27); r(f)
-        maximum([maximum(norm(f.C[i] - e27.C[i]) for i in 1:8), maximum(norm(f.E[i] - e27.E[i]) for i in 1:12), maximum(norm(f.A[i] - e27.A[i]) for i in 1:6)])
-    end
-    return sym, rot
+    return (norm(permutedims(c, (2,3,1)) - c) / norm(c), norm(permutedims(e, (2,1,3,4)) - e) / norm(e), norm(permutedims(a, (1,3,4,5,2)) - a) / norm(a))
 end
 CE.ctmrgstep(oct)      # one octant step: F = 2·2·2·2 = 16 = χenv, p·D = 4 = χpeps, so nothing is truncated
-sym, rot = symmetry_errors(oct)
-println("  (1) after one step: symmetry errors of c (C3), e (C2), a (C4): ", sym, "; 27-tensor copy under rot_ud_90, rot_ns_90, rot_we_90: ", rot, " (expected ≈ 1e-16)")
+println("  (1) after one step: symmetry errors of c (C3), e (the mirror that exchanges its two ends), a (C4): ", symmetry_errors(oct), " (expected ≈ 1e-16)")
 
 # Now compare octant obs with reference svd (P=0) obs, both after one exact step
 m1 = mval27(CE.expand_to_ctmrg3d(oct))

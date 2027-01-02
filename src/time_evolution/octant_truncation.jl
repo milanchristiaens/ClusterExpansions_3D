@@ -11,11 +11,12 @@ struct OctantEnvTruncation <: EnvTruncation
 end
 OctantEnvTruncation(D::Int; χenv::Int = 6, χpeps::Int = 3, tol = 1.0e-9, maxiter::Int = 600, flip = nothing) = OctantEnvTruncation(D, χenv, χpeps, tol, maxiter, flip)
 
-# The half-network on one side of a bond: the 3x3 layer above the site, with its legs down: 4 corners (NE, NW, SW, SE), 4 edges (n, w, s, e) and the face d
+# The half-network on one side of a bond: the 3x3 layer above the site, with its legs down: 4 corners (NE, NW, SW, SE), 4 edges (n, w, s, e) and the face d.
+# The face legs of an edge e[-, +, 1, 2] are U, N (S) for an edge along x, E (W), U for an edge along y and N (S), E (W) for an edge along z (mirror images, see ctmrg3D_octant.jl)
 function _octant_layer(env)
     c, e, a = env.c, env.e, env.a
     @tensor h[y, z, p, q, Y, Z] := c[x, y, z] * e[w, x, p, q] * c[w, Y, Z]
-    @tensor h2[z, p, q, Z, s, f, g, S, F, G] := (h[y, z, p, q, Y, Z] * e[s, y, f, g]) * e[S, Y, F, G]
+    @tensor h2[z, p, q, Z, s, f, g, S, F, G] := (h[y, z, p, q, Y, Z] * e[s, y, g, f]) * e[S, Y, G, F]
     @tensor h3[z, q, Z, s, g, S, G, d, r] := h2[z, p, q, Z, s, f, g, S, F, G] * a[d, f, p, F, r]
     @tensor L[NE, NW, SW, SE, n, w, s, e_, d] := h3[NE, n, NW, s1, e_, s2, w, d, r] * h[s1, SE, r, s, s2, SW]
     return L / norm(L)
@@ -26,7 +27,7 @@ function _octant_through_site(L, eG, eH, e, a, o)
     @tensor T[B, C, D, w, s, e_, u, G, y, N, m, z] := L[A, B, C, D, n, w, s, e_, u] * eG[G, A, x, y] * a[N, n, x, m, z]
     @tensor T2[C, D, s, e_, u, G, H, y, N, m, W, l, q] := (T[B, C, D, w, s, e_, u, G, y, N, m, z] * eH[H, B, z, Y]) * a[W, w, Y, l, q]
     @tensor T3[C, D, s, e_, G, H, y, m, l, q, E, d, S] := T2[C, D, s, e_, u, G, H, y, N, m, W, l, q] * o[u, N, E, d, S, W]
-    @tensor T4[D, e_, G, H, I, y, m, l, k, t, E, d] := (T3[C, D, s, e_, G, H, y, m, l, q, E, d, S] * e[I, C, q, r]) * a[S, s, r, k, t]
+    @tensor T4[D, e_, G, H, I, y, m, l, k, t, E, d] := (T3[C, D, s, e_, G, H, y, m, l, q, E, d, S] * e[I, C, r, q]) * a[S, s, r, k, t]
     @tensor K[G, H, I, J, m, l, k, h, d] := (T4[D, e_, G, H, I, y, m, l, k, t, E, d] * e[J, D, t, v]) * a[E, e_, v, h, y]
     return K
 end

@@ -5,51 +5,49 @@ using Printf, LinearAlgebra
 using TensorKit
 using ClusterExpansions         # Import this full package we are working on
 const CE = ClusterExpansions
+include(joinpath(@__DIR__, "tools", "bench_results.jl"))
 
 # ======================================================================================================================
 # SETTINGS:
 # ======================================================================================================================
 # PROFILE: :laptop (default), :hpc or :validate (the Hortense job scripts set CE_BENCH_PROFILE)
 #   :laptop    the (11, 5, 3) plans for RAM budgets up to 3 GiB, both allocators (machine "laptop")
-#   :hpc       Hortense (4 cores), the 3 GiB plans of the candidates of the CTMRG3D dimension pilot, reuse allocator (the default of contract_onesite_auto)
-#   :hpc29     the same sets on a quarter node (16 cores), the 29 GiB plans
-#   :validate  Hortense (4 cores), three sets (low, medium, high), only the current tree and the ome-sc tree, both allocators; run once with the mock and once with the real environment (CE_BENCH_ENV=real)
-#   sources: the tree kinds that are timed ("current", "opt-true", "ome-flops", "ome-sc"); nothing = all
+#   :hpc       Hortense (4 cores and 5 GiB, as the CTMRG3D runs), all trees, both allocators; every job is one repeat (CE_BENCH_REPEAT) with its own environment
+#   :validate  Hortense, three of these sets with the real environment (CE_BENCH_ENV=real), only the current tree and the ome-sc trees
+#   :cores     Hortense, the current tree of two sets; the job runs it with different numbers of threads
+#   sources: the tree kinds that are timed ("current", "opt-true", "ome-flops", "ome-sc", ...); nothing = all; reps: the repetitions in one child process
 # The time of a row goes into the plan file together with the machine (column machine), so the times of the two machines do not overwrite each other
 const PROFILE = Symbol(get(ENV, "CE_BENCH_PROFILE", "laptop"))
 const PROFILES = Dict(
     :laptop   => (; machine = "laptop",   ram_min = 0, ram_max = 3, dims = [(11, 5, 3)],                         allocators = ["reuse", "manual"], max_hours = 10,
-                  sources = nothing),
-    :hpc      => (; machine = "hortense", ram_min = 3, ram_max = 3, dims = [(8, 4, 3), (10, 5, 3), (12, 4, 3), (12, 5, 3), (16, 4, 3), (16, 5, 3), (16, 6, 3), (18, 6, 3)],
-                  allocators = ["reuse"], max_hours = 16,
-                  sources = nothing),
-    :hpc29    => (; machine = "hortense", ram_min = 29, ram_max = 29, dims = [(8, 4, 3), (10, 5, 3), (12, 4, 3), (12, 5, 3), (16, 4, 3), (16, 5, 3), (16, 6, 3), (18, 6, 3)],
-                  allocators = ["reuse"], max_hours = 16,
-                  sources = nothing),
-    :validate => (; machine = "hortense", ram_min = 3, ram_max = 3, dims = [(8, 4, 3), (11, 5, 3), (18, 6, 3)],  allocators = ["reuse", "manual"], max_hours = 13,
-                  sources = ["current", "ome-sc"]),
+                  sources = nothing, reps = 2),
+    :hpc      => (; machine = "hortense", ram_min = 5, ram_max = 5, dims = [(8, 4, 3), (10, 5, 3), (12, 5, 3), (16, 5, 3), (17, 5, 3), (16, 4, 5), (18, 6, 2), (17, 5, 4)],
+                  allocators = ["reuse", "manual"], max_hours = 30, sources = nothing, reps = 1),
+    :validate => (; machine = "hortense", ram_min = 5, ram_max = 5, dims = [(8, 4, 3), (12, 5, 3), (16, 5, 3)], allocators = ["reuse"], max_hours = 30,
+                  sources = ["current", "ome-sc", "ome-sc-mincuts"], reps = 1),
+    :cores    => (; machine = "hortense", ram_min = 5, ram_max = 5, dims = [(12, 5, 3), (16, 5, 3)], allocators = ["reuse"], max_hours = 30,
+                  sources = ["current"], reps = 2),
 )
-haskey(PROFILES, PROFILE) || error("unknown profile :$PROFILE (CE_BENCH_PROFILE): use laptop, hpc, hpc29 or validate")
+haskey(PROFILES, PROFILE) || error("unknown profile :$PROFILE (CE_BENCH_PROFILE): use laptop, hpc, validate or cores")
 const P = PROFILES[PROFILE]
 const MACHINE    = P.machine                  # written into the column machine of every row that gets a time
 const PLAN_FILE  = CE.ONESITE_PLAN_FILE   # plan file that is read and updated (the same constant is in find_orders_ome.jl)
 # nothing = mock environment (time_s); env_loader_pepo.jl in development/contraction_plans/tools = real environment (time_real_s)
 const ENV_LOADER = get(ENV, "CE_BENCH_ENV", "mock") == "real" ? "development/contraction_plans/tools/env_loader_pepo.jl" : nothing
-const MOCK_SEED  = 1                      # seed of the random mock environment: the same seed gives the same environment for all plans of the same dimensions
+const REPEAT     = parse(Int, get(ENV, "CE_BENCH_REPEAT", "1"))   # the number of this repeat of the benchmark, one job each
+const MOCK_SEED  = PROFILE === :cores ? CORES_SEED : REPEAT       # seed of the random mock environment: the same seed gives the same environment for all plans of the same dimensions
 const T_MOCK     = Float64                # element type of the mock environment (the CE Ising PEPOs are Float64); only the plans made for it (column eltype) are timed
-const REPS       = 2                      # timed repetitions of the contraction after the warm-up (the fastest is used; all are in the results file)
+const REPS       = P.reps                 # timed repetitions of the contraction after the warm-up (the fastest is used; all are in the results file)
 const ALLOCATORS = P.allocators           # the allocators whose rows are timed (missing rows are added first, see above): ["reuse"], ["manual"] or both
 const FORCE      = true                   # true = run also if the estimated memory exceeds 85 % of the free memory
 const RAM_MIN_GIB = P.ram_min             # only plans made for a RAM budget (column ram_gib of the plan file) of at least RAM_MIN_GIB ...
-const RAM_BUDGET_GIB = P.ram_max          # ... and at most RAM_BUDGET_GIB are timed (laptop 0-3, Hortense 3)
+const RAM_BUDGET_GIB = P.ram_max          # ... and at most RAM_BUDGET_GIB are timed (laptop 0-3, Hortense 5)
 const DIMS = P.dims                       # nothing = all dimensions of the plan file; or a list such as [(8, 4, 3), (12, 4, 3)] for (chi_env, chi_peps, D)
 const SOURCES = P.sources                 # nothing = all tree kinds; or a list such as ["current", "ome-sc"] (tree_kind of tools/bench_results.jl)
 const MAX_FLOPS  = 1.0e15                 # plans whose model flops (all slices together) exceed this are not timed (Inf = no limit)
 const MAX_SLICES = 20_000                 # plans with more slices than this are not timed (Inf = no limit)
 const MAX_HOURS  = P.max_hours            # no new group of dimensions is started if it is predicted not to finish within this many hours after the start (see above)
 # ======================================================================================================================
-
-include(joinpath(@__DIR__, "tools", "bench_results.jl"))
 
 # WHAT IS MEASURED (the plan file gets: time, machine, rss_gib, pool_gib, sys_s, minflt, check, note; the results file has all repetitions and more)
 #   time: wall time of the whole sliced contraction (fastest of REPS, GC.gc() before each), without compilation
@@ -233,9 +231,13 @@ function run_child(o)
         # Collect garbage first
         GC.gc()
         # Time the full sliced contraction, z keeps the contraction value (for correctness check)
+        c0 = procstat()
         push!(ts, @elapsed z = CE.contract_onesite_sliced(env, M, cutp; kernel = kern, allocator = ta))
         # Print some info
-        println(stderr, "[$name / $akind] rep $r: $(round(ts[end], digits = 2)) s"); flush(stderr)
+        # cores busy = CPU time / wall time (Linux only), it should be close to the number of threads
+        c1 = procstat()
+        busy = c0 === nothing ? "" : ", $(round((c1.user + c1.sys - c0.user - c0.sys) / ts[end], digits = 1)) cores busy"
+        println(stderr, "[$name / $akind] rep $r: $(round(ts[end], digits = 2)) s$busy"); flush(stderr)
     end
 
     # Take a snapshot after the loop and the peak RSS after it
@@ -340,7 +342,7 @@ function write_settings()
         println(io, "memory GiB: total ", round(GiB(Sys.total_memory()), digits = 1), ", free at start ", round(GiB(Sys.free_memory()), digits = 1))
         println(io, "PLAN_FILE = ", PLAN_PATH)
         println(io, "ENV_LOADER = ", ENV_LOADER, ", MOCK_SEED = ", MOCK_SEED, ", T_MOCK = ", T_MOCK, ", REPS = ", REPS, ", ALLOCATORS = ", ALLOCATORS, ", FORCE = ", FORCE)
-        println(io, "PROFILE = ", PROFILE, ", MACHINE = ", MACHINE, ", host = ", gethostname())
+        println(io, "PROFILE = ", PROFILE, ", REPEAT = ", REPEAT, ", MACHINE = ", MACHINE, ", host = ", gethostname())
         println(io, "RAM_MIN_GIB = ", RAM_MIN_GIB, ", RAM_BUDGET_GIB = ", RAM_BUDGET_GIB, ", DIMS = ", DIMS, ", MAX_HOURS = ", MAX_HOURS)
         println(io)
     end
@@ -362,7 +364,7 @@ function main()
     
     # Every plan gets a row for every allocator of ALLOCATORS (same tree and cuts, no time yet), see onesite_add_allocator_copies()
     for a in ALLOCATORS
-        n = CE.onesite_add_allocator_copies(PLAN_PATH, Symbol(a))
+        n = with_file_lock(() -> CE.onesite_add_allocator_copies(PLAN_PATH, Symbol(a)), PLAN_PATH)
         n > 0 && println("added $n rows with allocator $a to the plan file (copies of the plans that had none)")
     end
     plans = CE.onesite_read_plans(PLAN_PATH)
@@ -382,7 +384,7 @@ function main()
         d_env = CE.onesite_dims(env, M)
     end
     # The environment as written into the results file; only the rows with this environment count as done
-    envtag = ENV_LOADER === nothing ? "mock seed $MOCK_SEED $T" : "real $T"
+    envtag = ENV_LOADER === nothing ? "mock seed $MOCK_SEED $T" : REPEAT == 1 ? "real $T" : "real $T repeat $REPEAT"
 
     # The groups of dimensions that are timed: all of them for the mock environment (or those of DIMS); for the real environment only the one with its dimensions
     groups = unique((r.chi_env, r.chi_peps, r.D) for r in plans if r.eltype == string(T))
@@ -407,7 +409,9 @@ function main()
 
     # The results file of this machine, and the rows that are already in it
     resultspath = bench_path("benchmark_contract_onesite", "results_$MACHINE.csv")
-    isfile(resultspath) || open(io -> println(io, BENCH_HEADER), resultspath, "w")
+    with_file_lock(resultspath) do
+        isfile(resultspath) || open(io -> println(io, BENCH_HEADER), resultspath, "w")
+    end
     write_settings()
     rows = read_bench_results(resultspath)
     nold = length(rows)
@@ -546,7 +550,7 @@ function main()
             # Write the measurements back into THE row of the plan file (time = fastest repetition, rss_gib, pool_gib, sys_s, minflt, check, note)
             planfile_update(key, (time_s = rnd(minimum(res.times)), rss_gib = rnd(res.rss), pool_gib = rnd(res.pool),
                                   sys_s = rnd(res.sys), minflt = rnd(res.minflt), check = rnd(c), note = note), envkind)
-            println(stderr, "    ", timecol, " = ", rnd(minimum(res.times)), " (reps ", join(round.(res.times; digits = 2), ", "), "), written into the plan file and the results file")
+            println(stderr, "    ", timecol, " = ", rnd(minimum(res.times)), " (reps ", join(round.(res.times; digits = 2), ", "), "), written into the results file")
         end
     end
 
@@ -564,9 +568,11 @@ function main()
 end
 
 # Write into the plan file; if that fails (on Windows, a file in a OneDrive folder can be locked for a moment) the run goes on: the results file has the data anyway
+# Only the first repeat writes its times into the plan file.
 function planfile_update(key, vals, envkind)
+    (PROFILE === :cores || REPEAT > 1) && return nothing
     try
-        CE.onesite_update_plans(PLAN_PATH, [merge(key, vals, (; machine = MACHINE))]; env = envkind)
+        with_file_lock(() -> CE.onesite_update_plans(PLAN_PATH, [merge(key, vals, (; machine = MACHINE))]; env = envkind), PLAN_PATH)
     catch e
         @warn "could not update the plan file (the result is in the results file)" exception = e
     end

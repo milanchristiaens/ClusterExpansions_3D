@@ -70,12 +70,8 @@ step_alg(m, method, D) = method == "local" ? NoEnvTruncation(truncrank(D)) :
 function step_env_pepos(m, method, betas, layer; evolve_s, cut_s, first_s = Float64[])
     small, rot, D = Dict{Float64, Any}(), model_rot_invariance(m), evolution_D(m, method)
     small_layer(dβ) = get!(() -> first(approximate_state((layer(dβ), layer(0.0)), NoEnvTruncation(truncrank(m.D_layer)); rot_invariance = rot)), small, dβ)
-    if method == "bp_t"
-        is_tfim_cube(m) || error("the method bp_t is only for the tfim models with cube symmetry, not $(m.name)")
-        Os = evolve_pepos(m, betas, dβ -> dβ == 0 ? layer(dβ) : small_layer(dβ), BPEnvTruncation(D; Dmid = 0, weight = UNIFORM_WEIGHT, flip = flip_operator(m)); seconds = evolve_s)
-        return map(O -> (t0 = time(); Ocut = cut_pepo(m, O, "octant", m.D_CE, nothing); push!(cut_s, time() - t0); Ocut), Os)
-    end
     alg = FinalEnvTruncation(D; D_first = min(D, max(m.D_beta, m.D_CE)), flip = flip_operator(m), order_symmetries(m)..., weight = UNIFORM_WEIGHT)
+    method == "bp_t" && return evolve_first(small_layer, betas, m.dbeta, m.D_CE, alg; rot, ops = kept_operators(m), m.octant, seconds = evolve_s, cut_seconds = cut_s)
     return evolve_final(small_layer, betas, m.dbeta, m.D_CE, alg; rot, ops = kept_operators(m), octant = m.octant && !startswith(method, "bp_beta_bpcut"), seconds = evolve_s, cut_seconds = cut_s, first_seconds = first_s)
 end
 # the operators that the cuts of bp_beta keep: that of the order parameter and the second observable of the figures, if it is not the order parameter in another direction
@@ -129,7 +125,7 @@ end
 # first_s: the part of evolve_s in the first evolution of bp_beta, which is the same for all β
 function build_pepos(m; truncation = "local", betas = pepo_betas(m), layer = time_layers(m), evolve_s = Float64[], cut_s = Float64[], first_s = Float64[])
     timed(f, seconds) = (t0 = time(); O = f(); push!(seconds, time() - t0); O)
-    truncation == "exact" && return Any[exact_ising_pepo(β; J = m.J) for β in betas]
+    truncation == "exact" && return Any[exact_pepo(m, β) for β in betas]
     truncation == "vbpeps" && return Any[cut_vbpeps(m, β; evolve_s, cut_s) for β in betas]
     layer(m.dbeta)
     truncation == "double" && return Any[timed(() -> double_pepo(m, β, layer, m.D_CE), evolve_s) for β in betas]
@@ -154,6 +150,23 @@ function exact_ising_pepo(β; J = 1.0)
     V = ComplexSpace(2)
     return TensorMap(a, (V ⊗ V') ← (V ⊗ V ⊗ V ⊗ V' ⊗ V' ⊗ V'))
 end
+
+# The exact PEPO of the classical Ising model on stacked triangular planes (bond dimension 2): a square lattice with an extra bond Jd between (x, y) and (x + 1, y + 1) in every plane.
+# The legs E and S carry the spin p of the site itself, so W gives the spin a of the west neighbour and N the spin n of the north one. The bonds p-a, p-n and a-n then belong to this site:
+#     O[p, p'; U, N, E, D, S, W] = δ_{p p'} Q[p, U] Q[p, D] δ_{E p} δ_{S p} e^{β(J p a + J p n + Jd a n)}   with n = N and a = W, and Q as in exact_ising_pepo.
+# O is symmetric under UP <-> DOWN, but not under the reflections and the rotation of the square layer.
+function exact_triangular_pepo(β; J = 1.0, Jd = 1.0)
+    β * J >= 0 || error("exact_triangular_pepo: only βJ ≥ 0")
+    c, s = sqrt(cosh(β * J)), sqrt(sinh(β * J))
+    Q, spin = [c s; c -s], (1, -1)
+    o = zeros(Float64, 2, 2, 2, 2, 2, 2, 2, 2)
+    for p in 1:2, u in 1:2, d in 1:2, n in 1:2, a in 1:2
+        o[p, p, u, n, p, d, p, a] = Q[p, u] * Q[p, d] * exp(β * (J * spin[p] * spin[a] + J * spin[p] * spin[n] + Jd * spin[a] * spin[n]))
+    end
+    V = ComplexSpace(2)
+    return TensorMap(o, (V ⊗ V') ← (V ⊗ V ⊗ V ⊗ V' ⊗ V' ⊗ V'))
+end
+exact_pepo(m, β) = is_triangular(m) ? exact_triangular_pepo(β; m.J, m.Jd) : exact_ising_pepo(β; m.J)
 
 # The real part of a complex cube-symmetric PEPO of a real Hamiltonian: with real observables its traces are the real parts of those of the PEPO, if the traced O is real. That holds for D_CE = 3
 # (the legs 1, x and p), up to the truncation; the next legs carry products such as xp - px, and then the traced O is complex although the whole network is real.
@@ -239,7 +252,7 @@ end
 # version, only for bh_a and xy_h1.5: :real (the real part, cube symmetric), :nosym (real, without cube symmetry), :complex (cube symmetric) or :cube (the real part, or the complex PEPO if the traced O is complex)
 function load_pepos(name, betas; version = :real)
     m = model_settings(name)
-    m.exact && return [exact_ising_pepo(β; J = m.J) for β in betas]
+    m.exact && return [exact_pepo(m, β) for β in betas]
     f = read_pepo_file(name)
     version === :cube && (version = haskey(f, "pepo3d") ? :real : :complex)
     key = version === :real ? "pepo3d" : "pepo3d_$version"

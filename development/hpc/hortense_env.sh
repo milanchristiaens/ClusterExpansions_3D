@@ -13,6 +13,8 @@ export PATH="$JULIA_DIR/bin:$PATH"
 export GKSwstype=nul
 # BLAS threads, set before Julia sets its own (OpenBLAS would otherwise start one per core of the whole node)
 export OPENBLAS_NUM_THREADS=4
+# Hortense sets OMP_PROC_BIND=TRUE, which binds the main thread to one core; a Julia process that is started by another one would then run completely on that core
+export OMP_PROC_BIND=false
 
 # The results of the Hortense runs go to results.csv (on the laptop to results_laptop.csv)
 export CE_RESULTS_NAME=results.csv

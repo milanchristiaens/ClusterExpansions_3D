@@ -22,12 +22,13 @@ function old_seconds(path)
         join(p, ",")
     end
 end
-# the largest relative change of O under the permutations of its six legs of the symmetry of the model (the cube, or a square layer and UP <-> DOWN)
+# the largest relative change of O under the permutations of its six legs of the symmetry of the model (the cube, or a square layer and UP <-> DOWN, or only UP <-> DOWN)
 function lattice_asymmetry(PEPO, m)
     x = convert(Array, PEPO)
     o = sum(x[p, p, :, :, :, :, :, :] for p in axes(x, 1))
     perms = [(1, 3, 2, 4, 6, 5), (4, 5, 6, 1, 2, 3), (4, 2, 3, 1, 5, 6), (1, 5, 3, 4, 2, 6)]
-    is_layered(m) || append!(perms, [(2, 1, 3, 5, 4, 6), (3, 2, 1, 6, 5, 4)])
+    is_triangular(m) && (perms = [(4, 2, 3, 1, 5, 6)])
+    is_layered(m) || is_triangular(m) || append!(perms, [(2, 1, 3, 5, 4, 6), (3, 2, 1, 6, 5, 4)])
     return maximum(norm(permutedims(o, p) - o) / norm(o) for p in perms)
 end
 

@@ -36,8 +36,6 @@ const CHECK_MODELS = ["tfim_layer", "xxz_d2", "xy_h1.5", "bh_b", "heis_af"]
 const EXTRA_COLORS = [:gold3, :steelblue, :black, :saddlebrown]
 const HIDE_CASES = ["octant", "svd_P0", "svd_P0long", "svdclass_P0", "octantsigmaweighted", "octantunweighted", "bp_DCE5", "bp_DCE6", "bp_DCE7", "bp_DCE8"]
 const CASE_DIMS = Dict("octantleadweighted" => (17, 5))       # (χenv, χpeps) of a case instead of the dims of its newest run, when it has rows there
-# runs from this name on replace the older rows of these cases completely (they have other β)
-const FROM_RUN = Dict(c => "20261202_1500" for c in ("octantunweighted", "octantsigmaweighted", "octantleadweighted"))
 # Figures for a talk, in the subfolder steps: the reference alone, then BP, then one more of these cases per figure
 const STEPS = Dict("tfim_g0" => ["svd_P05", "oblique", "octantunweighted", "octantsigmaweighted", "octantleadweighted", "vbpeps_bp"])
 const LEGEND_FONTSIZE = 7
@@ -46,8 +44,6 @@ default(; markerstrokewidth = 0.3)
 # ======================================================================================================================
 
 function case_curve(case, rows, model)
-    recent = filter(r -> r.run >= get(FROM_RUN, case, ""), rows)
-    isempty(recent) || (rows = recent)
     d = get(CASE_DIMS, case, nothing)
     d in dims.(rows) || (d = dims(rows[argmax([r.run for r in rows])]))
     rows = sort(newest_rows(r -> round(r.beta; digits = 8), filter(r -> dims(r) == d, rows)); by = r -> r.beta)
