@@ -1,0 +1,15 @@
+#!/bin/bash
+# check_cluster_expansion.jl: the error of the cluster expansion for every P and Δβ. CE_PARTS = patches, infinite or package, more of them separated by +.
+# The results go to data/checks/cluster_expansion/results.csv; the figures are made with plot_cluster_expansion.jl.
+#PBS -A starting_2026_079
+#PBS -N check_cluster_expansion
+#PBS -l nodes=1:ppn=8
+#PBS -l walltime=24:00:00
+#PBS -j oe
+
+source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/development/hpc/hortense_env.sh"
+CORES=${CORES:-8}
+export OPENBLAS_NUM_THREADS=$CORES
+HEAP_HINT_MIB=$(awk -v c=$CORES 'BEGIN { printf "%d", c * 1.86 * 1024 * 0.7 }')
+cd "$REPO"
+julia -t $CORES --heap-size-hint=${HEAP_HINT_MIB}M --project=. development/checks/cluster_expansion/check_cluster_expansion.jl

@@ -94,6 +94,16 @@ end
     @test isfinite(m2)
 end
 
+@testset "start from the BP messages" begin
+    # the start itself, and a few steps of the optimization from it
+    start, res = [CE.bpeps_optimize(O, ℂ^χpeps, ℂ^χenv; boundary_tol = 1.0e-8, boundary_maxiter = 50, init = :bp, optimizer_maxiter) for optimizer_maxiter in (0, 3)]
+    m0, m = [real(only(CE.bpeps_observables(O, [obs], r))) for r in (start, res)]
+    println("start from BP: cost $(start.cost), <σˣ> = $m0; after three steps: cost $(res.cost), <σˣ> = $m")
+    @test res.cost <= start.cost + 1.0e-10
+    # above the transition temperature BP is already close
+    @test m0 ≈ m atol = 0.01
+end
+
 # Opt-in: the gradient through the CTMRG (PEPSKit.hook_pullback, fixed-point gradient). The first call compiles the pullback of a CTMRG iteration with Zygote (minutes on a normal machine); its tolerance is a guess.
 if get(ENV, "BPEPS_TEST_FIXEDPOINT", "0") == "1"
     @testset "gradient through the CTMRG (differentiate_environment = true)" begin

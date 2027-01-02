@@ -1,73 +1,47 @@
+# All tests, in three groups; CE_TEST_GROUP (one of the names below) runs only one of them, as the jobs on GitHub do.
+# Every file also runs on its own.
 using SafeTestsets
 
-# disabled because it takes too long
-# @time @safetestset "Ground state search" begin 
-#     include("ground_state_search.jl")
-# end
+const GROUP = get(ENV, "CE_TEST_GROUP", "all")
+GROUP in ("all", "clusterexpansions", "time_evolution", "contraction") || error("CE_TEST_GROUP = $GROUP: use clusterexpansions, time_evolution or contraction")
 
-# Evolve 2D PEPO from β=0.1 to 0.8, using C4v cluster expansion
-# Measures ⟨σᶻ⟩ and ⟨σˣ⟩ with VUMPS, this tests if we indeed see phase transition
-@time @safetestset "Phase transition - Ising model" begin
-    include("phase_transition_ising.jl")
+if GROUP in ("all", "clusterexpansions")
+    # the 2D and 3D cluster expansion against the exact exponential on a small open piece: the error must go as β^P
+    @time @safetestset "Order of the cluster expansion" begin
+        include("clusterexpansions/exact_exponential.jl")
+    end
+    # the ring of four tensors on a square of four sites
+    @time @safetestset "Loop solver" begin
+        include("clusterexpansions/loop_solver.jl")
+    end
 end
 
-# Same as above, but for different model
-@time @safetestset "Phase transition - Spinless Fermion model" begin
-    include("phase_transition_spinless_fermions.jl")
+if GROUP in ("all", "time_evolution")
+    # BP(β) and its last cut: the Bethe lattice at g = 0, and the observables before and after the cut at g = 4.5
+    @time @safetestset "Time evolution in 3D" begin
+        include("time_evolution/time_evolution_3d.jl")
+    end
 end
 
-# Tests the 4-loop solver on a fermionic 2x2 plaquette
-@time @safetestset "4-loop solver" begin
-    include("utility_functions.jl")
-end
-
-# Test the different symmetries
-@time @safetestset "Symmetries" begin
-    # C4v symmetry of 2D CE pepo
-    include("spatial_symmetries.jl")
-    # Tests the t-J model with Trivial/U1/SU2 particle/spin symmetries
-    include("internal_symmetries.jl")
-    # This is the main test: for Ising/Heisenberg/Spinless fermions it loops over all combinations of
-    # Spatial symmetry, number type, and Cluster size (P= 3 or 4)
-    # And then compares the results for a given model with each other
-    # THis also means that (p=3 or p=4) fall within 5e-5 of each other.
-    include("symmetries.jl")
-end
-
-# Compare CE PEPO with exact exp(−βH) for p=2, 3,4. The error must scale as β^p
-@time @safetestset "Order of cluster expansion" begin
-    include("exact_exponential.jl")
-end
-
-# Evolve 3D CE of Bose-Hubbard model to finite temperature
-# Then check the tree rotations/flips of O_h group on PEPO
-# If "Oh" was imposed it should be equal, otherwise not
-@time @safetestset "O_h symmetry of 3D CE" begin
-    include("3d_symmetries.jl")
-end
-
-# Test the slicing code (cost model, cut selection, plan csv, OMEinsumContractionOrders
-# trees, allocators, contract_onesite_auto) on a mock environment
-# Also tests for dense and Z2 graded tensors. Tests if every contraction results in same answer.
-@time @safetestset "contract_onesite slicing" begin
-    include("contract_onesite_slicing.jl")
-end
-
-# Variational boundary PEPS (src/bpeps/) on a small 3D Ising PEPO: 2D
-# PEPO tensor, gradient with fixed environments (automatic differentiation
-# against finite differences), LBFGS from a perturbed PEPS, observable, nested timers.
-# The gradient through the CTMRG is opt-in: BPEPS_TEST_FIXEDPOINT=1
-@time @safetestset "Variational boundary PEPS (bPEPS)" begin
-    include("bpeps.jl")
-end
-
-# Belief propagation on the exact Ising network gives the magnetization of the Bethe lattice
-@time @safetestset "Belief propagation" begin
-    include("bp.jl")
-end
-
-# CTMRG3D and its octants: exactly solvable PEPOs, class projectors, one to three steps against CTMRG3D
-# and Monte Carlo, and the complex and real versions of one PEPO
-@time @safetestset "CTMRG3D and the octants" begin
-    include("ctmrg3d.jl")
+if GROUP in ("all", "contraction")
+    # BP on the exact Ising network gives the magnetization of the Bethe lattice
+    @time @safetestset "Belief propagation" begin
+        include("contraction/bp.jl")
+    end
+    # CTMRG3D: the rotations, exactly solvable PEPOs and the class projectors
+    @time @safetestset "CTMRG3D" begin
+        include("contraction/ctmrg3d.jl")
+    end
+    # the octants against CTMRG3D and Monte Carlo, and the complex and real versions of one PEPO
+    @time @safetestset "Octants of CTMRG3D" begin
+        include("contraction/octants.jl")
+    end
+    # the boundary PEPS: the gradient against finite differences, the optimization, the observable and the two starts
+    @time @safetestset "Variational boundary PEPS" begin
+        include("contraction/bpeps.jl")
+    end
+    # the sliced contraction of the cube: every plan gives the same value
+    @time @safetestset "contract_onesite slicing" begin
+        include("contraction/onesite_slicing.jl")
+    end
 end

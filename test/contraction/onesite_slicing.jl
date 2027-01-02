@@ -1,4 +1,4 @@
-# test/contract_onesite_slicing.jl -- tests (TINY sizes, no timings) for src/utility/contract_onesite_slicing.jl, on a mock environment (no CTMRG3D needed).
+# Tests (TINY sizes, no timings) of src/utility/contract_onesite_slicing.jl, on a mock environment (no CTMRG3D needed).
 # NOTE: the first call of every distinct 27-tensor kernel compiles for minutes (TREE_CURRENT, OPT_TRUE and one generated tree are compiled here;
 # every other test re-uses them, the generated kernels are cached); `julia -O1` helps.
 

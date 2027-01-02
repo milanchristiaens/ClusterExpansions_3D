@@ -13,14 +13,18 @@ concurrency:
 
 jobs:
   test:
-    name: Julia ${{ matrix.version }}
+    name: ${{ matrix.group }}
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         version:
           - '1.12'
+        group:
+          - clusterexpansions
+          - time_evolution
+          - contraction
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -29,3 +33,5 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+        env:
+          CE_TEST_GROUP: ${{ matrix.group }}

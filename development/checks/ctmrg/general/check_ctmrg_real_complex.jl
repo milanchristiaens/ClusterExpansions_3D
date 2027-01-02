@@ -1,5 +1,5 @@
 # The PEPO of bh_a and xy_h1.5 exists in three versions: complex with cube symmetry, its real part (real, cube symmetry; the traced O is real up to the truncation) and real without cube symmetry.
-# All of them describe the same ρ(β), so every algorithm has to give the same observables (test/ctmrg3d.jl tests this on a small PEPO). Here we measure which version is the fastest and how large the differences
+# All of them describe the same ρ(β), so every algorithm has to give the same observables (test/contraction/octants.jl tests this on a small PEPO). Here we measure which version is the fastest and how large the differences
 # are on the PEPOs of the runs (figure: plot_checks.jl). For D_CE > 3 the traced O is complex, so then there is no real part. CTMRG3DOctant needs the cube symmetry, so it cannot use the last version.
 
 using TensorKit

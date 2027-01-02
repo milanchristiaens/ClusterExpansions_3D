@@ -49,15 +49,18 @@ algorithms = [
 ]
 
 # ----------------------------------------------------------------------------------------------------------------------
-# 3. The runs, each algorithm first once without using the result, for the compilation
+# 3. The runs, each algorithm first once without using the result, so that its time does not contain the compilation
 # ----------------------------------------------------------------------------------------------------------------------
 results = map(algorithms) do (name, _, contract)
     @printf("\n%s, compilation: %.0f s\n", name, @elapsed contract(PEPOs[end]))
-    map(βs, PEPOs) do β, PEPO
+    seconds = 0.0
+    ms = map(βs, PEPOs) do β, PEPO
         t = @elapsed m = abs(contract(PEPO))
         @printf("  β = %.3f: |⟨σᶻ⟩| = %.5f, %.1f s\n", β, m, t)
+        seconds += t
         m
     end
+    (ms, seconds)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -70,13 +73,14 @@ function reference(β)
     return t^0.32694109 * (1.6919045 - 0.34357731 * t^0.50842026 - 0.42572366 * t)
 end
 
+minutes(seconds) = seconds < 3 ? "< 0.1 min" : @sprintf("%.1f min", seconds / 60)
 style(name, color) = name == "BP" ? (; color, linestyle = :dash) : (; color, marker = :circle, markersize = 3, markerstrokewidth = 0)
 fine = sort([range(βs[1], βs[end]; length = 300); βc .* (1 .+ 10 .^ range(-7, -2; length = 50))])
 p1 = plot(fine, reference.(fine); color = :black, label = "Talapov-Blöte", xlabel = "β", ylabel = "|⟨σᶻ⟩|", title = "Classical Ising model", legend = :bottomright)
 p2 = plot(; xlabel = "β", ylabel = "|⟨σᶻ⟩| - Talapov-Blöte", title = "Difference with the reference", legend = false)
 plot!(p2, [βs[1], βs[end]], [0.0, 0.0]; color = :black)
-for ((name, color, _), ms) in zip(algorithms, results)
-    plot!(p1, βs, ms; style(name, color)..., label = name)
+for ((name, color, _), (ms, seconds)) in zip(algorithms, results)
+    plot!(p1, βs, ms; style(name, color)..., label = "$name, $(minutes(seconds))")
     plot!(p2, βs, ms .- reference.(βs); style(name, color)...)
 end
 foreach(p -> vline!(p, [βc]; color = :gray, linestyle = :dot, label = "βc"), (p1, p2))

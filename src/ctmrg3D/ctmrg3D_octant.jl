@@ -346,11 +346,12 @@ function _octant_top_eigvecs(env::CTMRG3DOctant, B, nkeep)
         op = _OctantRho(M, e, a, o, ρ, s)
         # Define Lanczos algorithm with 3 blocks. (the tolerance is relative to λ_max)
         alg = BlockLanczos(; krylovdim = 3 * b, maxiter = env.subspace_maxiter, tol = env.subspace_tol, verbosity = 0)
-        # it stops with an ArgumentError when ρ_F has fewer than 3b nonzero eigenvalues (the first steps from the BP start, which has rank one): then we use LAPACK
+        # it stops with an ArgumentError when ρ_F has fewer than 3b nonzero eigenvalues (the first steps from the BP start, which has rank one),
+        # and with a DomainError when the residual is zero up to rounding, because it takes the root of it: then we use LAPACK
         sol = try
             @timeit to "octant: block Lanczos" eigsolve(op, KrylovKit.Block([V[:, j] for j in 1:b]), b, :LR, alg)
         catch err
-            err isa ArgumentError || rethrow()
+            err isa Union{ArgumentError, DomainError} || rethrow()
             nothing
         end
         if sol === nothing

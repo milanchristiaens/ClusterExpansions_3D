@@ -184,11 +184,11 @@ function _general_top_eigvecs(solver, M::Matrix{T}, t, F, nkeep, old; tol) where
         V = Matrix(qr(V).Q)
         op = _GeneralRho(M, t, Float64(norm(_general_rhoV(V[:, 1:1], M, t))))      # estimate of the largest eigenvalue
         alg = BlockLanczos(; krylovdim = 3b, maxiter = 10, tol, verbosity = 0)
-        # it stops with an ArgumentError when ρ_F has too few nonzero eigenvalues, as in CTMRG3DOctant
+        # it stops with an ArgumentError when ρ_F has too few nonzero eigenvalues, or with a DomainError when the residual is zero up to rounding, as in CTMRG3DOctant
         sol = try
             @timeit to "general octant: block Lanczos" eigsolve(op, KrylovKit.Block([V[:, j] for j in 1:b]), b, :LR, alg)
         catch err
-            err isa ArgumentError || rethrow()
+            err isa Union{ArgumentError, DomainError} || rethrow()
             nothing
         end
         if sol !== nothing && sol[3].converged >= nkeep

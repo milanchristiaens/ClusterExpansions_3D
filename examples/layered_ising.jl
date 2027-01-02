@@ -9,7 +9,7 @@ using LinearAlgebra, Plots, Printf, Random
 # Settings
 # ======================================================================================================================
 const J, Jz, g = 1.0, 0.5, 3.5
-const βs = [0.36, 0.38, 0.40, 0.41, 0.43, 0.45, 0.60]
+const βs = [0.36, 0.38, 0.39, 0.41, 0.43, 0.45, 0.60]
 const Δβ = 0.02                          # the time step
 const D_LAYER, D, D_CE = 2, 6, 3         # the bond dimensions of one time step, of the evolution and of the final PEPO
 const RAM_GIB = 3.0                      # memory of the contraction of the observables in CTMRG3D
@@ -28,8 +28,11 @@ step_pepo(dβ) = evolution_operator_cubic(ce, dβ; T_conv = Float64)
 layer(dβ) = first(approximate_state((step_pepo(dβ), step_pepo(0.0)), NoEnvTruncation(truncrank(D_LAYER)); rot_invariance = :layer))
 # BP(β): one evolution per β, where every cut uses the BP environment at this β and keeps both observables. flip reverses the order parameter
 alg = FinalEnvTruncation(D; flip = [0.0 1.0; 1.0 0.0])
-t = @elapsed PEPOs = evolve_final(layer, βs, Δβ, D_CE, alg; rot = :layer, ops = [convert(Array, sz), convert(Array, sx)])
-@printf("time evolution of %d β: %.0f s\n", length(βs), t)
+evolve(βs, Δβ) = evolve_final(layer, βs, Δβ, D_CE, alg; rot = :layer, ops = [convert(Array, sz), convert(Array, sx)])
+# first once with a few large steps, so that the time does not contain the compilation
+@printf("time evolution, compilation: %.0f s\n", @elapsed evolve(βs[end:end], βs[end] / 4.5))
+evolution_seconds = @elapsed PEPOs = evolve(βs, Δβ)
+@printf("time evolution of %d β: %.0f s\n", length(βs), evolution_seconds)
 
 # ----------------------------------------------------------------------------------------------------------------------
 # 2. The algorithms: each one gives ⟨σᶻ⟩ and ⟨σˣ⟩ of a PEPO; the second entry is its colour in the figure
@@ -46,34 +49,46 @@ algorithms = [
 ]
 
 # ----------------------------------------------------------------------------------------------------------------------
-# 3. The runs, each algorithm first once without using the result, for the compilation
+# 3. The runs, each algorithm first once without using the result, so that its time does not contain the compilation
 # ----------------------------------------------------------------------------------------------------------------------
 results = map(algorithms) do (name, _, contract)
     @printf("\n%s, compilation: %.0f s\n", name, @elapsed contract(PEPOs[end]))
-    map(βs, PEPOs) do β, PEPO
+    seconds = 0.0
+    values = map(βs, PEPOs) do β, PEPO
         t = @elapsed (mz, mx) = real.(contract(PEPO))
         @printf("  β = %.2f: |⟨σᶻ⟩| = %.5f, ⟨σˣ⟩ = %.5f, %.1f s\n", β, abs(mz), mx, t)
+        seconds += t
         (abs(mz), mx)
     end
+    (values, seconds)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------
 # 4. The reference and the figure
 # ----------------------------------------------------------------------------------------------------------------------
-const βc = 0.421
-# (β, |⟨σᶻ⟩|, ⟨σˣ⟩), errors below 1e-4; below βc there is no order
-const QMC = [(0.36, 0.0, 0.77421), (0.38, 0.0, 0.78586), (0.40, 0.0, 0.79507), (0.41, 0.0, 0.79836), (0.43, 0.29644, 0.79122), (0.45, 0.41568, 0.78091), (0.60, 0.60276, 0.75516)]
+const βc = 0.420939
+# (|⟨σᶻ⟩|, ⟨σˣ⟩) of our quantum Monte Carlo, as continuous lines through its points: the order with the critical exponents of the 3D Ising model, and ⟨σˣ⟩ on both sides of βc.
+# The lines are within 5e-4 of all points
+function reference(β)
+    t = 1 - βc / β
+    s = abs(t)
+    order = t <= 0 ? 0.0 : s^0.326419 * (1.06752 - 0.10845s^0.522674 - 0.38673s)
+    field = 0.79927 + (t <= 0 ? 0.45629s^0.89 - 0.71558s + 0.07524s^2 : -0.52039s^0.89 + 0.41142s + 0.11792s^2)
+    return (order, field)
+end
 
+minutes(seconds) = seconds < 3 ? "< 0.1" : @sprintf("%.1f", seconds / 60)
 style(name, color) = name == "BP" ? (; color, linestyle = :dash) : (; color, marker = :circle, markersize = 3, markerstrokewidth = 0)
+fine = sort([range(βs[1], βs[end]; length = 300); βc .* (1 .+ 10 .^ range(-7, -2; length = 50))])
 panels = map(((1, "|⟨σᶻ⟩|"), (2, "⟨σˣ⟩"))) do (k, observable)
-    qmc = getindex.(QMC, k + 1)
-    p = plot(; xlabel = "β", ylabel = observable, title = "Layered Ising model, g = $g, Jz = $Jz J", legend = k == 1 ? :topleft : false)
+    p = plot(; xlabel = "β", ylabel = observable, title = "Layered Ising model, g = $g, Jz = $Jz J", legend = k == 1 ? :bottomright : false,
+             legend_title = "time: contraction + evolution", legend_title_font_pointsize = 8)
     d = plot(; xlabel = "β", ylabel = "$observable - QMC", title = "Difference with QMC", legend = false)
-    scatter!(p, first.(QMC), qmc; color = :black, marker = :square, markersize = 4, label = "QMC")
+    plot!(p, fine, getindex.(reference.(fine), k); color = :black, label = "QMC")
     plot!(d, [βs[1], βs[end]], [0.0, 0.0]; color = :black)
-    for ((name, color, _), values) in zip(algorithms, results)
-        plot!(p, βs, getindex.(values, k); style(name, color)..., label = name)
-        plot!(d, βs, getindex.(values, k) .- qmc; style(name, color)...)
+    for ((name, color, _), (values, seconds)) in zip(algorithms, results)
+        plot!(p, βs, getindex.(values, k); style(name, color)..., label = "$name, $(minutes(seconds)) + $(minutes(evolution_seconds)) min")
+        plot!(d, βs, getindex.(values, k) .- getindex.(reference.(βs), k); style(name, color)...)
     end
     foreach(x -> vline!(x, [βc]; color = :gray, linestyle = :dot, label = "βc"), (p, d))
     (p, d)

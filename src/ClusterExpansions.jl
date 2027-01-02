@@ -74,6 +74,7 @@ include("clusterexpansions/contractions.jl")
 include("clusterexpansions/PEPOs.jl")
 
 include("clusterexpansions/solvers/linearsolvers.jl")
+include("clusterexpansions/solvers/loop_solver.jl")
 include("clusterexpansions/solvers/nonlinearsolvers_optimkit.jl")
 include("clusterexpansions/solve_clusters.jl")
 

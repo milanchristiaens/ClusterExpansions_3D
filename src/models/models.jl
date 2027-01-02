@@ -28,7 +28,7 @@ end
 function spaces_ising(spin_symmetry, smaller_spaces; loop_space = nothing)
     if spin_symmetry == Trivial
         if isnothing(loop_space)
-            loop_space = ℂ^4
+            loop_space = ℂ^5
         end
         if smaller_spaces
             spaces = i -> (i >= 0) ? ℂ^(2^(i)) : loop_space
@@ -129,9 +129,9 @@ function spinless_fermion_model(t, V, μ; T = ComplexF64, Nr = 1, Nc = 1)
     )
 end
 
-function spaces_heisenberg(spin_symmetry; loop_space = ℂ^4)
+function spaces_heisenberg(spin_symmetry; loop_space = ℂ^5)
     if spin_symmetry == Trivial
-        loop_space = ℂ^4
+        loop_space = ℂ^5
         spaces = i -> if i == 0
             ℂ^1
         elseif i > 0
@@ -180,7 +180,7 @@ function spaces_heisenberg(spin_symmetry; loop_space = ℂ^4)
     return spaces, envspace
 end
 
-function heisenberg_operators(Jx, Jy, Jz, h; spin = 1//2, spin_symmetry = Trivial, T = Complex{BigFloat}, loop_space = ℂ^4, kwargs...)
+function heisenberg_operators(Jx, Jy, Jz, h; spin = 1//2, spin_symmetry = Trivial, T = Complex{BigFloat}, loop_space = ℂ^5, kwargs...)
     if spin_symmetry == Trivial
         twosite_op =  rmul!(SpinOperators.S_x_S_x(T, spin_symmetry; spin=spin), Jx) +
                 rmul!(SpinOperators.S_y_S_y(T, spin_symmetry; spin=spin), Jy) +

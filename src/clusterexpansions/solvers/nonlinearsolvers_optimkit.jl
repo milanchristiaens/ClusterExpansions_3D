@@ -29,7 +29,9 @@ function solve_4_loop_optim(RHS, spaces, levels_to_update; verbosity = 1, symmet
     
     opt_alg = LBFGS(; maxiter=500, gradtol=gradtol, verbosity)
 
-    if isnothing(symmetry)
+    if isnothing(symmetry) && sectortype(RHS) == Trivial
+        As_final, f = solve_4_loop_second_order(RHS, trivspace, vspace)
+    elseif isnothing(symmetry)
         A_NW = randn(T, pspace ⊗ pspace', trivspace ⊗ vspace ⊗ vspace' ⊗ trivspace')
         A_NE = randn(T, pspace ⊗ pspace', trivspace ⊗ trivspace ⊗ vspace' ⊗ vspace')
         A_SE = randn(T, pspace ⊗ pspace', vspace ⊗ trivspace ⊗ trivspace' ⊗ vspace')
@@ -80,9 +82,7 @@ function solve_4_loop_optim(RHS, spaces, levels_to_update; verbosity = 1, symmet
         @error "Symmetry $(symmetry) not implemented"
     end
 
-    if f > 1e-6 && verbosity >= 1
-        @warn "Loop fit did not converge: relative error = $(f)"
-    end
+    f > 1e-6 && @warn "The ring of tensors of a loop is not exact: relative error = $(Float64(f)) for bond dimension $(dim(vspace)) (use a larger loop_space)"
     As = [As_final[values[1]], As_final[values[2]], As_final[values[3]], As_final[values[4]]]
     return As, f
 end
