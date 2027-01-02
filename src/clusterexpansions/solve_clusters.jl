@@ -130,7 +130,7 @@ function clusterexpansion(T, p, β, twosite_op, onesite_op; nn_term = nothing, l
     (p > 5) && @warn "Clusters higher than 5th order are not rigorously checked in the current code."
     dim(spaces(0)) == 1 || error("The zeroth space should be of dimension 1")
     ((symmetry == "C4v") != svd) || @warn "Highly encouraged to use `svd=false` for C4v and `svd=true` for nothing"
-    (!svd && T <: Real) && @warn "Using `svd = false`, while T <: Real can throw an `InexactError` when some of the eigenvalues are negative."
+    (verbosity > 0 && !svd && T <: Real) && @warn "Using `svd = false`, while T <: Real can throw an `InexactError` when some of the eigenvalues are negative."
     ((BraidingStyle(sectortype(spaces(0))) isa Fermionic) && !isnothing(symmetry)) && @warn "spatial symmetries discouraged in fermionic code."
     isnothing(nn_term) || @warn "Using a non-`nothing` diagonal term (`nn_term`) is higly discouraged due to the corresponding increase in norm and diverging strings. Only small diagonal terms will converge."
 

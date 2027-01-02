@@ -2,7 +2,7 @@
 # so we cannot use the octant with cube symmetry. We contract it with BP, the general octant and the vbPEPS.
 # The reference is our quantum Monte Carlo.
 
-using TensorKit, TensorKitTensors, MPSKit, PEPSKit, ClusterExpansions
+using ClusterExpansions, TensorKit, TensorKitTensors, MPSKit, PEPSKit
 using LinearAlgebra, Plots, Printf, Random
 
 # ======================================================================================================================
@@ -11,9 +11,9 @@ using LinearAlgebra, Plots, Printf, Random
 const J, Jz, g = 1.0, 0.5, 3.5
 const βs = [0.36, 0.38, 0.40, 0.41, 0.43, 0.45, 0.60]
 const Δβ = 0.02                          # the time step
-const D_LAYER, D, D_CE = 2, 4, 3         # the bond dimensions of one time step, of the evolution and of the final PEPO
+const D_LAYER, D, D_CE = 2, 6, 3         # the bond dimensions of one time step, of the evolution and of the final PEPO
 const RAM_GIB = 3.0                      # memory of the contraction of the observables in CTMRG3D
-const VBPEPS_SECONDS = 60                # the vbPEPS stops after this time per β
+const VBPEPS_SECONDS = 60                # the vbPEPS stops after this time per β, which it only needs close to βc
 # ======================================================================================================================
 Random.seed!(1)
 const sz, sx = SpinOperators.σᶻ(Float64, Trivial), SpinOperators.σˣ(Float64, Trivial)
@@ -32,23 +32,23 @@ t = @elapsed PEPOs = evolve_final(layer, βs, Δβ, D_CE, alg; rot = :layer, ops
 @printf("time evolution of %d β: %.0f s\n", length(βs), t)
 
 # ----------------------------------------------------------------------------------------------------------------------
-# 2. The algorithms: each one gives ⟨σᶻ⟩ and ⟨σˣ⟩ of a PEPO
+# 2. The algorithms: each one gives ⟨σᶻ⟩ and ⟨σˣ⟩ of a PEPO; the second entry is its colour in the figure
 # ----------------------------------------------------------------------------------------------------------------------
 # the octant of CTMRG3D without cube symmetry, with the bond dimensions (χenv, χpeps), from the BP start
 octant(PEPO, χenv, χpeps) = MPSKit.expectation_value(PEPO, [sz, sx], ℂ^χpeps, ℂ^χenv; ctm_alg = CTMRG3DOctantGeneral, maxiter = 1000, tol = 1.0e-6, ram_gib = RAM_GIB)
 # the boundary PEPS, with the symmetry of the square layer
 vbpeps(PEPO, χenv, χpeps) = bpeps_expectation_value(PEPO, [sz, sx], ℂ^χpeps, ℂ^χenv; init = :bp, boundary_alg_type = C4vCTMRG, symmetrization = RotateReflect(),
-                                                    optimizer_maxiter = 200, max_seconds = VBPEPS_SECONDS)
+                                                    optimizer_tol = 3.0e-5, optimizer_maxiter = 1000, max_seconds = VBPEPS_SECONDS)
 algorithms = [
-    "BP" => PEPO -> bp_expectation_value(PEPO, [sz, sx]),
-    "Octant, general (6,2)" => PEPO -> octant(PEPO, 6, 2),
-    "VbPEPS (8,2)" => PEPO -> vbpeps(PEPO, 8, 2),
+    ("BP", :gray, PEPO -> bp_expectation_value(PEPO, [sz, sx])),
+    ("Octant, general (6,3)", :mediumorchid, PEPO -> octant(PEPO, 6, 3)),
+    ("VbPEPS (12,3)", :darkgreen, PEPO -> vbpeps(PEPO, 12, 3)),
 ]
 
 # ----------------------------------------------------------------------------------------------------------------------
 # 3. The runs, each algorithm first once without using the result, for the compilation
 # ----------------------------------------------------------------------------------------------------------------------
-results = map(algorithms) do (name, contract)
+results = map(algorithms) do (name, _, contract)
     @printf("\n%s, compilation: %.0f s\n", name, @elapsed contract(PEPOs[end]))
     map(βs, PEPOs) do β, PEPO
         t = @elapsed (mz, mx) = real.(contract(PEPO))
@@ -64,15 +64,16 @@ const βc = 0.421
 # (β, |⟨σᶻ⟩|, ⟨σˣ⟩), errors below 1e-4; below βc there is no order
 const QMC = [(0.36, 0.0, 0.77421), (0.38, 0.0, 0.78586), (0.40, 0.0, 0.79507), (0.41, 0.0, 0.79836), (0.43, 0.29644, 0.79122), (0.45, 0.41568, 0.78091), (0.60, 0.60276, 0.75516)]
 
+style(name, color) = name == "BP" ? (; color, linestyle = :dash) : (; color, marker = :circle, markersize = 3, markerstrokewidth = 0)
 panels = map(((1, "|⟨σᶻ⟩|"), (2, "⟨σˣ⟩"))) do (k, observable)
     qmc = getindex.(QMC, k + 1)
     p = plot(; xlabel = "β", ylabel = observable, title = "Layered Ising model, g = $g, Jz = $Jz J", legend = k == 1 ? :topleft : false)
     d = plot(; xlabel = "β", ylabel = "$observable - QMC", title = "Difference with QMC", legend = false)
     scatter!(p, first.(QMC), qmc; color = :black, marker = :square, markersize = 4, label = "QMC")
     plot!(d, [βs[1], βs[end]], [0.0, 0.0]; color = :black)
-    for ((name, _), values) in zip(algorithms, results)
-        plot!(p, βs, getindex.(values, k); marker = :circle, markersize = 3, markerstrokewidth = 0, label = name)
-        plot!(d, βs, getindex.(values, k) .- qmc; marker = :circle, markersize = 3, markerstrokewidth = 0)
+    for ((name, color, _), values) in zip(algorithms, results)
+        plot!(p, βs, getindex.(values, k); style(name, color)..., label = name)
+        plot!(d, βs, getindex.(values, k) .- qmc; style(name, color)...)
     end
     foreach(x -> vline!(x, [βc]; color = :gray, linestyle = :dot, label = "βc"), (p, d))
     (p, d)
