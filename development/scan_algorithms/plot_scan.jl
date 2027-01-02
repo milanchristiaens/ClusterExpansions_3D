@@ -1,5 +1,5 @@
 # Figures of the bond-dimension scans (submit_scan.sh): per model, PEPO and case the order parameter against β for every (χenv, χpeps), and its difference with the reference (without a reference:
-# with the largest set). The set of the comparison of the algorithms is one more point of the scan. scan_<case>: all β; near_<case>: only the β around βc. The legend gives the core hours of every set: the evolution of the PEPO
+# with the largest set). The set of the comparison of the algorithms is one more point of the scan. scan_<case>: the β of the comparison of the algorithms; near_<case>: only the β around βc. The legend gives the core hours of every set: the evolution of the PEPO
 # plus the contraction (only the contraction when the PEPO is exact).
 
 ENV["GKSwstype"] = "nul"
@@ -22,7 +22,8 @@ const EXCLUDE_CASES = ["oblique"]                # cases without a figure: the o
 const PEPOS = r"^(exact|bp_beta)"                 # only the PEPOs of these truncation methods
 const RANGE = (0.86, 1.15)                        # β/βc of the figures scan_*
 const NEAR_RANGE = (0.99, 1.018)                  # β/βc of the figures near_*
-const MIN_POINTS = 3                              # a set needs this many β in the range (near_*: NEAR_MIN_POINTS)
+const MIN_POINTS = 5                              # a set needs this many β in the range (near_*: NEAR_MIN_POINTS)
+const MIN_SETS = 3                                # a figure scan_* needs this many sets (near_*: 2)
 const NEAR_MIN_POINTS = 6
 const COLOR_SCHEME = :turbo                       # ordered colours, small → large set
 const COLOR_SPAN = (0.05, 0.95)
@@ -30,6 +31,9 @@ const PAD = 0.1                                   # free space around the points
 # ======================================================================================================================
 
 not_converged(r) = r.converged !== true || r.timed_out === true || !startswith(r.check, "ok") || occursin("check failed", r.check) || occursin("unphysical", r.check)
+
+# the runs around βc: those with a correlation length, and the scans vbpepsbpc
+near_run(r) = isfinite(r.xi_psipsi) || occursin("vbpepsbpc", r.run)
 
 # (χenv, χpeps) => the newest row per β
 function sets_of(rows, lo, hi, minimum_points)
@@ -42,11 +46,11 @@ function sets_of(rows, lo, hi, minimum_points)
     return sets
 end
 
-function plot_sets(model, D, pepo, case, rows, bp_rows, range, minimum_points, prefix)
+function plot_sets(model, D, pepo, case, rows, bp_rows, range, minimum_points, minimum_sets, prefix)
     m = model_settings("$(model)_D$D")
     lo, hi = range .* m.beta_c
     sets = sets_of(rows, lo, hi, minimum_points)
-    length(sets) > 1 || return nothing
+    length(sets) >= minimum_sets || return nothing
     ks = sort(collect(keys(sets)); by = k -> (k[2], k[1]))
     order(r) = order_parameter(m, r.obs1, r.obs2)
     ref = model_reference(m)
@@ -98,8 +102,10 @@ function main()
         for (D, pepo, case) in sort(unique((r.D_CE, r.pepo, r.case) for r in rows if r.algorithm != "BP"))
             group = filter(r -> r.D_CE == D && r.pepo == pepo && r.case == case && !(dims_of(r) in get(EXCLUDE_SETS, (model, case), Tuple{Int, Int}[])), rows)
             bp = filter(r -> r.algorithm == "BP" && r.case == "bp" && r.D_CE == D && r.pepo == pepo, rows)
-            plot_sets(model, D, pepo, case, group, bp, RANGE, MIN_POINTS, "scan")
-            plot_sets(model, D, pepo, case, group, bp, NEAR_RANGE, NEAR_MIN_POINTS, "near")
+            general = spread_betas(model_settings("$(model)_D$D"))
+            wide = filter(r -> !near_run(r) && any(β -> isapprox(β, r.beta; atol = 1.0e-9), general), group)
+            plot_sets(model, D, pepo, case, wide, bp, RANGE, MIN_POINTS, MIN_SETS, "scan")
+            plot_sets(model, D, pepo, case, group, bp, NEAR_RANGE, NEAR_MIN_POINTS, 2, "near")
         end
     end
     return nothing
