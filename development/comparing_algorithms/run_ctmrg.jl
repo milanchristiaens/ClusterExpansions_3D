@@ -11,6 +11,7 @@ include(joinpath(@__DIR__, "..", "initial_pepos", "pepos.jl"))
 include(joinpath(@__DIR__, "..", "tools", "run_tools.jl"))
 include(joinpath(@__DIR__, "..", "tools", "timing_io.jl"))
 include(joinpath(@__DIR__, "..", "tools", "pepo_cost.jl"))
+include(joinpath(@__DIR__, "..", "tools", "contraction_ram.jl"))
 
 # ======================================================================================================================
 # Settings (a job passes CE_MODEL, CE_DIMS, CE_CASES, CE_BETAS, CE_RUN, CE_TASK, CE_CORES, CE_BUDGET_S, CE_MAX_OBS_FACTOR, CE_MAXITER, CE_RAM_GIB, CE_INIT, CE_INIT_SEED, CE_TRACE and CE_VERBOSITY)
@@ -31,7 +32,7 @@ const INIT = env_override("CE_INIT", Symbol, ctmrg_init(M))                     
 const INIT_SEED = env_override("CE_INIT_SEED", s -> parse(Int, s), 1)
 const TRACE = env_override("CE_TRACE", s -> parse(Int, s), 0)                     # > 0: also the observables after every TRACE iterations (a line TRACE in the log)
 const VERBOSITY = env_override("CE_VERBOSITY", s -> parse(Int, s), 0)             # 1: ϵ of every iteration in the log
-const RAM_GIB = env_override("CE_RAM_GIB", s -> parse(Float64, s), ON_HORTENSE ? 5.0 : 3.0)   # RAM budget of the sliced contraction: TREE_CURRENT with the fewest cuts
+const RAM_GIB = env_override("CE_RAM_GIB", s -> parse(Float64, s), ON_HORTENSE ? Float64(job_ram_gib(CORES)) : 3.0)   # RAM budget of the sliced contraction: TREE_CURRENT with the fewest cuts
 const ONESITE_KWARGS = (; machine = "hortense", plans = nothing)
 const STAGNATION = (; stagnation_window = 20)                                     # stop without progress, for the projectors whose ϵ may stay large
 const BP_RUN = (; init_seed = INIT_SEED, maxiter = 50_000, tol = 1.0e-12)

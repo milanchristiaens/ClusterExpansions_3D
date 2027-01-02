@@ -6,13 +6,13 @@ using Plots, Printf
 using Plots.PlotMeasures # for `mm`, used for plot margins
 include(joinpath(@__DIR__, "..", "..", "tools", "save_figure.jl"))
 include(joinpath(@__DIR__, "bench_results.jl"))
+include(joinpath(@__DIR__, "..", "..", "tools", "contraction_ram.jl"))
 
 # ======================================================================================================================
 # Settings
 # ======================================================================================================================
 const BENCH_MACHINE = "hortense"    # the results file of this machine ("hortense" or "laptop")
-const BENCH_RAM = 5                 # GiB, only the plans for this RAM budget (5: the CTMRG3D runs)
-const BENCH_CORES = 4               # only the times on this number of cores
+const RUN_CORES = 4                 # the number of cores of most CTMRG3D runs, on which we also do the checks
 const FONTS = (; guidefontsize = 13, tickfontsize = 12, legendfontsize = 11, titlefontsize = 13)
 # ======================================================================================================================
 
@@ -46,7 +46,7 @@ end
 dodge(k) = (k - (length(TREE_KINDS) + 1) / 2) * 0.1
 
 # The text above a figure: what is fixed in the runs
-bench_label(extra = "") = "contract_onesite$extra, plans for $(BENCH_RAM) GiB on $(BENCH_CORES) cores (every point is one repeat, the line is the median)"
+bench_label(cores, extra = "") = "contract_onesite$extra, plans for $(job_ram_gib(cores)) GiB on $cores cores (every point is one repeat, the line is the median)"
 
 # One plan in a figure: a point per repeat and a short line at their median
 function repeat_points!(p, x, ys, tk; open = false, width = 0.047)
@@ -91,13 +91,12 @@ function pool_repetitions(rows)
     return out
 end
 
-# All rows with a time of a script, and the plans for BENCH_RAM on BENCH_CORES cores with their repeats together
-function finished_rows(script)
+# The plans with a time in the folder of a script, with their repeats together
+function pooled_rows(script)
     path = bench_path(script, "results_$BENCH_MACHINE.csv")
     isfile(path) || @warn "no file $path"
-    return filter(r -> isfinite(r.tmin), read_bench_results(path))
+    return pool_repetitions(read_bench_results(path))
 end
-pooled_rows(script) = pool_repetitions(filter(r -> r.ram_gib == BENCH_RAM && r.blas == BENCH_CORES, finished_rows(script)))
 
 # Makes one figure and saves it next to the results; makefig returns nothing when the data for it is missing
 function save_bench_figure(makefig, script, name)

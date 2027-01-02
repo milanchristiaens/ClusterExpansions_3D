@@ -1,6 +1,6 @@
 #!/bin/bash
-# One part of the benchmark of the contraction plans (submitted by submit_plans.sh): TASK = find makes the plans, bench times all of them once (repeat REPEAT). The checks of the allocators and of
-# the real environment are in the same job, because their figures compare with the times of this repeat.
+# One part of the benchmark of the contraction plans (submitted by submit_plans.sh): TASK = find makes the plans for the RAM budgets RAM, bench times them once on CORES cores (repeat REPEAT).
+# On 4 cores the checks of the allocators and of the real environment are in the same job, because their figures compare with the times of this repeat.
 #PBS -A starting_2026_079
 #PBS -N plans
 #PBS -l nodes=1:ppn=4
@@ -10,7 +10,8 @@
 # ---------------- settings ----------------
 TASK=${TASK:-bench}
 REPEAT=${REPEAT:-1}
-RAM=5                                          # GiB, as the CTMRG3D runs
+CORES=${CORES:-4}
+RAM=${RAM:-5_6_20_80}                          # GiB, for 4, 5, 16 and 64 cores (development/tools/contraction_ram.jl)
 DIMS=8_4_3,10_5_3,12_5_3,16_5_3,17_5_3,16_4_5,18_6_2,17_5_4   # the sets that get plans
 # ------------------------------------------
 
@@ -18,12 +19,13 @@ source "$VSC_SCRATCH_PROJECTS_BASE/starting_2026_079/ClusterExpansions/developme
 cd "$REPO"
 case $TASK in
     find)
-        CE_ORDERS_DIMS=$DIMS CE_ORDERS_RAM=$RAM julia -t 4 --project=. development/contraction_plans/find_orders_ome.jl ;;
+        CE_ORDERS_DIMS=$DIMS CE_ORDERS_RAM=${RAM//_/,} julia -t 4 --project=. development/contraction_plans/find_orders_ome.jl ;;
     bench)
         # the child processes of the benchmark take their BLAS threads from OPENBLAS_NUM_THREADS
-        export OPENBLAS_NUM_THREADS=4 CE_BENCH_MACHINE=hortense CE_BENCH_REPEAT=$REPEAT
-        for script in contraction_plans/benchmark_contract_onesite checks/contraction/check_contraction_allocators checks/contraction/check_contraction_environment; do
-            julia -t 4 --project=. development/$script.jl
+        export OPENBLAS_NUM_THREADS=$CORES CE_BENCH_MACHINE=hortense CE_BENCH_REPEAT=$REPEAT
+        julia -t $CORES --project=. development/contraction_plans/benchmark_contract_onesite.jl
+        [ "$CORES" != 4 ] || for check in allocators environment; do
+            julia -t $CORES --project=. development/checks/contraction/check_contraction_$check.jl
         done ;;
     *) echo "unknown TASK $TASK"; exit 1 ;;
 esac

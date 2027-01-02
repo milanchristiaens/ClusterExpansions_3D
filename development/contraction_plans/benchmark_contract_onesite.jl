@@ -1,5 +1,6 @@
 # Times the plans of the plan file src/utility/onesite_plans.csv (written by find_orders_ome.jl): the sliced contraction `contract_onesite` with a given contraction tree and given cut bonds, each plan in a fresh child julia process.
-# The times go into the plan file and, with all repetitions, into results_<machine>.csv in data/contraction_plans/benchmark_contract_onesite. A plan that is already in that file is not timed again.
+# The times go into the plan file and, with all repetitions, into results_<machine>.csv in data/contraction_plans/cores_<number of cores>. A plan that is already in that file is not timed again.
+# A job always uses all its cores, and its RAM budget is the part of its memory that the CTMRG3D runs give to the contraction.
 # The checks in development/checks/contraction use the same code.
 
 using Printf, LinearAlgebra
@@ -7,6 +8,7 @@ using TensorKit
 using ClusterExpansions         # Import this full package we are working on
 const CE = ClusterExpansions
 include(joinpath(@__DIR__, "tools", "bench_results.jl"))
+include(joinpath(@__DIR__, "..", "tools", "contraction_ram.jl"))
 
 # ======================================================================================================================
 # SETTINGS:
@@ -15,18 +17,19 @@ include(joinpath(@__DIR__, "tools", "bench_results.jl"))
 # overwrite each other.
 const MACHINE = get(ENV, "CE_BENCH_MACHINE", "laptop")
 const REPEAT  = parse(Int, get(ENV, "CE_BENCH_REPEAT", "1"))   # the number of this repeat of the benchmark, one job each
+const CORES   = BLAS.get_num_threads()
+const RAM_GIB = MACHINE == "hortense" ? job_ram_gib(CORES) : 3
 # The checks in development/checks/contraction set BENCH_CHECK with other values of these settings and then include this file
 const P = merge((;
-    script = "benchmark_contract_onesite",    # the folder of the results
-    rams = MACHINE == "hortense" ? [5] : [3],   # RAM budgets in GiB, only the plans made for them are timed (5: the CTMRG3D runs, on 4 cores)
-    dims = MACHINE == "hortense" ? [(8, 4, 3), (10, 5, 3), (12, 5, 3), (16, 5, 3), (17, 5, 3), (16, 4, 5), (18, 6, 2), (17, 5, 4)] : [(11, 5, 3)],   # the sets (chi_env, chi_peps, D)
+    script = MACHINE == "hortense" ? "cores_$CORES" : "laptop",    # the folder of the results
+    # the sets (chi_env, chi_peps, D); the CTMRG3D runs only use 5 cores at D = 5
+    dims = MACHINE != "hortense" ? [(11, 5, 3)] : CORES == 5 ? [(16, 4, 5)] : [(8, 4, 3), (10, 5, 3), (12, 5, 3), (16, 5, 3), (17, 5, 3), (16, 4, 5), (18, 6, 2), (17, 5, 4)],
     sources = nothing,                          # the trees: nothing = all, or a list such as ["current", "ome-sc"] (tree_kind of tools/bench_results.jl)
     allocators = ["reuse"],                     # the allocators: ["reuse"], ["manual"] or both (rows that the plan file does not have are added first)
     env_loader = nothing,                       # nothing = mock environment (time_s), or a file that makes a real one (time_real_s), such as env_loader_pepo.jl
     seed = REPEAT,                              # seed of the mock environment: the same seed gives the same environment for all plans of the same dimensions
     reps = 1,                                   # timed repetitions of the contraction in one process, after the warm-up
-    in_plan_file = REPEAT == 1,                 # whether the times also go into the plan file
-    add_current = false,                        # true: first add the plans of the current tree for rams and dims, when the plan file does not have them
+    in_plan_file = REPEAT == 1 && (MACHINE != "hortense" || CORES == 4),   # whether the times also go into the plan file (one number of cores, so that they can be compared)
 ), isdefined(@__MODULE__, :BENCH_CHECK) ? BENCH_CHECK : (;))
 const PLAN_FILE  = CE.ONESITE_PLAN_FILE   # plan file that is read and updated (the same constant is in find_orders_ome.jl)
 const ENV_LOADER = P.env_loader
@@ -35,7 +38,6 @@ const T_MOCK     = Float64                # element type of the mock environment
 const REPS       = P.reps                 # timed repetitions of the contraction after the warm-up (the fastest is used; all are in the results file)
 const ALLOCATORS = P.allocators
 const FORCE      = true                   # true = run also if the estimated memory exceeds 85 % of the free memory
-const RAMS = P.rams
 const DIMS = P.dims                       # (nothing = all dimensions of the plan file)
 const SOURCES = P.sources
 const MAX_FLOPS  = 1.0e15                 # plans whose model flops (all slices together) exceed this are not timed (Inf = no limit)
@@ -337,21 +339,11 @@ function write_settings()
         println(io, "PLAN_FILE = ", PLAN_PATH)
         println(io, "ENV_LOADER = ", ENV_LOADER, ", MOCK_SEED = ", MOCK_SEED, ", T_MOCK = ", T_MOCK, ", REPS = ", REPS, ", ALLOCATORS = ", ALLOCATORS, ", FORCE = ", FORCE)
         println(io, "REPEAT = ", REPEAT, ", MACHINE = ", MACHINE, ", host = ", gethostname())
-        println(io, "RAMS = ", RAMS, ", DIMS = ", DIMS, ", MAX_HOURS = ", MAX_HOURS)
+        println(io, "CORES = ", CORES, ", RAM_GIB = ", RAM_GIB, ", DIMS = ", DIMS, ", MAX_HOURS = ", MAX_HOURS)
         println(io)
     end
 end
 
-
-# The plans of the current tree with the fewest cuts for RAMS and DIMS; the plan file only gets the ones that it does not have
-function add_current_plans()
-    rows = map([(g, ram) for g in DIMS for ram in RAMS]) do (g, ram)
-        p = CE.onesite_choose_cuts(CE.onesite_dims(g...); ram_gib = ram, T = T_MOCK, source = "TREE_CURRENT")
-        (; chi_env = g[1], chi_peps = g[2], D = g[3], p.tree, p.cuts, p.source, p.k, p.slices, p.flops, p.peak_gib, ram_gib = ram, eltype = string(T_MOCK), time_s = NaN, allocator = "reuse")
-    end
-    println("added $(CE.onesite_write_plans(PLAN_PATH, rows)) plans of the current tree to the plan file")
-    return nothing
-end
 
 # Main function, if in child mode: runs one plan
 # Otherwise it is the parent: times all selected plans that are not in the results file yet, and writes the measurements back
@@ -366,7 +358,6 @@ function main()
     timecol = envkind === :mock ? "time_s" : "time_real_s"
     all(a -> a in ("reuse", "manual"), ALLOCATORS) || error("ALLOCATORS may only contain \"reuse\" and \"manual\", got $ALLOCATORS")
     
-    P.add_current && with_file_lock(add_current_plans, PLAN_PATH)
     # Every plan gets a row for every allocator of ALLOCATORS (same tree and cuts, no time yet), see onesite_add_allocator_copies()
     for a in ALLOCATORS
         n = with_file_lock(() -> CE.onesite_add_allocator_copies(PLAN_PATH, Symbol(a)), PLAN_PATH)
@@ -429,13 +420,13 @@ function main()
         haskey(refs, g) || (refs[g] = complex(r.re, r.im); fps[g] = r.fp)
     end
     # Define a Dict which given row info as key, returns Boolean which tells you if it was already timed
-    # (the cuts and the budget too, because the number in the name changes when the plan file gets new plans)
-    isdone(g, p) = any(r -> (r.chi_env, r.chi_peps, r.D) == g && (r.name, r.cuts, r.ram_gib, r.alloc) == (p.name, join(p.cuts, " "), p.ram_gib, p.allocator) &&
+    # (not the name, because its number changes when the plan file gets new plans)
+    isdone(g, p) = any(r -> (r.chi_env, r.chi_peps, r.D) == g && (r.source, r.cuts, r.alloc) == (p.source, join(p.cuts, " "), p.allocator) &&
                             r.env == envtag && r.blas == BLAS.get_num_threads() && isfinite(r.tmin), rows)
 
     println("plan file: ", PLAN_PATH, "  (", length(plans), " plans)")
     println("results file: ", resultspath, "  (", nold, " rows in it already)")
-    println("selected: plans for RAM budgets ", join(RAMS, ", "), " GiB and element type ", T, " (machine ", MACHINE, "), ", length(groups), " dimension sets, cheapest first: ", join(("(" * join(g, ",") * ")" for g in groups), " "))
+    println("selected: the best plan of every tree for ", RAM_GIB, " GiB on ", CORES, " cores and element type ", T, " (machine ", MACHINE, "), ", length(groups), " dimension sets, cheapest first: ", join(("(" * join(g, ",") * ")" for g in groups), " "))
     print_system_info()
 
     # Prediction of the time of a plan from the plans that are done: fixed overhead (compilation, warm-up, building the environment) + REPS * flops / (flops per second of the repetitions)
@@ -449,21 +440,20 @@ function main()
     # For each plan it does 1 of 3: skip it, run it, record a failure.
     for g in groups
         d = CE.onesite_dims(g...)
-        # The plans of this group for the RAM budget, with their model cost
-        todo = NamedTuple[]
+        # For every kind of tree and every allocator the plan with the fewest flops that fits RAM_GIB (the same rule as in onesite_choose_cuts), with its model cost
+        best = Dict{Any,NamedTuple}()
         for r in plan_rows(d, T)
-            r.ram_gib in RAMS || continue
+            kind = tree_kind(r.source)
             r.allocator in ALLOCATORS || continue
-            (SOURCES === nothing || tree_kind(r.source) in SOURCES) || continue
-            isdone(g, r) && continue
+            (SOURCES === nothing || kind in SOURCES) || continue
             cost = CE.onesite_cost(CE.onesite_reorder(r.tree, d; cuts = r.cuts), d; cuts = r.cuts)
+            CE.ONESITE_RAM_RULES.baseline_gib + CE.ONESITE_RAM_RULES.reuse * GiB(cost.peak * sizeof(T)) <= 0.8 * RAM_GIB || continue
             # we skip plans that are predicted to take far too long (for example an OME slicing with very many slices)
-            if cost.flops > MAX_FLOPS || cost.slices > MAX_SLICES
-                println(stderr, "($(join(g, ","))) $(r.name) ($(r.allocator)) not timed: $(round(Int, cost.slices)) slices, $(round(cost.flops, sigdigits = 3)) flops (MAX_SLICES, MAX_FLOPS)")
-                continue
-            end
-            push!(todo, (plan = r, cost = cost))
+            (cost.flops > MAX_FLOPS || cost.slices > MAX_SLICES) && continue
+            k = (kind, r.allocator)
+            (!haskey(best, k) || cost.flops < best[k].cost.flops) && (best[k] = (plan = r, cost = cost))
         end
+        todo = sort!([j for j in values(best) if !isdone(g, j.plan)]; by = j -> j.plan.line)
         isempty(todo) && continue
 
         # Time left? (the first group always runs)
@@ -482,7 +472,7 @@ function main()
             # Identify the row in the CSV corresponding to current job
             key = (chi_env = g[1], chi_peps = g[2], D = g[3], eltype = string(T), tree = r.tree, cuts = r.cuts, allocator = r.allocator)
             # What is the same for every outcome of this plan
-            ident = (chi_env = g[1], chi_peps = g[2], D = g[3], name = r.name, source = r.source, ram_gib = r.ram_gib, cuts = join(r.cuts, " "),
+            ident = (chi_env = g[1], chi_peps = g[2], D = g[3], name = r.name, source = r.source, ram_gib = RAM_GIB, cuts = join(r.cuts, " "),
                      slices = cost.slices, flops = cost.flops, peak = GiB(cost.peak * sizeof(T)), env = envtag,
                      blas = BLAS.get_num_threads())
             # A row without a time (skipped or failed)

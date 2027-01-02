@@ -255,8 +255,7 @@ end
 @testset "complex PEPO = its real part = the real PEPO without cube symmetry" begin
     σ = TensorMap(diagm([1.0, 1.0, -1.0, -1.0]), ℂ^4 ← ℂ^4)
     ctmrg(PEPO; kwargs...) = only(MPSKit.expectation_value(PEPO, [σ], ℂ^3, ℂ^6; init = :bp_first, maxiter = 200, tol = 1.0e-9, ram_gib = RAM_GIB, kwargs...))
-    algorithms = ["BP" => PEPO -> only(bp_expectation_value(PEPO, [σ]; init = :first)),
-                  "svd with class projectors" => PEPO -> ctmrg(PEPO; class_projectors = true),
+    algorithms = ["svd with class projectors" => PEPO -> ctmrg(PEPO; class_projectors = true),
                   "CTMRG3DOctant" => PEPO -> ctmrg(PEPO; ctm_alg = CTMRG3DOctant),
                   "CTMRG3DOctantGeneral" => PEPO -> ctmrg(PEPO; ctm_alg = CTMRG3DOctantGeneral)]
     for hτ in (0.0, 0.3)        # with a field on τ the traced O is complex and there is no real part

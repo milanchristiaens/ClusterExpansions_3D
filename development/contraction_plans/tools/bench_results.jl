@@ -1,5 +1,5 @@
-# The results of the benchmark of the contraction plans (data/contraction_plans) and of its checks (data/checks/contraction). Every script has one folder, without a folder per run, with one results file
-# per machine (check_contraction_slicing.jl: one per tree and RAM budget). A new run adds its rows to the same file, and plans that are already in it are not timed again.
+# The results of the benchmark of the contraction plans (data/contraction_plans) and of its checks (data/checks/contraction). The benchmark has one folder per number of cores and every
+# check one folder, without a folder per run, with one results file per machine (check_contraction_slicing.jl: one per tree and RAM budget). A new run adds its rows to the same file, and plans that are already in it are not timed again.
 
 using FileWatching
 # Jobs that run at the same time write to the same files, so every write goes through a lock file next to it
@@ -7,7 +7,7 @@ with_file_lock(f, path) = FileWatching.Pidfile.mkpidlock(f, path * ".lock"; stal
 
 const BENCH_DATA_DIR = normpath(joinpath(@__DIR__, "..", "..", "..", "data"))
 
-# data/contraction_plans/benchmark_contract_onesite/<file> or data/checks/contraction/<check>/<file>, for example .../results_hortense.csv
+# data/contraction_plans/<folder>/<file> or data/checks/contraction/<check>/<file>, for example data/contraction_plans/cores_4/results_hortense.csv
 bench_path(script, file) = joinpath(mkpath(joinpath(BENCH_DATA_DIR, startswith(script, "check_") ? "checks/contraction" : "contraction_plans", script)), file)
 
 # the label of a tree and a RAM budget in the file names of check_contraction_slicing.jl, for example current_3GiB
