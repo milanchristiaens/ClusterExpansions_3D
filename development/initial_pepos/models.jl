@@ -66,7 +66,8 @@ const MODELS = Dict(
 
 # The settings of the method bp_beta (PEPO_METHODS below), which makes the PEPOs of all long runs. The rule is the same for all models, only these numbers differ:
 #   D_beta:  the bond dimension in the evolution: every cut goes back to it (also in bp_t)
-#   D_layer: the bond dimension of the PEPO of one time step; what we leave out there is of higher order in Δβ
+#   D_layer: the bond dimension of the PEPO of one time step. What we leave out must be of order Δβ³, otherwise the error at the end goes as Δβ and not as Δβ². For spin 1/2, 4 keeps everything.
+#            bh_a has terms of order Δβ² in all its 9 directions: 4 only keeps the largest ones, so a small error of order Δβ stays
 #   D_CE:    that of the final PEPO after the last cut, in MODELS above
 #   dbeta:   the time step Δβ, 50 to 150 steps up to βc
 #   octant:  the last cut takes its directions from the octant instead of BP (only for a real PEPO with cube symmetry)
@@ -77,8 +78,8 @@ const BP_BETA = Dict(
     "tfim_g3.5"  => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
     "tfim_g4.5"  => (; D_beta = 6, D_layer = 2, dbeta = 0.0025, octant = true),
     "tfim_layer" => (; D_beta = 6, D_layer = 2, dbeta = 0.005,  octant = false),
-    "bh_a"       => (; D_beta = 6, D_layer = 3, dbeta = 0.005,  octant = false),
-    "bh_b"       => (; D_beta = 6, D_layer = 3, dbeta = 0.005,  octant = false),
+    "bh_a"       => (; D_beta = 6, D_layer = 4, dbeta = 0.005,  octant = false),
+    "bh_b"       => (; D_beta = 6, D_layer = 4, dbeta = 0.005,  octant = false),
     "heis_af"    => (; D_beta = 9, D_layer = 4, dbeta = 0.02,   octant = false),
     "xxz_d2"     => (; D_beta = 8, D_layer = 4, dbeta = 0.005,  octant = false),
     "xy_h1.5"    => (; D_beta = 9, D_layer = 4, dbeta = 0.01,   octant = false),

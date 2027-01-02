@@ -66,7 +66,7 @@ step_alg(m, method, D) = method == "local" ? NoEnvTruncation(truncrank(D)) :
                          base_method(method) == "steptrace" ? BPEnvTruncation(D; Dmid = max(m.D_evolve, D), weight = trace_weight(method)) : nothing
 
 # The methods bp_t and bp_beta cut with an environment at every time step, back to D_beta, and once more to D_CE at the end. bp_t uses the environment at the current temperature, bp_beta that at the final β.
-# The layer of one time step first goes to its D_layer largest directions (the others are of higher order in Δβ), so that the product with O stays small.
+# The layer of one time step first goes to its D_layer largest directions (models.jl), so that the product with O stays small.
 function step_env_pepos(m, method, betas, layer; evolve_s, cut_s, first_s = Float64[])
     small, rot, D = Dict{Float64, Any}(), model_rot_invariance(m), evolution_D(m, method)
     small_layer(dβ) = get!(() -> first(approximate_state((layer(dβ), layer(0.0)), NoEnvTruncation(truncrank(m.D_layer)); rot_invariance = rot)), small, dβ)

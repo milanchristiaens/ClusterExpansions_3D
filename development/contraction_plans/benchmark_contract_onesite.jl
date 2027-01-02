@@ -42,7 +42,7 @@ const DIMS = P.dims                       # (nothing = all dimensions of the pla
 const SOURCES = P.sources
 const MAX_FLOPS  = 1.0e15                 # plans whose model flops (all slices together) exceed this are not timed (Inf = no limit)
 const MAX_SLICES = 20_000                 # plans with more slices than this are not timed (Inf = no limit)
-const MAX_HOURS  = MACHINE == "hortense" ? 30 : 10   # no new group of dimensions is started if it is predicted not to finish within this many hours after the start (see above)
+const MAX_HOURS  = MACHINE == "hortense" ? 60 : 10   # no new group of dimensions is started if it is predicted not to finish within this many hours after the start (see above)
 # ======================================================================================================================
 
 # WHAT IS MEASURED (the plan file gets: time, machine, rss_gib, pool_gib, sys_s, minflt, check, note; the results file has all repetitions and more)

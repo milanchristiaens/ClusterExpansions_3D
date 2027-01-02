@@ -6,7 +6,8 @@ using ClusterExpansions
 using LinearAlgebra
 using Random
 using Test
-include(joinpath(@__DIR__, "pepos.jl"))
+const PEPO_FILE = joinpath(@__DIR__, "pepos.jl")   # the same file as in ctmrg3d.jl
+include(PEPO_FILE)
 
 # n steps from the BP start give a cube of (3 + 2n)³ sites with the BP messages on its outer legs
 function octant_steps(alg, O, χe, χp, n; kwargs...)
