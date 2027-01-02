@@ -1,5 +1,5 @@
 # Figures of the bond-dimension scans (submit_scan.sh): per model, PEPO and case the order parameter against β for every (χenv, χpeps), and its difference with the reference (without a reference:
-# with the largest set). The set of the comparison of the algorithms is one more point of the scan. scan_<case>: the β of the comparison of the algorithms; near_<case>: only the β around βc. The legend gives the core hours of every set: the evolution of the PEPO
+# with the largest set). Close to βc the reference of the tfim models is the fit of the QMC with the critical exponent (critical_fit of references.jl), the gray band is its error. The set of the comparison of the algorithms is one more point of the scan. scan_<case>: the β of the comparison of the algorithms without betas_high; near_<case>: only the β around βc. The legend gives the core hours of every set: the evolution of the PEPO
 # plus the contraction (only the contraction when the PEPO is exact).
 
 ENV["GKSwstype"] = "nul"
@@ -20,7 +20,6 @@ const INCLUDE_COMPARE = true                      # also the sets of data/compar
 const EXCLUDE_SETS = Dict{Tuple{String, String}, Vector{Tuple{Int, Int}}}()   # (model, case) => (χenv, χpeps) that we leave out
 const EXCLUDE_CASES = ["oblique"]                # cases without a figure: the oblique projectors without class are replaced by obliqueclass
 const PEPOS = r"^(exact|bp_beta)"                 # only the PEPOs of these truncation methods
-const RANGE = (0.86, 1.15)                        # β/βc of the figures scan_*
 const NEAR_RANGE = (0.99, 1.018)                  # β/βc of the figures near_*
 const MIN_POINTS = 5                              # a set needs this many β in the range (near_*: NEAR_MIN_POINTS)
 const MIN_SETS = 3                                # a figure scan_* needs this many sets (near_*: 2)
@@ -46,20 +45,34 @@ function sets_of(rows, lo, hi, minimum_points)
     return sets
 end
 
-function plot_sets(model, D, pepo, case, rows, bp_rows, range, minimum_points, minimum_sets, prefix)
+function plot_sets(model, D, pepo, case, rows, bp_rows, (lo, hi), minimum_points, minimum_sets, prefix)
     m = model_settings("$(model)_D$D")
-    lo, hi = range .* m.beta_c
     sets = sets_of(rows, lo, hi, minimum_points)
     length(sets) >= minimum_sets || return nothing
     ks = sort(collect(keys(sets)); by = k -> (k[2], k[1]))
     order(r) = order_parameter(m, r.obs1, r.obs2)
     ref = model_reference(m)
+    fit, near = critical_fit(m, ref), prefix == "near"
     largest = Dict(round(r.beta; digits = 8) => order(r) for r in sets[last(ks)])
-    value(β) = something(ref === nothing ? get(largest, round(β; digits = 8), nothing) : ref.value(β), NaN)
-    ref_label = ref === nothing ? "$(last(ks))" : ref.label
+    value(β) = something(ref === nothing ? get(largest, round(β; digits = 8), nothing) : near && fit !== nothing ? fit.value(β) : ref.value(β), NaN)
+    ref_label = ref === nothing ? "$(last(ks))" : near && fit !== nothing ? "fit of QMC" : ref.label
     p1 = plot(; xlabel = "β", ylabel = order_label(m), title = "$model, $case", legend = false, xlims = (lo, hi))
     p2 = plot(; xlabel = "β", ylabel = "$(order_label(m)) - $ref_label", title = "Difference with $ref_label", legend = :topright, legendfontsize = 7, xlims = (lo, hi))
-    ref === nothing || plot!(p1, reference_line(m, ref, lo, hi)...; color = :black, label = "")
+    if fit === nothing
+        ref === nothing || plot!(p1, reference_line(m, ref, lo, hi)...; color = :black, label = "")
+    else
+        # a fine grid, denser just above βc, and the QMC points
+        βs = sort(unique([Base.range(lo, hi; length = 400); filter(β -> lo <= β <= hi, fit.beta_c ./ (1 .- 10 .^ Base.range(-7, -2; length = 100)))]))
+        plot!(p1, βs, fit.value.(βs); color = :black, label = "")
+        qmc = filter(p -> lo <= p[1] <= hi, ref.points)
+        errors = (; yerror = ref.error.(first.(qmc)), color = :black, markershape = :diamond, markersize = 3, markerstrokecolor = :black)
+        scatter!(p1, first.(qmc), last.(qmc); errors..., label = "")
+        if near
+            band = reduce(hcat, [collect(fit.limits(β) .- fit.value(β)) for β in βs])
+            plot!(p2, βs, band[1, :]; fillrange = band[2, :], color = :gray, fillalpha = 0.3, linewidth = 0, label = "error of the fit")
+            scatter!(p2, first.(qmc), last.(qmc) .- fit.value.(first.(qmc)); errors..., label = "QMC")
+        end
+    end
     hline!(p2, [0.0]; color = :black, label = ref_label)
     # BP
     if m.kind === :ising && m.g == 0
@@ -87,10 +100,10 @@ function plot_sets(model, D, pepo, case, rows, bp_rows, range, minimum_points, m
     limits(v) = (pad = PAD * max(maximum(v) - minimum(v), 1.0e-3); (minimum(v) - pad, maximum(v) + pad))
     ylims!(p1, limits(ms))
     isempty(ds) || ylims!(p2, limits(ds))
-    foreach(p -> vline!(p, [m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2))
+    foreach(p -> vline!(p, [near && fit !== nothing ? fit.beta_c : m.beta_c]; color = :gray, linestyle = :dot, label = ""), (p1, p2))
     fig = panel_figure([p1, p2]; layout = (1, 2), size = (1600, 520), margin = 6Plots.mm, bottom_margin = 8Plots.mm, left_margin = 8Plots.mm)
     path = joinpath(mkpath(model_data_dir("scan_algorithms", model)), "$(prefix)_$(case)_D$(D)_$pepo.png")
-    println("saved ", save_figure(fig, path; thesis_label = l -> l in (ref_label, "BP") ? "" : replace(l, "(χenv, χpeps) = " => "", " core h" => " c.h.")))
+    println("saved ", save_figure(fig, path; thesis_label = l -> l in (ref_label, "BP", "QMC", "error of the fit") ? "" : replace(l, "(χenv, χpeps) = " => "", " core h" => " c.h.")))
     return nothing
 end
 
@@ -102,10 +115,11 @@ function main()
         for (D, pepo, case) in sort(unique((r.D_CE, r.pepo, r.case) for r in rows if r.algorithm != "BP"))
             group = filter(r -> r.D_CE == D && r.pepo == pepo && r.case == case && !(dims_of(r) in get(EXCLUDE_SETS, (model, case), Tuple{Int, Int}[])), rows)
             bp = filter(r -> r.algorithm == "BP" && r.case == "bp" && r.D_CE == D && r.pepo == pepo, rows)
-            general = spread_betas(model_settings("$(model)_D$D"))
+            m = model_settings("$(model)_D$D")
+            general = spread_betas(m)
             wide = filter(r -> !near_run(r) && any(β -> isapprox(β, r.beta; atol = 1.0e-9), general), group)
-            plot_sets(model, D, pepo, case, wide, bp, RANGE, MIN_POINTS, MIN_SETS, "scan")
-            plot_sets(model, D, pepo, case, group, bp, NEAR_RANGE, NEAR_MIN_POINTS, 2, "near")
+            plot_sets(model, D, pepo, case, wide, bp, extrema(setdiff(general, m.betas_high)) .* (0.99, 1.01), MIN_POINTS, MIN_SETS, "scan")
+            plot_sets(model, D, pepo, case, group, bp, NEAR_RANGE .* m.beta_c, NEAR_MIN_POINTS, 2, "near")
         end
     end
     return nothing

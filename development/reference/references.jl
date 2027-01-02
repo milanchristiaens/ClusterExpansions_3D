@@ -114,6 +114,31 @@ function model_reference(m)
             hours = sum(r[:time_s] for r in values(qmc)) / 3600, n_β = length(unique(last.(keys(qmc)))))
 end
 
+# The order parameter between and below the QMC points, down to βc: m = t^β (a + b t^θ + c t) with t = 1 - βc/β, the form of Talapov and Blöte, with the known exponents of the 3D Ising class
+# (θ = ων, ω = 0.82968 from the conformal bootstrap). a, b, c and βc are fitted to the QMC points with t <= FIT_T_MAX.
+# (; value, limits, beta_c, beta_c_error): limits(β) = the smallest and largest m over the βc within one standard error. nothing without enough points
+const FIT_T_MAX = 0.32
+const FIT_THETA = 0.82968 * EXPONENTS[:ising][2]
+function critical_fit(m, ref)
+    (ref !== nothing && m.class === :ising && ref.points !== nothing) || return nothing
+    pts = filter(p -> 1 - m.beta_c / p[1] <= FIT_T_MAX && isfinite(ref.error(p[1])), ref.points)
+    length(pts) >= 4 || return nothing
+    βs, x, dx = first.(pts), last.(pts), ref.error.(first.(pts))
+    powers = EXPONENTS[:ising][1] .+ (0.0, FIT_THETA, 1.0)
+    basis(βc, β) = (t = max(1 - βc / β, 0.0); [t^p for p in powers])
+    function fit(βc)
+        X = reduce(vcat, [basis(βc, β)' for β in βs]) ./ dx
+        c = X \ (x ./ dx)
+        return (; βc, c, χ2 = sum(abs2, X * c - x ./ dx))
+    end
+    fits = fit.(range(0.995 * m.beta_c, min(1.005 * m.beta_c, minimum(βs) * (1 - 1.0e-5)); length = 2001))
+    best = argmin(f -> f.χ2, fits)
+    # the standard error gets larger when the points lie further from the fit than their own errors
+    kept = filter(f -> f.χ2 <= best.χ2 + max(1.0, best.χ2 / max(length(pts) - 4, 1)), fits)
+    at(f, β) = sum(f.c .* basis(f.βc, β))
+    return (; value = β -> at(best, β), limits = β -> extrema(at(f, β) for f in kept), beta_c = best.βc, beta_c_error = (last(kept).βc - first(kept).βc) / 2)
+end
+
 # ising_tri: the Monte Carlo of ising_3d_mc.jl with the diagonal bond, ⟨|m|⟩ of the largest L at every β (0 below βc)
 function triangular_reference(m)
     path = joinpath(REFERENCE_DATA_DIR, "ising3d_jd$(m.Jd)_mc.csv")

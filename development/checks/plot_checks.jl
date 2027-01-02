@@ -153,17 +153,12 @@ function eigen_runs_figure(rows, dir)
     xpos = Dict(c => i for (i, c) in enumerate(cats))
     ticks = (1:length(cats), ["$(c[1]) β=$(c[2])" for c in cats])
         common = (; xticks = ticks, xrotation = 40, xlims = (0.5, length(cats) + 0.5), titlefontsize = 10)
-    # log axis with ticks at 1, 2, ..., 9 × 10^k written as plain numbers, limits just around the data
-    plainticks(lo, hi) = (t = [m * 10.0^e for e in floor(Int, log10(lo)):ceil(Int, log10(hi)) for m in 1:9 if lo <= m * 10.0^e <= hi];
-                          (t, [x >= 1 ? string(round(Int, x)) : string(round(x; sigdigits = 2)) for x in t]))
     tvals = [efloat(r, "time_s") / efloat(r, "iterations") for r in rows]
     nvals = [efloat(r, "products") / efloat(r, "iterations") for r in rows]
-    # top of the range: rounded up to the next tick (1, 2, ..., 9 × 10^k)
-    snapup(x) = (e = floor(Int, log10(x)); ceil(x / 10.0^e) * 10.0^e)
-    yl(v) = (minimum(filter(isfinite, v)) / 1.25, snapup(maximum(filter(isfinite, v)) * 1.1))
-    pt = plot(; title = "time per iteration (s)", ylabel = "s / iteration", yscale = :log10, ylims = yl(tvals), yticks = plainticks(yl(tvals)...),
+    (tlims, tticks), (nlims, nticks) = log_axis(tvals), log_axis(nvals)
+    pt = plot(; title = "time per iteration (s)", ylabel = "s / iteration", yscale = :log10, ylims = tlims, yticks = tticks,
               legend = :right, common...)
-    pn = plot(; title = "products ρ_F·v per iteration", ylabel = "products / iteration", yscale = :log10, ylims = yl(nvals), yticks = plainticks(yl(nvals)...),
+    pn = plot(; title = "products ρ_F·v per iteration", ylabel = "products / iteration", yscale = :log10, ylims = nlims, yticks = nticks,
               legend = :right, common...)
     pm = plot(; title = "|m| − |m| of the reference solver", ylabel = "|Δm| (below 1e-16: drawn at 1e-16)", yscale = :log10, legend = :bottomright, common...)
     dmall = Float64[]
@@ -182,7 +177,10 @@ function eigen_runs_figure(rows, dir)
         end
                 name == ref || (scatter!(pm, x, dm; color = col, marker = mark, markersize = 6, markerstrokewidth = 0, label = name); append!(dmall, filter(isfinite, dm)))
     end
-    isempty(dmall) || plot!(pm; ylims = (minimum(dmall) / 3, maximum(dmall) * 3))
+    if !isempty(dmall)
+        mlims, mticks = log_axis(dmall; low = 3, high = 3)
+        plot!(pm; ylims = mlims, yticks = mticks)
+    end
     fig = plot(pt, pn, pm; layout = (1, 3), size = (2100, 650), left_margin = 16mm, bottom_margin = 22mm,
                plot_title = "CTMRG3DOctant, eigensolvers of ρ_F, whole runs from the same cold start (reference of |Δm|: $ref)")
     @info "wrote $(save_figure(fig, joinpath(dir, "eigensolvers_runs.png")))"
@@ -197,8 +195,9 @@ function eigen_step_figure(rows, dir)
     # the ticks are the values of F, with their set
     sets = sort(unique((efloat(r, "F"), "$(r["F"])\n($(r["chi_env"]),$(r["chi_peps"]))") for r in rows))
     common = (; xlabel = "F = χenv χpeps² D (χenv, χpeps)", xscale = :log10, yscale = :log10, xticks = (first.(sets), last.(sets)), xlims = (sets[1][1] / 1.15, sets[end][1] * 1.15), titlefontsize = 10)
-    pt = plot(; title = "time of one P_c (s), fastest of the repetitions", ylabel = "time (s)", legend = :topleft, legendfontsize = 7, common...)
-    pn = plot(; title = "products ρ_F·v per F", ylabel = "products / F", legend = false, common...)
+    (tlims, tticks), (nlims, nticks) = log_axis(efloat.(rows, "time_s")), log_axis(efloat.(rows, "products") ./ efloat.(rows, "F"))
+    pt = plot(; title = "time of one P_c (s), fastest of the repetitions", ylabel = "time (s)", ylims = tlims, yticks = tticks, legend = :topleft, legendfontsize = 7, common...)
+    pn = plot(; title = "products ρ_F·v per F", ylabel = "products / F", ylims = nlims, yticks = nticks, legend = false, common...)
     for (name, col, mark) in solvers, warm in ("true", "false")
         rr = sort([r for r in rows if r["solver"] == name && r["warm"] == warm]; by = r -> efloat(r, "F"))
         isempty(rr) && continue
@@ -536,7 +535,7 @@ function plot_vbpeps_variants(check, model, names, tag, title; timing = false)
         isempty(missing_ref) || @warn "$check $set: no reference at β = $(join(missing_ref, ", ")), so these β do not count"
 
         # the order parameter of every run, the variants next to each other at every β
-        p_m = plot(; title = "every run (cross: wrong f)", xlabel = "β", ylabel = order_label(m), ylims = (-0.03, 1.03))
+        p_m = plot(; title = "every run (cross: wrong f)", xlabel = "β", ylabel = order_label(m), ylims = (-0.03, 1.03) .* order_max(m))
         ref_line === nothing || plot!(p_m, reference_line(m, ref_line, minimum(βs), maximum(βs))...; color = :black, label = ref_line.label)
         for (k, (v, label, color)) in enumerate(versions), (ok, marker) in ((true, (; markershape = :circle, markersize = 3, markerstrokewidth = 0)), (false, (; markershape = :xcross, markersize = 2.5, markerstrokewidth = 1)))
             rr = filter(r -> r.version == v && isfinite(r.m) && correct(r) == ok, here)

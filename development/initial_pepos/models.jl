@@ -199,6 +199,8 @@ model_observable_names(m) = m.kind === :ising ? ("sz", "sx") : m.kind in (:xy, :
 # The order parameter from the two observables of a row: |⟨σᶻ⟩|, |⟨b⟩|, |⟨Sˣ⟩|, or the length of ⟨S⟩
 order_parameter(m, a, b) = m.kind === :ising ? abs(a) : m.kind in (:bose_hubbard, :xy_field) ? abs(b) : hypot(a, b)
 order_label(m) = m.kind === :ising ? "|⟨σᶻ⟩|" : m.kind in (:bose_hubbard, :xy) ? "|⟨b⟩|" : m.kind === :xy_field ? "|⟨Sˣ⟩|" : "|⟨S⟩|"
+# the largest order parameter that is possible: 1/2 for the spins 1/2
+order_max(m) = m.kind in (:xxz, :xy, :xy_field) ? 0.5 : 1.0
 
 # The start of the BP messages. A model that can order in any direction has the small field δ: from the first basis vector (no order yet) δ chooses the direction, while from a random start
 # the order would have to turn towards δ first. The models that order up or down have no field: there random numbers choose the side
