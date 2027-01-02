@@ -1,5 +1,5 @@
 # Figures of the bond-dimension scans (submit_scan.sh): per model, PEPO and case the order parameter against β for every (χenv, χpeps), and its difference with the reference (without a reference:
-# with the largest set). Close to βc the reference of the tfim models is the fit of the QMC with the critical exponent (critical_fit of references.jl), the gray band is its error. The set of the comparison of the algorithms is one more point of the scan. scan_<case>: the β of the comparison of the algorithms without betas_high; near_<case>: only the β around βc. The legend gives the core hours of every set: the evolution of the PEPO
+# with the largest set). Close to βc the reference of the tfim models is the fit of the QMC with the critical exponent (critical_fit of references.jl), the gray band is its error. The set of the comparison of the algorithms is one more point of the scan. scan_<case>: the β of the comparison of the algorithms without betas_high; near_<case>: the runs around βc. The legend gives the core hours of every set: the evolution of the PEPO
 # plus the contraction (only the contraction when the PEPO is exact).
 
 ENV["GKSwstype"] = "nul"
@@ -33,6 +33,8 @@ not_converged(r) = r.converged !== true || r.timed_out === true || !startswith(r
 
 # the runs around βc: those with a correlation length, and the scans vbpepsbpc
 near_run(r) = isfinite(r.xi_psipsi) || occursin("vbpepsbpc", r.run)
+# the figures near_* only have the runs of KIND=near, so that all their sets have the same settings
+near_settings(r) = isfinite(r.xi_psipsi) && !occursin("vbpepsbpc", r.run)
 
 # (χenv, χpeps) => the newest row per β
 function sets_of(rows, lo, hi, minimum_points)
@@ -119,7 +121,7 @@ function main()
             general = spread_betas(m)
             wide = filter(r -> !near_run(r) && any(β -> isapprox(β, r.beta; atol = 1.0e-9), general), group)
             plot_sets(model, D, pepo, case, wide, bp, extrema(setdiff(general, m.betas_high)) .* (0.99, 1.01), MIN_POINTS, MIN_SETS, "scan")
-            plot_sets(model, D, pepo, case, group, bp, NEAR_RANGE .* m.beta_c, NEAR_MIN_POINTS, 2, "near")
+            plot_sets(model, D, pepo, case, filter(near_settings, group), bp, NEAR_RANGE .* m.beta_c, NEAR_MIN_POINTS, 2, "near")
         end
     end
     return nothing
